@@ -5,13 +5,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 
 import androidx.core.splashscreen.SplashScreen;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebSettingsCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -59,34 +55,13 @@ public class MainActivity extends BridgeActivity {
         // The page paints its own dark theme from prefers-color-scheme; the system must not
         // re-tint it on top once the app theme turns dark.
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(getBridge().getWebView().getSettings(), false);
-        applySystemBarAppearance();
-        ViewCompat.setOnApplyWindowInsetsListener(webView, (view, windowInsets) -> {
-            int top = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
-            int navigationBottom = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
-            int imeBottom = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-            int bottom = Math.max(navigationBottom, imeBottom);
-            ViewGroup.MarginLayoutParams layout = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
-            if (layout.topMargin != top || layout.bottomMargin != bottom) {
-                layout.topMargin = top;
-                layout.bottomMargin = bottom;
-                view.setLayoutParams(layout);
-            }
-            return windowInsets;
-        });
-        ViewCompat.requestApplyInsets(webView);
-    }
-
-    /** System bar icon contrast follows the system theme; the bool resolves the night qualifier. */
-    private void applySystemBarAppearance() {
-        WindowInsetsControllerCompat systemBars = new WindowInsetsControllerCompat(getWindow(), getBridge().getWebView());
-        boolean lightBars = getResources().getBoolean(R.bool.light_system_bars);
-        systemBars.setAppearanceLightStatusBars(lightBars);
-        systemBars.setAppearanceLightNavigationBars(lightBars);
+        SystemBars.insetContent(webView);
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applySystemBarAppearance();
+        SystemBars.followTheme(this);
     }
+
 }

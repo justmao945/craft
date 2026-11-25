@@ -58,7 +58,9 @@ export interface ChatMessage {
 
 /** App-level UI session: what to restore on cold start. */
 export interface SessionState {
-  activeGiftId?: string
   activeTab?: 'craft' | 'gifts' | 'discover' | 'profile'
+  /** Key of the conversation that was on screen: a Gift id, or a key of conversations.ts. */
+  conversation?: string
+  /** Unsent composer text, keyed by conversation: a Gift id, or a key of conversations.ts. */
   drafts: Record<string, string>
 }

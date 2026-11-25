@@ -10,8 +10,10 @@ Craft 是一个 Android 端的「自生长」宿主应用：不产出独立 APK�
 - 每个作品只有一个项目会话；通用会话有独立固定工作目录，用于问答、草稿和普通文件
 - 通用会话的聊天记录、完整模型上下文、文件和未发送草稿均持久化，可在后续版本叠加记忆功能
 - 聊天式工作区：回复按 Markdown 渲染，新消息自动吸底，上滑阅读时出现「回到底部」
-- 作品列表：已发布的作品点开即用，开发中的进入会话，长按删除（两段确认）
-- 广场：随包内置 6 个做好的作品（专注计时器、轻量记账、习惯打卡、旅行手帐、单词卡片、喝水记录），可直接使用，或在此基础上继续开发
+- 作品：有 Release 或 Draft 的作品点开即运行（优先 Release），每行另有「对话」入口进入会话；长按进入删除确认，再点一次确认删除
+- 广场：随包内置 6 个做好的作品（专注计时器、轻量记账、习惯打卡、旅行手帐、单词卡片、喝水记录）。「运行」不安装直接打开；「开发」首次安装成一个 Gift 并进入会话，可在此基础上继续开发
+- 会话与 agent 解耦：离开会话或切换 Tab 不中断任务，会话列表实时显示各 agent 状态；预览只在其会话位于前台且 App 在前时打开，否则 agent 等待回到会话
+- 模型上下文每轮落盘、新作品绑定后立即保存会话：进程被杀最多丢失进行中的一轮
 - 系统返回手势 / 返回键在所有页面与弹层生效，由上到下逐层关闭（确认弹层 → 版本记录 → 菜单 → 设置页 / 会话），根页面再返回则回到桌面
 - 自研 AgentRuntime：响应 Schema 校验、15 个工具、循环无固定轮数上限（模型自然停 / 手动停止 / 请求失败）、发布需用户确认
 - 一个 Gift 绑定一个主 agent，可 `delegate_task` 委派独立上下文的子 agent
@@ -20,7 +22,7 @@ Craft 是一个 Android 端的「自生长」宿主应用：不产出独立 APK�
 - esbuild-wasm + Web Worker 本地编译，独立 Android Preview WebView
 - 真实截图、语义树、点击、输入和日志工具
 - JGit 版本管理：快照 = git commit（id 即 commit hash），回滚 = checkout + clean + 新 commit，历史线性
-- 会话状态恢复：冷启动回到上次 Gift / Tab，恢复未发送草稿
+- 会话状态恢复：冷启动回到上次会话 / Tab，恢复未发送草稿；恢复完成前停留在启动画面，不闪默认屏
 - Android Keystore 加密保存模型 API Key
 
 ## 持久化设计
@@ -40,7 +42,7 @@ Documents/Craft/.general/workspace/**                通用会话固定工作目
 Documents/Craft/.general/conversation.json           通用会话聊天记录
 Documents/Craft/.general/context.jsonl               通用会话完整模型上下文
 Documents/Craft/.general/context-archive-<ts>.jsonl   通用会话压缩归档
-Documents/Craft/session.json                      { activeGiftId, activeTab, drafts }
+Documents/Craft/session.json                      { conversation, activeTab, drafts }（conversation 为 Gift id 或 __general__）
 Documents/Craft/agent-config.json                 模型配置（apiKey 加密）
 ```
 
@@ -58,6 +60,7 @@ Documents/Craft/agent-config.json                 模型配置（apiKey 加密�
 - 压缩说明附**累计文件操作清单**（`(Read)`/`(Write)`/`(RW)` 标记，超 20 个折叠），模型可据此恢复工作状态
 - 循环与 omp 对齐：主/子 agent 均无固定轮数上限，终止条件为模型自然停、用户点停止按钮或请求失败；每轮做相同的压缩检查与恢复
 - 冷启动从 `context.jsonl` 无损恢复；无该文件的旧会话退化为 user/assistant 文本回放
+- 主 agent 每轮结束就把完整上下文写盘（子 agent 不写主上下文），新作品在 `create_gift` 绑定时立即保存已有会话记录
 
 ## Agent 工具（15 个）
 
@@ -65,7 +68,7 @@ Documents/Craft/agent-config.json                 模型配置（apiKey 加密�
 
 | 工具 | 作用 | 未绑定 | 主 agent | 子 agent |
 |---|---|---|---|---|
-| `create_gift` | 创建并绑定 Gift（仅一次） | ✅ | — | — |
+| `create_gift` | 创建并绑定 Gift（仅一次；绑定后同一任务的后续轮次自动解锁作品工具） | ✅ | — | — |
 | `list_files` / `read_file` / `write_file` / `edit_file` | 源码读写、分片读取、精确编辑 | — | ✅ | ✅ |
 | `build_gift` | 编译 → Draft → 打开真实 Preview | — | ✅ | ✅ |
 | `inspect_preview` / `screenshot_preview` | 语义树 / 截图 | — | ✅ | ✅ |
@@ -121,9 +124,11 @@ $ANDROID_SDK_ROOT/platform-tools/adb install -r android/app/build/outputs/apk/de
 ## 源码结构
 
 ```text
-src/agent/AgentRuntime.ts   主/子 agent 循环、工具执行、压缩触发
+src/agent/AgentRuntime.ts   主/子 agent 循环、工具执行、压缩触发、逐轮上下文落盘
 src/agent/context.ts        纯函数：JSONL 编解码、行分片、精确编辑、压缩切点
 src/agent/contextImage.ts   归档序列化 + 分页 PNG 渲染（帧预算、丢最旧页）
+src/conversations.ts        会话/agent 宿主：后台运行、预览前台门控、会话持久化
+src/foreground.ts           App 前后台状态（Capacitor App 插件）
 src/components/             PageHeader（返回 + 居中标题）、Markdown 渲染、系统返回手势 useBackGesture
 src/compiler/               本地 TSX Worker 编译器；project.ts 是与打包脚本共用的编译核心
 src/native/craft.ts         Capacitor 原生契约（giftStore / runtime）

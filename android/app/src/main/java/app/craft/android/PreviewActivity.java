@@ -1,8 +1,8 @@
 package app.craft.android;
 
 import android.annotation.SuppressLint;
-import android.content.res.Configuration;
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -17,7 +17,6 @@ import android.webkit.WebView;
 import org.json.JSONObject;
 
 
-import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebSettingsCompat;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -43,6 +42,12 @@ public class PreviewActivity extends Activity {
     public static final String EXTRA_GIFT_ID = "giftId";
     public static final String EXTRA_ENVIRONMENT = "environment";
     public static final String EXTRA_TITLE = "title";
+    /** A build carried by the intent instead of read from the store. */
+    public static final String EXTRA_JS = "js";
+    public static final String EXTRA_CSS = "css";
+
+    /** Start of the storage namespace of a work run straight from the Square; catalog.ts builds the same id. */
+    private static final String SQUARE_GIFT_PREFIX = "square-";
 
     private static final String BASE_URL = "https://craft.local/";
     private static final String RUNTIME_ASSET = "public/craft-runtime.js";
@@ -54,6 +59,8 @@ public class PreviewActivity extends Activity {
     private CraftStore store;
     private String giftId;
     private String environment;
+    /** Storage namespace of the Square copy this Gift was developed from; null for every other preview. */
+    private String adoptStorageFrom;
 
     private final Object logLock = new Object();
     private final ArrayList<String> logs = new ArrayList<>();
@@ -93,7 +100,7 @@ public class PreviewActivity extends Activity {
             }
         });
         setContentView(webView);
-        applySystemBarAppearance();
+        SystemBars.insetContent(webView);
         applyIntent(getIntent());
     }
 
@@ -102,6 +109,12 @@ public class PreviewActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         applyIntent(intent);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        SystemBars.followTheme(this);
     }
 
     @Override
@@ -116,20 +129,6 @@ public class PreviewActivity extends Activity {
         super.onDestroy();
     }
 
-    /** System bar icon contrast follows the system theme; the bool resolves the night qualifier. */
-    private void applySystemBarAppearance() {
-        WindowInsetsControllerCompat systemBars = new WindowInsetsControllerCompat(getWindow(), webView);
-        boolean lightBars = getResources().getBoolean(R.bool.light_system_bars);
-        systemBars.setAppearanceLightStatusBars(lightBars);
-        systemBars.setAppearanceLightNavigationBars(lightBars);
-    }
-
-    @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        applySystemBarAppearance();
-    }
-
     /** Loads (or reloads) the build described by the intent extras. */
     public void applyIntent(Intent intent) {
         giftId = intent.getStringExtra(EXTRA_GIFT_ID);
@@ -139,10 +138,21 @@ public class PreviewActivity extends Activity {
         loadCurrentBuild();
     }
 
+    /** Shows the build carried by the intent, or else the stored build the intent points at. */
     private void loadCurrentBuild() {
+        adoptStorageFrom = null;
+        String js = getIntent().getStringExtra(EXTRA_JS);
+        if (js != null) {
+            CraftStore.Build work = new CraftStore.Build(null, js, getIntent().getStringExtra(EXTRA_CSS));
+            webView.loadDataWithBaseURL(BASE_URL, buildHtml(work), "text/html", "utf-8", null);
+            return;
+        }
         CraftStore.Build build;
         try {
             build = store.getBuildFor(giftId, environment);
+            // A Gift developed from a Square work starts from the data entered in the Square copy.
+            String squareId = store.requireGift(giftId).squareId;
+            adoptStorageFrom = squareId == null ? null : SQUARE_GIFT_PREFIX + squareId;
         } catch (Exception e) {
             String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
             addLog("[preview] " + message);
@@ -187,6 +197,8 @@ public class PreviewActivity extends Activity {
         try {
             ctx.put("giftId", giftId == null ? "" : giftId);
             ctx.put("environment", environment == null ? "draft" : environment);
+            // Read by the Gift runtime, which copies that data once; see src/runtime/runtime.tsx.
+            if (adoptStorageFrom != null) ctx.put("adoptStorageFrom", adoptStorageFrom);
         } catch (Exception ignored) {
             // giftId/environment are plain strings; put cannot fail
         }

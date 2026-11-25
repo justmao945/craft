@@ -148,6 +148,10 @@ const fakePreview: CraftRuntimePlugin = {
     announce(`Device: runs "${title}"`)
     return { ok: true }
   },
+  openWork: async ({ title }) => {
+    announce(`Device: runs "${title}"`)
+    return { ok: true }
+  },
   closePreview: ok,
   screenshot: async () => ({ dataUrl: '' }),
   inspect: async () => ({ tree: '', title: '', url: '' }),

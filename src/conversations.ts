@@ -1,0 +1,298 @@
+import { AgentRuntime, AWAITING_PREVIEW_STATUS, STOP_MESSAGE } from './agent/AgentRuntime'
+import type { AgentHooks } from './agent/AgentRuntime'
+import { appActive, onAppActiveChange } from './foreground'
+import { generalStore, giftStore, runtime } from './native/craft'
+import type { ChatMessage, Gift } from './types'
+
+export const GENERAL_KEY = '__general__'
+export const NEW_GIFT_KEY = '__new__'
+
+export interface Confirmation {
+  action: string
+  resolve: (approved: boolean) => void
+}
+
+/** What the app does when an agent created or changed a Gift. */
+export interface ConversationHost {
+  giftsChanged(): Promise<void>
+  /** The new-Gift conversation became the Gift's own: its key is now the Gift id. */
+  bound(gift: Gift): void
+}
+
+/**
+ * One conversation with its agent: the general chat, a Gift not created yet, or a Gift.
+ * State lives here rather than in the app component, so an agent keeps working and
+ * recording into its own conversation while the user is elsewhere in the app.
+ */
+export class Conversation {
+  /** Changes with every update; the value React subscribes to. */
+  revision = 0
+  gift: Gift | undefined
+  messages: ChatMessage[] = []
+  status = ''
+  busy = false
+  confirmation: Confirmation | undefined
+  /** Its screen is the one on show. */
+  visible = false
+
+  private readonly previewWaiters = new Set<() => void>()
+  private history: Promise<void> | undefined
+  private runtime: AgentRuntime | undefined
+  private runtimeReady: Promise<AgentRuntime> | undefined
+  private stopRequested = false
+  private readonly hooks: AgentHooks = {
+    onStatus: (text) => {
+      this.status = text
+      this.emit()
+    },
+    onAssistant: (text) => this.append('assistant', text),
+    onGiftsChanged: async () => {
+      await this.owner.giftsChanged()
+    },
+    onGiftSelected: (gift) => {
+      this.gift = gift
+      this.owner.bound(this, gift)
+      // The prompt that created the Gift was sent before the conversation had a storage
+      // location; flush it now so a cold start never restores an empty conversation.
+      void giftStore.saveConversation(gift.id, this.messages)
+      this.emit()
+    },
+    confirm: (action) => {
+      const { promise, resolve } = Promise.withResolvers<boolean>()
+      // The choice is in this conversation; a preview left on top would hide it.
+      void runtime.closePreview().catch(() => {})
+      this.confirmation = { action, resolve }
+      this.emit()
+      return promise
+    },
+    onContext: async (jsonl) => {
+      if (this.gift) await giftStore.saveModelContext(this.gift.id, jsonl)
+      else if (this.isGeneral) await generalStore.saveModelContext(jsonl)
+    },
+    onArchive: async (jsonl) => {
+      if (this.gift) await giftStore.archiveModelContext(this.gift.id, jsonl)
+      else if (this.isGeneral) await generalStore.archiveModelContext(jsonl)
+    },
+    beforePreview: () => this.awaitPreviewable(),
+  }
+
+  constructor(
+    /** GENERAL_KEY or NEW_GIFT_KEY for as long as no Gift is bound. */
+    private unboundKey: string,
+    gift: Gift | undefined,
+    private readonly owner: Conversations,
+  ) {
+    this.gift = gift
+  }
+
+  get key(): string {
+    return this.gift?.id ?? this.unboundKey
+  }
+
+  get isGeneral(): boolean {
+    return !this.gift && this.unboundKey === GENERAL_KEY
+  }
+
+  get isNew(): boolean {
+    return !this.gift && this.unboundKey === NEW_GIFT_KEY
+  }
+
+  /** Reads the saved history once; an empty conversation stays empty, its screen shows a welcome. */
+  load(): Promise<void> {
+    this.history ??= (async () => {
+      const stored = this.gift ? await giftStore.getConversation(this.gift.id) : this.isGeneral ? await generalStore.getConversation() : []
+      // Older versions kept the welcome card as a message; the screen renders it on its own.
+      this.messages = stored.filter((message) => message.id !== 'welcome' && message.role !== 'status')
+      this.emit()
+    })().catch((error: unknown) => {
+      this.history = undefined
+      throw error
+    })
+    return this.history
+  }
+
+  async send(prompt: string): Promise<void> {
+    if (this.busy) return
+    this.busy = true
+    this.stopRequested = false
+    this.emit()
+    try {
+      // The history is read before anything is appended, so a message sent the moment the
+      // conversation opens is not overwritten by it.
+      await this.load()
+      this.append('user', prompt)
+      const runtime = await this.agent()
+      if (this.stopRequested) runtime.abort()
+      await runtime.run(prompt)
+    } catch (error) {
+      this.append('assistant', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.busy = false
+      this.status = ''
+      this.emit()
+    }
+  }
+
+  /** Ends the run at the next round; also one that is still preparing its agent. */
+  stop(): void {
+    this.stopRequested = true
+    this.runtime?.abort()
+  }
+
+  resolveConfirmation(approved: boolean): void {
+    this.confirmation?.resolve(approved)
+    this.confirmation = undefined
+    this.emit()
+  }
+
+  /** Adds a message of the app's own, such as the result of a rollback. */
+  append(role: ChatMessage['role'], text: string): void {
+    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, createdAt: Date.now() }]
+    if (this.gift) void giftStore.saveConversation(this.gift.id, this.messages)
+    else if (this.isGeneral) void generalStore.saveConversation(this.messages)
+    this.emit()
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible
+    this.resumePreview()
+  }
+
+  /** The app came back to the front: a waiting preview may now open. */
+  appInFront(): void {
+    this.resumePreview()
+  }
+
+  /** A deleted Gift takes its conversation with it; a pending question counts as declined. */
+  discard(): void {
+    this.stop()
+    this.resolveConfirmation(false)
+  }
+
+  private emit(): void {
+    this.revision++
+    this.owner.changed()
+  }
+
+  private agent(): Promise<AgentRuntime> {
+    this.runtimeReady ??= (async () => {
+      await this.load()
+      const runtime = new AgentRuntime(this.hooks, this.gift, this.gift || this.isNew ? 'gift' : 'general')
+      const jsonl = this.gift ? await giftStore.getModelContext(this.gift.id) : this.isGeneral ? await generalStore.getModelContext() : ''
+      if (jsonl) runtime.restoreContext(jsonl)
+      else if (!this.isNew) runtime.seedHistory(this.messages) // conversations saved before the transcript was
+      this.runtime = runtime
+      return runtime
+    })().catch((error: unknown) => {
+      this.runtimeReady = undefined
+      throw error
+    })
+    return this.runtimeReady
+  }
+
+  /**
+   * A preview takes the whole screen, so it opens only while this conversation is the one on
+   * show and Craft is in front; until then the run waits here. A stop ends the wait.
+   */
+  private async awaitPreviewable(): Promise<void> {
+    if (this.visible && appActive()) return
+    const previous = this.status
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.previewWaiters.add(resolve)
+    this.status = AWAITING_PREVIEW_STATUS
+    this.emit()
+    const stopped = setInterval(() => {
+      if (this.stopRequested) resolve()
+    }, 200)
+    try {
+      await promise
+    } finally {
+      clearInterval(stopped)
+      this.previewWaiters.delete(resolve)
+      this.status = previous
+      this.emit()
+    }
+    if (this.stopRequested) throw new Error(STOP_MESSAGE)
+  }
+
+  private resumePreview(): void {
+    if (!(this.visible && appActive())) return
+    const waiters = [...this.previewWaiters]
+    this.previewWaiters.clear()
+    waiters.forEach((resolve) => resolve())
+  }
+}
+
+export class Conversations {
+  /** Changes with every update of any conversation. */
+  revision = 0
+  private readonly items = new Map<string, Conversation>()
+  private readonly listeners = new Set<() => void>()
+
+  /** How the app hears what an agent did; connected once the app is mounted. */
+  private host: ConversationHost | undefined
+
+  constructor() {
+    onAppActiveChange(() => this.items.forEach((conversation) => conversation.appInFront()))
+  }
+
+  connect(host: ConversationHost): void {
+    this.host = host
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  peek(key: string): Conversation | undefined {
+    return this.items.get(key)
+  }
+
+  general(): Conversation {
+    return this.items.get(GENERAL_KEY) ?? this.create(GENERAL_KEY)
+  }
+
+  forGift(gift: Gift): Conversation {
+    return this.items.get(gift.id) ?? this.create(undefined, gift)
+  }
+
+  /** The conversation of a Gift that is not created yet. One that is still working is kept. */
+  fresh(): Conversation {
+    const current = this.items.get(NEW_GIFT_KEY)
+    if (current?.busy) return current
+    return this.create(NEW_GIFT_KEY)
+  }
+
+  remove(key: string): void {
+    this.items.get(key)?.discard()
+    this.items.delete(key)
+    this.changed()
+  }
+
+  /** The agent of `conversation` created its Gift: the conversation now lives under the Gift's id. */
+  bound(conversation: Conversation, gift: Gift): void {
+    for (const [current, item] of this.items) {
+      if (item === conversation) this.items.delete(current)
+    }
+    this.items.set(gift.id, conversation)
+    this.host?.bound(gift)
+  }
+
+  giftsChanged(): Promise<void> {
+    return this.host?.giftsChanged() ?? Promise.resolve()
+  }
+
+  private create(unboundKey?: string, gift?: Gift): Conversation {
+    const conversation = new Conversation(unboundKey ?? NEW_GIFT_KEY, gift, this)
+    this.items.set(conversation.key, conversation)
+    return conversation
+  }
+
+  changed(): void {
+    this.revision++
+    this.listeners.forEach((listener) => listener())
+  }
+}

@@ -56,7 +56,7 @@ ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png   # 全帧率抽帧
   `ANDROID_AVD_HOME=$HOME/.config/.android/avd $ANDROID_SDK_ROOT/emulator/emulator -avd craft -no-window -gpu swiftshader_indirect -no-audio -no-snapshot-save`
 - WebView 调试:`adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof app.craft.android)`,`http://127.0.0.1:9222/json` 列出页面(PreviewActivity 也占一个,装完 / 重载后要重新 forward)。
 - 授权存储:`adb shell appops set app.craft.android MANAGE_EXTERNAL_STORAGE allow`。
-- 切主题:`adb shell cmd uimode night yes|no`;切应用语言:`adb shell cmd locale set-app-locales app.craft.android --locales zh-CN`(`reset-app-locales` 清除);手势导航:`adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural`。
+- 切主题:`adb shell cmd uimode night yes|no`;切应用语言:`adb shell cmd locale set-app-locales app.craft.android --locales zh-CN`(不带 `--locales` 即恢复跟随系统;`reset-app-locales` 子命令在 API 35 不存在);手势导航:`adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural`。
 - **App 在后台时收不到主题 / 语言配置变更**,切完先 `am start` 拉回前台再判断。
 - 模型配置可以直接从 WebView 控制台写:`Capacitor.Plugins.CraftGift.setAgentConfig({...})`,每次 run 都会重新读取。
 
@@ -71,6 +71,15 @@ ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png   # 全帧率抽帧
 - MTP 挂载:`gio mount 'mtp://[usb:003,021]'`(bus/dev 以 `lsusb` 实时为准),挂载点在
   `/run/user/1000/gvfs/mtp:host=...`,内部存储目录名是 `内部存储设备`。
 - 拷贝安装包:`cp android/app/build/outputs/apk/release/app-release.apk "<挂载点>/内部存储设备/Download/craft-release.apk"`,手机端从 Download 手动安装。
+
+## 会话 / 预览 / 发布(实测校准)
+
+- 冷启动:`restored` 置位前渲染 boot 屏,`SplashScreen.hide` 只在 restored / 授权门 / 错误时调用,否则先闪默认屏(逐帧验证过)。
+- **WebView 不提供 CSS safe-area-inset**:MainActivity 与 PreviewActivity 都用 `SystemBars.insetContent` 给 WebView 加 status/nav/IME margin,否则作品内容被系统栏遮挡。
+- 持久化:主 agent **每轮结束**写 `context.jsonl`(`runLoop` 的 `afterRound`;子 agent 不写主上下文);`create_gift` 绑定时立即写 `conversation.json`。只在 run 结束写会丢整场会话(已踩过)。
+- 预览门控:`beforePreview` 等「会话可见 + App 前台」;离开会话 agent 继续在后台跑,列表显示「等你回到会话后打开预览」,回到会话才开 PreviewActivity。
+- 发布:`CraftStore.publish` 同时写 release 和 draft 指针(`hasDraft` = 两指针不同),否则发布后仍显示「有未发布的改动」;确认卡出现前先 `closePreview`,否则卡被预览盖住。
+- 两段删除的确认窗口只有 **3s**,模拟器上分两次 adb tap 容易超时被重置,要在一条命令里连点。
 
 ## 提交
 

@@ -4,13 +4,24 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 
 declare global {
   interface Window {
-    CRAFT_CONTEXT?: { giftId: string; environment: 'draft' | 'release' }
+    /** `adoptStorageFrom`: the storage namespace of the Square copy a Gift was developed from. */
+    CRAFT_CONTEXT?: { giftId: string; environment: 'draft' | 'release'; adoptStorageFrom?: string }
   }
 }
 
-const key = (name: string) => {
-  const context = window.CRAFT_CONTEXT ?? { giftId: 'unknown', environment: 'draft' }
-  return `craft:${context.giftId}:${context.environment}:${name}`
+const context: NonNullable<Window['CRAFT_CONTEXT']> = window.CRAFT_CONTEXT ?? { giftId: 'unknown', environment: 'draft' }
+
+const key = (name: string) => `craft:${context.giftId}:${context.environment}:${name}`
+
+// A Gift developed from a Square work starts with the data entered in the Square copy. The copy
+// is made once per Gift, before it runs, so what the Gift removes afterwards stays removed.
+const ADOPTED = key('__craftAdopted')
+if (context.environment === 'release' && context.adoptStorageFrom && localStorage.getItem(ADOPTED) === null) {
+  const from = `craft:${context.adoptStorageFrom}:release:`
+  for (const stored of Object.keys(localStorage)) {
+    if (stored.startsWith(from)) localStorage.setItem(key(stored.slice(from.length)), localStorage.getItem(stored) ?? 'null')
+  }
+  localStorage.setItem(ADOPTED, '1')
 }
 
 const storage = {

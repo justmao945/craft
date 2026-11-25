@@ -13,6 +13,8 @@ import { renderContextImages } from './contextImage'
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
+/** Status of a run waiting for its conversation to come back on screen before it may open a preview. */
+export const AWAITING_PREVIEW_STATUS = 'awaiting_preview'
 
 type ToolArguments = Record<string, unknown>
 
@@ -37,7 +39,7 @@ const AssistantResponseSchema = z.object({
 const ModelErrorSchema = z.object({ error: z.object({ message: z.string() }) })
 const ToolArgumentsSchema = z.record(z.string(), z.unknown())
 
-const STOP_MESSAGE = 'Craft was stopped by the user'
+export const STOP_MESSAGE = 'Craft was stopped by the user'
 
 /** Per-runLoop provider telemetry: the live prompt usage drives the compaction trigger. */
 interface UsageState {
@@ -79,7 +81,7 @@ function optionalNumber(args: ToolArguments, key: string): number | undefined {
   return value
 }
 
-interface AgentHooks {
+export interface AgentHooks {
   onStatus: (text: string) => void
   onAssistant: (text: string) => void
   onGiftsChanged: () => Promise<void>
@@ -89,6 +91,12 @@ interface AgentHooks {
   onContext?: (jsonl: string) => Promise<void>
   /** Raw JSONL of messages dropped by a compaction, archived as a new file. */
   onArchive?: (jsonl: string) => Promise<void>
+  /**
+   * Runs before a preview is opened or used, and resolves once the preview may take the screen
+   * (its conversation is on show and Craft is in front). Rejects to end the run when the user
+   * stopped it meanwhile.
+   */
+  beforePreview?: () => Promise<void>
 }
 
 const giftSystemPrompt = `You are Craft, a self-developed mobile coding agent running on Android.
@@ -215,15 +223,19 @@ export class AgentRuntime {
     const config = await giftStore.getAgentConfig()
     if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
     this.running = true
-    this.abortRequested = false
     this.messages.push({ role: 'user', content: prompt })
     try {
-      const activeTools = this.currentGiftId ? projectTools : this.mode === 'general' ? generalTools : unboundTools
-      const text = await this.runLoop(config, this.messages, activeTools)
+      const text = await this.runLoop(config, this.messages, () => this.tools(), '', async () => {
+        // Checkpoint every round: a process death mid-run loses at most the in-flight round.
+        await this.hooks.onContext?.(this.serializeContext())
+      })
       this.hooks.onAssistant(text)
     } finally {
       this.running = false
       await this.hooks.onContext?.(this.serializeContext())
+      // Cleared once a run is over rather than when one begins, so a stop pressed before the
+      // first round still ends that run.
+      this.abortRequested = false
     }
   }
 
@@ -232,7 +244,7 @@ export class AgentRuntime {
    * stops calling tools, the user aborts, or a request fails permanently; context pressure
    * is handled by the per-round compaction, not by a budget.
    */
-  private async runLoop(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, statusPrefix = ''): Promise<string> {
+  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => typeof tools, statusPrefix = '', afterRound?: () => Promise<void>): Promise<string> {
     const usage: UsageState = { promptTokens: 0 }
     const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEFAULT_CONTEXT_WINDOW_TOKENS
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
@@ -247,7 +259,7 @@ export class AgentRuntime {
       await this.compactIfNeeded(messages, usage, triggerTokens)
       this.hooks.onStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
-      const assistant = await this.requestWithRecovery(config, messages, activeTools, usage, triggerTokens)
+      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens)
       if (screenshotMessage) {
         // Only the newest screenshot stays in context; drop the previous one (if not archived already).
         const index = messages.indexOf(screenshotMessage)
@@ -288,6 +300,7 @@ export class AgentRuntime {
         screenshotMessage = message
         pendingScreenshot = undefined
       }
+      await afterRound?.()
     }
   }
 
@@ -365,7 +378,7 @@ export class AgentRuntime {
       { role: 'system', content: `${subagentPrompt}\nCurrent Gift: "${this.currentGiftName}" (id: ${this.currentGiftId}).` },
       { role: 'user', content: task },
     ]
-    const report = await this.runLoop(config, messages, subagentTools, SUBAGENT_STATUS_PREFIX)
+    const report = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
     return { ok: true, report }
   }
 
@@ -448,21 +461,25 @@ export class AgentRuntime {
       case 'build_gift':
         return this.buildCurrentGift()
       case 'inspect_preview':
-        return runtime.inspect()
+        return this.withPreview(() => runtime.inspect())
       case 'screenshot_preview':
-        return runtime.screenshot()
+        return this.withPreview(() => runtime.screenshot())
       case 'click_preview':
-        await runtime.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
-        return { ok: true }
-      case 'input_preview':
-        await runtime.input({
-          testId: optionalString(args, 'testId'),
-          label: optionalString(args, 'label'),
-          value: stringArgument(args, 'value', true),
+        return this.withPreview(async () => {
+          await runtime.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
+          return { ok: true }
         })
-        return { ok: true }
+      case 'input_preview':
+        return this.withPreview(async () => {
+          await runtime.input({
+            testId: optionalString(args, 'testId'),
+            label: optionalString(args, 'label'),
+            value: stringArgument(args, 'value', true),
+          })
+          return { ok: true }
+        })
       case 'preview_logs':
-        return { logs: await runtime.logs() }
+        return this.withPreview(async () => ({ logs: await runtime.logs() }))
       case 'list_context_archives':
         return { files: this.mode === 'general' ? await generalStore.listContextArchives() : await giftStore.listContextArchives(this.giftId()) }
       case 'read_context_archive': {
@@ -484,6 +501,11 @@ export class AgentRuntime {
       default:
         throw new Error(`Unknown tool: ${name}`)
     }
+  }
+
+  /** The tools of the current round; a Gift bound by create_gift in this run opens its tools at once. */
+  private tools(): typeof tools {
+    return this.currentGiftId ? projectTools : this.mode === 'general' ? generalTools : unboundTools
   }
 
   private giftId(): string {
@@ -511,7 +533,14 @@ export class AgentRuntime {
     this.lastBuild = { giftId, artifact: { buildId, js: result.js, css: result.css } }
     // The first draft build turns the Gift into "unpublished changes" in the lists.
     await this.hooks.onGiftsChanged()
+    await this.hooks.beforePreview?.()
     await runtime.openDraft(giftId, workspace.gift.name)
     return { ok: true, buildId, diagnostics: [] }
+  }
+
+  /** The preview tools act on the screen, so they wait until this conversation is the one on show. */
+  private async withPreview<T>(tool: () => Promise<T>): Promise<T> {
+    await this.hooks.beforePreview?.()
+    return tool()
   }
 }

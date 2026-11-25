@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { previewOpened } from '../foreground'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, Workspace } from '../types'
 
 export interface CraftGiftPlugin {
@@ -53,6 +54,8 @@ export interface Inspection {
 export interface CraftRuntimePlugin {
   openDraft(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
   openRelease(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
+  /** Runs a build that has no Gift behind it, such as a Square work used as it is. */
+  openWork(options: { giftId: string; title: string; js: string; css: string }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<RuntimeSnapshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
@@ -273,12 +276,22 @@ export const generalStore = {
   },
 }
 
+/** The preview covers this window once open; foreground.ts keeps that apart from the user leaving the app. */
+async function openPreview(open: () => Promise<{ ok: boolean }>): Promise<void> {
+  await open()
+  previewOpened()
+}
+
 export const runtime = {
   async openDraft(giftId: string, title: string): Promise<void> {
-    await bridge.preview.openDraft({ giftId, title })
+    await openPreview(() => bridge.preview.openDraft({ giftId, title }))
   },
   async openRelease(giftId: string, title: string): Promise<void> {
-    await bridge.preview.openRelease({ giftId, title })
+    await openPreview(() => bridge.preview.openRelease({ giftId, title }))
+  },
+  /** Shows a build that has no Gift behind it; the work keeps its storage under `giftId`. */
+  async openWork(giftId: string, title: string, build: { js: string; css: string }): Promise<void> {
+    await openPreview(() => bridge.preview.openWork({ giftId, title, js: build.js, css: build.css }))
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})

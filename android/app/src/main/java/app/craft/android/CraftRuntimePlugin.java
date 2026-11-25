@@ -224,6 +224,21 @@ public class CraftRuntimePlugin extends Plugin {
         openPreview(call, ENV_RELEASE);
     }
 
+    /** Runs a build that has no Gift behind it, such as a Square work used as it is. */
+    @PluginMethod
+    public void openWork(PluginCall call) {
+        String giftId = call.getString("giftId");
+        String js = call.getString("js");
+        if (giftId == null || giftId.isEmpty() || js == null || js.isEmpty()) {
+            call.reject("giftId and js are required");
+            return;
+        }
+        Intent intent = previewIntent(giftId, ENV_RELEASE, call.getString("title"));
+        intent.putExtra(PreviewActivity.EXTRA_JS, js);
+        intent.putExtra(PreviewActivity.EXTRA_CSS, call.getString("css", ""));
+        show(call, intent);
+    }
+
     private void openPreview(PluginCall call, String environment) {
         String giftId = call.getString("giftId");
         if (giftId == null || giftId.isEmpty()) {
@@ -239,15 +254,19 @@ public class CraftRuntimePlugin extends Plugin {
             call.reject(e.getMessage(), e);
             return;
         }
-        String title = call.getString("title");
-        if (title == null || title.trim().isEmpty()) {
-            title = "Craft Preview";
-        }
+        show(call, previewIntent(giftId, environment, call.getString("title")));
+    }
+
+    private Intent previewIntent(String giftId, String environment, String title) {
         Intent intent = new Intent(getContext(), PreviewActivity.class);
         intent.putExtra(PreviewActivity.EXTRA_GIFT_ID, giftId);
         intent.putExtra(PreviewActivity.EXTRA_ENVIRONMENT, environment);
-        intent.putExtra(PreviewActivity.EXTRA_TITLE, title.trim());
+        intent.putExtra(PreviewActivity.EXTRA_TITLE,
+                title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
+        return intent;
+    }
 
+    private void show(PluginCall call, Intent intent) {
         Activity activity = getActivity();
         if (activity != null && !activity.isFinishing()) {
             activity.startActivity(intent);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import {
   ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight, CircleUserRound,
@@ -7,25 +7,23 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { SplashScreen } from '@capacitor/splash-screen'
-import { AgentRuntime, AGENT_ROUND_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './agent/AgentRuntime'
+import { AGENT_ROUND_STATUS_PREFIX, AWAITING_PREVIEW_STATUS, SUBAGENT_STATUS_PREFIX } from './agent/AgentRuntime'
 import { COMPACTION_STATUS } from './agent/context'
+import { Conversations, GENERAL_KEY, NEW_GIFT_KEY } from './conversations'
+import type { Conversation } from './conversations'
 import { PageHeader } from './components/PageHeader'
 import { Markdown } from './components/Markdown'
 import { useBackGesture } from './components/backGesture'
 import { detectLanguage, followSystemLanguage, isMessageKey, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
 import { generalStore, giftStore, runtime } from './native/craft'
-import { squareWorks } from './square/catalog'
+import { squareGiftId, squareWorks } from './square/catalog'
 import type { SquareWork } from './square/catalog'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus } from './types'
 import './styles.css'
 
 type Tab = 'craft' | 'gifts' | 'discover' | 'profile'
-type AgentMode = 'gift' | 'general'
 
-const NEW_GIFT_KEY = '__new__'
-const GENERAL_SESSION_KEY = '__general__'
-const categories = ['all', 'productivity', 'life', 'finance', 'study'] as const
 /** Avatar colours of Gifts that did not come from the Square, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
 const workBySquareId = new Map<string, SquareWork>(squareWorks.map((work) => [work.id, work]))
@@ -49,11 +47,6 @@ function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' })
   return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>
 }
 
-/** First message of a new conversation; a Gift installed from the Square introduces its sources instead. */
-function welcomeMessage(language: Language, giftName?: string): ChatMessage {
-  return { id: 'welcome', role: 'assistant', createdAt: Date.now(), text: giftName ? translate(language, 'welcome.remixSubtitle', { name: giftName }) : translate(language, 'welcome.subtitle') }
-}
-
 /** Single line of a message with its Markdown markup removed, for the conversation lists. */
 function plainText(markdown: string): string {
   return markdown
@@ -66,222 +59,81 @@ function plainText(markdown: string): string {
 }
 
 function conversationPreview(messages: ChatMessage[] | undefined, fallback: string): string {
-  const latest = messages?.filter((message) => message.role !== 'status').at(-1)
+  const latest = messages?.at(-1)
   return latest && latest.id !== 'welcome' ? plainText(latest.text) : fallback
 }
 
-function SquareCard({ work, language, installed, installing, onRun, onBuild }: {
-  work: SquareWork
-  language: Language
-  installed: boolean
-  installing: boolean
-  onRun: () => void
-  onBuild: () => void
-}) {
-  const Icon = work.icon
-  return <article className={`square-card ${installing ? 'installing' : ''}`} aria-busy={installing}>
-    <span className={`template-icon tone-${work.tone}`}><Icon size={23} /></span>
-    <strong>{translate(language, `square.${work.id}.name`)}</strong>
-    <p>{translate(language, `square.${work.id}.description`)}</p>
-    <div className="square-actions">
-      <button className="square-use" disabled={installing} onClick={onRun}>{translate(language, installed ? 'square.open' : 'square.use')}</button>
-      <button className="square-build" disabled={installing} onClick={onBuild}>{translate(language, installed ? 'square.continue' : 'square.remix')}</button>
-    </div>
-  </article>
+/** State of a conversation whose agent is still working; `waiting` when only the user can move it on. */
+function Working({ text, waiting }: { text: string; waiting: boolean }) {
+  return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
 }
 
 export default function App() {
   const [gifts, setGifts] = useState<Gift[]>([])
   const [activeTab, setActiveTab] = useState<Tab>('craft')
-  const [discoverCategory, setDiscoverCategory] = useState<(typeof categories)[number]>('all')
   const [notice, setNotice] = useState('')
   const [today] = useState(() => new Date().toDateString())
   const [storageStatus, setStorageStatus] = useState<StorageStatus>()
   const [storageError, setStorageError] = useState('')
+  /** The saved gifts, model settings and session are applied; until then the boot screen stays. */
+  const [restored, setRestored] = useState(false)
   const [language, setLanguage] = useState<Language>(detectLanguage)
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(detectLanguage())])
-  const [generalMessages, setGeneralMessages] = useState<ChatMessage[]>(messages)
+  /** The open conversation. Leaving its screen does not stop its agent. */
+  const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
-  const [activeGiftId, setActiveGiftId] = useState<string>()
-  const [creatingGift, setCreatingGift] = useState(false)
-  const [conversationOpen, setConversationOpen] = useState(false)
-  const [conversationPreviews, setConversationPreviews] = useState<Record<string, ChatMessage[]>>({})
+  const [storedPreviews, setStoredPreviews] = useState<Record<string, ChatMessage[]>>({})
   const [giftQuery, setGiftQuery] = useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
   const [versions, setVersions] = useState<Snapshot[]>([])
   const [versionsOpen, setVersionsOpen] = useState(false)
-  const [confirmation, setConfirmation] = useState<{ action: string; resolve: (approved: boolean) => void }>()
   const [deleteCandidate, setDeleteCandidate] = useState<string>()
-  const [installing, setInstalling] = useState<SquareWork['id']>()
+  const [deleting, setDeleting] = useState(false)
+  const [rollingBack, setRollingBack] = useState(false)
+  const [squareSelected, setSquareSelected] = useState<SquareWork['id']>()
+  const [squareBusy, setSquareBusy] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
   const conversationRef = useRef<HTMLDivElement>(null)
   const pinnedToBottom = useRef(true)
   const installLock = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const runningAgentRef = useRef<AgentRuntime | undefined>(undefined)
+  // The UI session, written outside render only: tab, open conversation and unsent drafts.
   const sessionRef = useRef<SessionState>({ drafts: {} })
   const sessionReady = useRef(false)
 
-  // Hide the launch splash only when the first real content is committed (settled
-  // storage status or a hard error), so the fade never reveals an intermediate screen.
+  // Hide the launch splash only on settled content: the saved session applied, the authorization
+  // gate, or a hard error; never over an intermediate default screen.
   useEffect(() => {
-    if (storageStatus === undefined && !storageError) return
+    if (!(restored || storageError || (storageStatus && !storageStatus.granted))) return
     void SplashScreen.hide({ fadeOutDuration: 0 }).catch(() => {})
-  }, [storageStatus, storageError])
-  // Keep refs in lockstep with state: agent hooks and persistence run outside render.
-  const messagesRef = useRef<ChatMessage[]>(messages)
-  const generalMessagesRef = useRef<ChatMessage[]>(messages)
-  const activeGiftIdRef = useRef<string | undefined>(undefined)
-  const creatingGiftRef = useRef(false)
-  const agentsRef = useRef(new globalThis.Map<string, AgentRuntime>())
+  }, [restored, storageStatus, storageError])
 
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
+  const showError = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)), [])
 
   const refreshGifts = useCallback(async () => {
     setGifts(await giftStore.listGifts())
   }, [])
 
+  // A new-Gift conversation that became a Gift keeps the text being typed under the Gift's key.
+  const adoptDraft = (gift: Gift) => {
+    const drafts = sessionRef.current.drafts
+    drafts[gift.id] = drafts[NEW_GIFT_KEY]
+    delete drafts[NEW_GIFT_KEY]
+  }
+  const [conversations] = useState(() => new Conversations())
+  // Agents report to the app through the store; the report targets are wired once mounted.
+  useEffect(() => {
+    conversations.connect({ giftsChanged: refreshGifts, bound: adoptDraft })
+  }, [conversations, refreshGifts])
+  useSyncExternalStore(conversations.subscribe, () => conversations.revision)
+  const activeGift = active?.gift && (gifts.find((gift) => gift.id === active.gift?.id) ?? active.gift)
+
   const persistSession = useCallback(() => {
     if (sessionReady.current) void giftStore.saveSession(sessionRef.current)
   }, [])
-
-  const setConversation = useCallback((next: ChatMessage[]) => {
-    messagesRef.current = next
-    setMessages(next)
-    if (activeGiftIdRef.current) void giftStore.saveConversation(activeGiftIdRef.current, next)
-    else if (!creatingGiftRef.current) {
-      generalMessagesRef.current = next
-      setGeneralMessages(next)
-      void generalStore.saveConversation(next)
-    }
-  }, [])
-
-  const addMessage = useCallback((role: ChatMessage['role'], text: string) => {
-    const current = messagesRef.current
-    const next = current.length === 1 && current[0].id === 'welcome'
-      ? [{ id: crypto.randomUUID(), role, text, createdAt: Date.now() }]
-      : [...current, { id: crypto.randomUUID(), role, text, createdAt: Date.now() }]
-    setConversation(next)
-  }, [setConversation])
-
-  const agentHooks = useMemo(() => ({
-    onStatus: setStatus,
-    onAssistant: (text: string) => addMessage('assistant', text),
-    onGiftsChanged: refreshGifts,
-    onGiftSelected: (gift: Gift) => {
-      // The unbound agent just created its Gift: adopt it under the Gift's key.
-      const pending = agentsRef.current.get(NEW_GIFT_KEY)
-      if (pending) {
-        agentsRef.current.delete(NEW_GIFT_KEY)
-        agentsRef.current.set(gift.id, pending)
-      }
-      activeGiftIdRef.current = gift.id
-      creatingGiftRef.current = false
-      setActiveGiftId(gift.id)
-      setCreatingGift(false)
-      void giftStore.saveConversation(gift.id, messagesRef.current)
-    },
-    confirm: (action: string) => {
-      const { promise, resolve } = Promise.withResolvers<boolean>()
-      setConfirmation({ action, resolve })
-      return promise
-    },
-    onContext: async (jsonl: string) => {
-      const giftId = activeGiftIdRef.current
-      if (giftId) await giftStore.saveModelContext(giftId, jsonl)
-      else if (!creatingGiftRef.current) await generalStore.saveModelContext(jsonl)
-    },
-    onArchive: async (jsonl: string) => {
-      const giftId = activeGiftIdRef.current
-      if (giftId) await giftStore.archiveModelContext(giftId, jsonl)
-      else if (!creatingGiftRef.current) await generalStore.archiveModelContext(jsonl)
-    },
-  }), [addMessage, refreshGifts])
-
-  // One persistent agent per Gift, one builder for a new Gift, and one persistent general agent.
-  const getAgent = useCallback(async (gift?: Gift, mode: AgentMode = 'gift'): Promise<AgentRuntime> => {
-    const key = gift?.id ?? (mode === 'general' ? GENERAL_SESSION_KEY : NEW_GIFT_KEY)
-    let instance = agentsRef.current.get(key)
-    if (!instance) {
-      instance = new AgentRuntime(agentHooks, gift, mode)
-      if (gift) {
-        const jsonl = await giftStore.getModelContext(gift.id)
-        if (jsonl) instance.restoreContext(jsonl)
-        else instance.seedHistory(messagesRef.current) // legacy conversations without context.jsonl
-      } else if (mode === 'general') {
-        const jsonl = await generalStore.getModelContext()
-        if (jsonl) instance.restoreContext(jsonl)
-        else instance.seedHistory(generalMessagesRef.current)
-      }
-      agentsRef.current.set(key, instance)
-    }
-    return instance
-  }, [agentHooks])
-
-  const pinToBottom = useCallback(() => {
-    pinnedToBottom.current = true
-    setAtBottom(true)
-  }, [])
-
-  const openGift = useCallback(async (gift: Gift) => {
-    if (busy) return
-    const history = await giftStore.getConversation(gift.id)
-    const next = history.length ? history : [welcomeMessage(language, gift.squareId ? gift.name : undefined)]
-    activeGiftIdRef.current = gift.id
-    creatingGiftRef.current = false
-    setActiveGiftId(gift.id)
-    setCreatingGift(false)
-    messagesRef.current = next
-    setMessages(next)
-    setInput(sessionRef.current.drafts[gift.id] ?? '')
-    setToolsOpen(false)
-    setConversationOpen(true)
-    pinToBottom()
-    await getAgent(gift)
-    setActiveTab('craft')
-  }, [busy, getAgent, language, pinToBottom])
-
-  const openGeneral = useCallback(async () => {
-    if (busy) return
-    const history = await generalStore.getConversation()
-    const next = history.length ? history : [welcomeMessage(language)]
-    activeGiftIdRef.current = undefined
-    creatingGiftRef.current = false
-    setActiveGiftId(undefined)
-    setCreatingGift(false)
-    generalMessagesRef.current = next
-    setGeneralMessages(next)
-    messagesRef.current = next
-    setMessages(next)
-    setInput(sessionRef.current.drafts[GENERAL_SESSION_KEY] ?? '')
-    setToolsOpen(false)
-    setActiveTab('craft')
-    setConversationOpen(true)
-    pinToBottom()
-    await getAgent(undefined, 'general')
-  }, [busy, getAgent, language, pinToBottom])
-
-  const newGift = useCallback(() => {
-    if (busy) return
-    agentsRef.current.delete(NEW_GIFT_KEY)
-    activeGiftIdRef.current = undefined
-    creatingGiftRef.current = true
-    setActiveGiftId(undefined)
-    setCreatingGift(true)
-    const welcome = [welcomeMessage(language)]
-    messagesRef.current = welcome
-    setMessages(welcome)
-    setInput(sessionRef.current.drafts[''] ?? '')
-    setToolsOpen(false)
-    setActiveTab('craft')
-    setConversationOpen(true)
-    pinToBottom()
-  }, [busy, language, pinToBottom])
 
   const checkStorage = useCallback(async () => {
     try {
@@ -308,53 +160,52 @@ export default function App() {
 
   useEffect(() => {
     if (!storageStatus?.granted) return
-    let active = true
+    let alive = true
     void (async () => {
-      const [initialGifts, initialConfig, session, generalHistory] = await Promise.all([
-        giftStore.listGifts(), giftStore.getAgentConfig(), giftStore.getSession(), generalStore.getConversation(),
+      const [initialGifts, initialConfig, saved] = await Promise.all([
+        giftStore.listGifts(), giftStore.getAgentConfig(), giftStore.getSession(),
       ])
-      if (!active) return
-      sessionRef.current = session
+      if (!alive) return
+      // Sessions saved before conversations were kept apart keep the new-Gift draft under ''.
+      const drafts = saved.drafts
+      if (drafts[NEW_GIFT_KEY] === undefined && drafts[''] !== undefined) drafts[NEW_GIFT_KEY] = drafts['']
+      delete drafts['']
+      sessionRef.current = { activeTab: saved.activeTab, conversation: saved.conversation, drafts }
       sessionReady.current = true
       setGifts(initialGifts)
       setConfig(initialConfig)
-      if (session.activeTab) setActiveTab(session.activeTab)
-      const restored = session.activeGiftId ? initialGifts.find((gift) => gift.id === session.activeGiftId) : undefined
-      if (restored) {
-        const history = await giftStore.getConversation(restored.id)
-        if (!active) return
-        const next = history.length ? history : [welcomeMessage(detectLanguage(), restored.squareId ? restored.name : undefined)]
-        activeGiftIdRef.current = restored.id
-        setActiveGiftId(restored.id)
-        messagesRef.current = next
-        setMessages(next)
-        await getAgent(restored)
-      } else {
-        const next = generalHistory.length ? generalHistory : [welcomeMessage(detectLanguage())]
-        generalMessagesRef.current = next
-        setGeneralMessages(next)
-        messagesRef.current = next
-        setMessages(next)
-        await getAgent(undefined, 'general')
+      if (saved.activeTab) setActiveTab(saved.activeTab)
+      // A cold start reopens the conversation that was on screen.
+      const gift = initialGifts.find((candidate) => candidate.id === saved.conversation)
+      const reopened = saved.conversation === GENERAL_KEY ? conversations.general() : gift && conversations.forGift(gift)
+      if (reopened) {
+        setActive(reopened)
+        setInput(drafts[reopened.key] ?? '')
+        void reopened.load().catch(showError)
       }
-      if (!active) return
-      setInput(session.drafts[restored?.id ?? GENERAL_SESSION_KEY] ?? '')
-    })()
-    return () => { active = false }
-  }, [getAgent, storageStatus?.granted])
+      setRestored(true)
+    })().catch((error) => {
+      // The app continues from its defaults; the toast carries what went wrong.
+      showError(error)
+      setRestored(true)
+    })
+    return () => { alive = false }
+  }, [conversations, showError, storageStatus?.granted])
 
   useEffect(() => {
     sessionRef.current.activeTab = activeTab
-    sessionRef.current.activeGiftId = activeGiftId
+    sessionRef.current.conversation = active?.gift?.id ?? (active?.isGeneral ? GENERAL_KEY : undefined)
     persistSession()
-  }, [activeTab, activeGiftId, persistSession])
+    // The bound Gift id is a dependency of its own: create_gift changes the conversation's
+    // key without replacing the conversation object, and the new key is what a cold start opens.
+  }, [activeTab, active, active?.gift?.id, persistSession])
 
   useEffect(() => {
-    const draftKey = activeGiftId ?? (creatingGift ? '' : GENERAL_SESSION_KEY)
-    sessionRef.current.drafts[draftKey] = input
+    if (!active) return
+    sessionRef.current.drafts[active.key] = input
     const timeout = setTimeout(persistSession, 400)
     return () => clearTimeout(timeout)
-  }, [input, activeGiftId, creatingGift, persistSession])
+  }, [input, active, active?.key, persistSession])
 
   useEffect(() => {
     if (!deleteCandidate) return
@@ -384,7 +235,7 @@ export default function App() {
     if (!composer) return
     composer.style.height = 'auto'
     composer.style.height = `${Math.min(composer.scrollHeight, 112)}px`
-  }, [input, activeTab])
+  }, [input, activeTab, active])
 
   // While the reader stays at the bottom, new content keeps it there; scrolling up detaches.
   const onConversationScroll = () => {
@@ -393,70 +244,100 @@ export default function App() {
     pinnedToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48
     setAtBottom(pinnedToBottom.current)
   }
+  const pinToBottom = useCallback(() => {
+    pinnedToBottom.current = true
+    setAtBottom(true)
+  }, [])
   const scrollToLatest = () => {
-    const element = conversationRef.current
-    if (element) element.scrollTop = element.scrollHeight
+    if (conversationRef.current) conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     pinToBottom()
   }
   useLayoutEffect(() => {
-    if (!pinnedToBottom.current) return
+    if (!active || !pinnedToBottom.current) return
     const element = conversationRef.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [messages, status])
-
+  }, [active, active?.messages, active?.status])
+  // The keyboard and the growing composer shrink the history: a reader at its bottom stays there.
   useEffect(() => {
-    if (activeGiftId && versionsOpen) void giftStore.listSnapshots(activeGiftId).then(setVersions)
-  }, [activeGiftId, versionsOpen])
-
-  useEffect(() => {
-    if (activeTab !== 'craft' || conversationOpen || gifts.length === 0) return
-    let active = true
-    void Promise.all(gifts.map(async (gift) => [gift.id, await giftStore.getConversation(gift.id)] as const)).then((entries) => {
-      if (active) setConversationPreviews(Object.fromEntries(entries))
+    const element = conversationRef.current
+    if (!element) return
+    const observer = new ResizeObserver(() => {
+      if (pinnedToBottom.current) element.scrollTop = element.scrollHeight
     })
-    return () => { active = false }
-  }, [activeTab, conversationOpen, gifts])
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [active])
+  // Only the conversation on screen may have a preview open over it; see conversations.ts.
+  const conversationOpen = activeTab === 'craft' && !!active && !settingsOpen
+  useEffect(() => {
+    if (!active) return
+    active.setVisible(conversationOpen)
+    return () => active.setVisible(false)
+  }, [active, conversationOpen])
+
+  useEffect(() => {
+    if (activeGift && versionsOpen) void giftStore.listSnapshots(activeGift.id).then(setVersions).catch(showError)
+  }, [activeGift, versionsOpen, showError])
+
+  // The list shows each conversation's last message; ones not opened yet are read from storage.
+  useEffect(() => {
+    if (activeTab !== 'craft' || active) return
+    let alive = true
+    // A gift can vanish under this read: deleting it lands before the registry refresh.
+    // An unreadable history only means the row falls back to its status text.
+    void Promise.all([
+      generalStore.getConversation().catch((): ChatMessage[] => []),
+      ...gifts.map((gift) => giftStore.getConversation(gift.id).catch((): ChatMessage[] => [])),
+    ]).then((histories) => {
+      if (alive) setStoredPreviews(Object.fromEntries([GENERAL_KEY, ...gifts.map((gift) => gift.id)].map((key, index) => [key, histories[index]])))
+    }).catch(showError)
+    return () => { alive = false }
+  }, [activeTab, active, gifts, showError])
 
   // System back gesture: the overlay or page on top closes first, down to the tab screens.
   const closeConversation = useCallback(() => {
-    setConversationOpen(false)
+    setActive(undefined)
     setToolsOpen(false)
   }, [])
-  useBackGesture(conversationOpen && !busy, closeConversation)
+  useBackGesture(conversationOpen, closeConversation)
   useBackGesture(settingsOpen, () => setSettingsOpen(false))
   useBackGesture(toolsOpen, () => setToolsOpen(false))
   useBackGesture(versionsOpen, () => setVersionsOpen(false))
-  useBackGesture(confirmation !== undefined, () => {
-    confirmation?.resolve(false)
-    setConfirmation(undefined)
-  })
+  useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
 
-  const send = async (event: FormEvent) => {
+  const showConversation = useCallback(async (conversation: Conversation) => {
+    setActive(conversation)
+    setInput(sessionRef.current.drafts[conversation.key] ?? '')
+    setToolsOpen(false)
+    setActiveTab('craft')
+    pinToBottom()
+    await conversation.load()
+  }, [pinToBottom])
+
+  const newGift = useCallback(() => {
+    void showConversation(conversations.fresh()).catch(showError)
+  }, [conversations, showError, showConversation])
+
+  const openGift = useCallback((gift: Gift) => {
+    void showConversation(conversations.forGift(gift)).catch(showError)
+  }, [conversations, showError, showConversation])
+
+  const openGeneral = useCallback(() => {
+    void showConversation(conversations.general()).catch(showError)
+  }, [conversations, showError, showConversation])
+
+  const send = (event: FormEvent) => {
     event.preventDefault()
     const prompt = input.trim()
-    if (!prompt || busy) return
+    if (!prompt || !active || active.busy) return
     setInput('')
-    setBusy(true)
-    addMessage('user', prompt)
     pinToBottom()
-    try {
-      const agent = activeGift
-        ? await getAgent(activeGift)
-        : await getAgent(undefined, creatingGift ? 'gift' : 'general')
-      runningAgentRef.current = agent
-      await agent.run(prompt)
-    } catch (error) {
-      addMessage('assistant', error instanceof Error ? error.message : String(error))
-    } finally {
-      runningAgentRef.current = undefined
-      setBusy(false)
-      setStatus('')
-    }
+    void active.send(prompt)
   }
 
-  /** Stops the running agent loop; the run surfaces a stopped message instead of more rounds. */
+  /** Stops the open conversation's agent; the run then ends with a stopped message. */
   const stopAgent = () => {
-    runningAgentRef.current?.abort()
+    active?.stop()
   }
 
   const saveSettings = async (event: FormEvent) => {
@@ -467,71 +348,75 @@ export default function App() {
   }
 
   const rollback = async (snapshot: Snapshot) => {
-    if (!activeGiftId) return
-    setBusy(true)
+    if (!active || !activeGift || active.busy || rollingBack) return
+    setRollingBack(true)
     try {
-      await giftStore.rollback(activeGiftId, snapshot.id)
-      setVersions(await giftStore.listSnapshots(activeGiftId))
+      await giftStore.rollback(activeGift.id, snapshot.id)
+      setVersions(await giftStore.listSnapshots(activeGift.id))
       await refreshGifts()
       setVersionsOpen(false)
-      setActiveTab('craft')
-      addMessage('assistant', t('rollback.message', { message: snapshot.message }))
+      active.append('assistant', t('rollback.message', { message: snapshot.message }))
     } catch (error) {
-      addMessage('assistant', error instanceof Error ? error.message : String(error))
+      active.append('assistant', error instanceof Error ? error.message : String(error))
     } finally {
-      setBusy(false)
+      setRollingBack(false)
     }
   }
 
   const deleteGift = async (gift: Gift) => {
-    if (busy) return
+    if (deleting) return
+    if (conversations.peek(gift.id)?.busy) {
+      setNotice(t('notice.stopFirst'))
+      return
+    }
     if (deleteCandidate !== gift.id) {
       setDeleteCandidate(gift.id)
       return
     }
-    setBusy(true)
+    setDeleting(true)
     try {
       await runtime.closePreview()
       await giftStore.deleteGift(gift.id)
-      agentsRef.current.delete(gift.id)
+      conversations.remove(gift.id)
       delete sessionRef.current.drafts[gift.id]
-      if (activeGiftIdRef.current === gift.id) {
-        activeGiftIdRef.current = undefined
-        creatingGiftRef.current = false
-        setActiveGiftId(undefined)
-        setCreatingGift(false)
-        setConversationOpen(false)
-        const history = await generalStore.getConversation()
-        const next = history.length ? history : [welcomeMessage(language)]
-        generalMessagesRef.current = next
-        setGeneralMessages(next)
-        messagesRef.current = next
-        setMessages(next)
-        setInput(sessionRef.current.drafts[GENERAL_SESSION_KEY] ?? '')
-      }
+      if (active?.gift?.id === gift.id) setActive(undefined)
       setDeleteCandidate(undefined)
       setToolsOpen(false)
       await refreshGifts()
       setNotice(t('notice.deleted', { name: gift.name }))
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      showError(error)
     } finally {
-      setBusy(false)
+      setDeleting(false)
     }
   }
 
-  /** Gifts tab: a published Gift runs as it is, one still in development opens its conversation. */
-  const openGiftEntry = (gift: Gift) => {
-    if (busy) return
-    if (gift.releaseSnapshotId) void runtime.openRelease(gift.id, gift.name)
-    else void openGift(gift)
+  /** Gifts tab: a tap runs the newest build there is, the published one when both exist. */
+  const runGift = (gift: Gift) => {
+    if (gift.releaseSnapshotId) return runtime.openRelease(gift.id, gift.name).catch(showError)
+    if (gift.hasDraft) return runtime.openDraft(gift.id, gift.name).catch(showError)
+    return Promise.resolve()
   }
 
-  /** Installs a Square work on first use, then hands its Gift to `then`; later calls reuse the Gift. */
-  const withSquareWork = async (work: SquareWork, then: (gift: Gift) => Promise<void>) => {
-    if (busy || installLock.current) return
+  /** Runs a Square work as it is: nothing is added to the Gifts or to the conversations. */
+  const runWork = async (work: SquareWork) => {
+    if (squareBusy) return
+    setSquareBusy(true)
+    try {
+      const bundle = await work.load()
+      await runtime.openWork(squareGiftId(work.id), t(`square.${work.id}.name`), bundle)
+    } catch (error) {
+      showError(error)
+    } finally {
+      setSquareBusy(false)
+    }
+  }
+
+  /** Opens the work's sources in a conversation, installing the work as a Gift the first time. */
+  const developWork = async (work: SquareWork) => {
+    if (squareBusy || installLock.current) return
     installLock.current = true
-    setInstalling(work.id)
+    setSquareBusy(true)
     try {
       let gift = gifts.find((candidate) => candidate.squareId === work.id)
       if (!gift) {
@@ -541,54 +426,75 @@ export default function App() {
         await refreshGifts()
         setNotice(t('notice.installed', { name: gift.name }))
       }
-      await then(gift)
+      await showConversation(conversations.forGift(gift))
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      showError(error)
     } finally {
       installLock.current = false
-      setInstalling(undefined)
+      setSquareBusy(false)
     }
   }
 
-  const activeGift = gifts.find((gift) => gift.id === activeGiftId)
-  const isWelcome = !activeGiftId && messages.length === 1 && messages[0].id === 'welcome' && !status
-  const suggestions = creatingGift ? giftSuggestions : generalSuggestions
+  const busy = active?.busy ?? false
+  const isWelcome = !!active && !active.gift && active.messages.length === 0 && !active.status
+  const suggestions = active?.isNew ? giftSuggestions : generalSuggestions
   const composerPlaceholder = activeGift
     ? t('composer.giftPlaceholder')
-    : creatingGift ? t('composer.placeholder') : t('composer.generalPlaceholder')
+    : active?.isNew ? t('composer.placeholder') : t('composer.generalPlaceholder')
   const giftStatus = (gift: Gift) => t(gift.hasDraft ? 'gift.draft' : gift.releaseSnapshotId ? 'gift.published' : 'gift.developing')
-  const filteredWorks = discoverCategory === 'all' ? squareWorks : squareWorks.filter((work) => work.category === discoverCategory)
-  const installedWorks = new Set(gifts.flatMap((gift) => (gift.squareId ? [gift.squareId] : [])))
+  const selectedWork = squareWorks.find((work) => work.id === squareSelected)
+  const runnableGifts = gifts.filter((gift) => gift.releaseSnapshotId || gift.hasDraft)
   const normalizedGiftQuery = giftQuery.trim().toLocaleLowerCase(locale)
   const filteredGifts = normalizedGiftQuery
-    ? gifts.filter((gift) => gift.name.toLocaleLowerCase(locale).includes(normalizedGiftQuery))
-    : gifts
+    ? runnableGifts.filter((gift) => gift.name.toLocaleLowerCase(locale).includes(normalizedGiftQuery))
+    : runnableGifts
+  const appearanceOf = (gift: Gift) => {
+    const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
+    return { Icon: work?.icon ?? Blocks, tone: work?.tone ?? tones[gifts.indexOf(gift) % tones.length] }
+  }
+
+  const statusText = (status: string) => {
+    const subagent = status.startsWith(SUBAGENT_STATUS_PREFIX)
+    const base = subagent ? status.slice(SUBAGENT_STATUS_PREFIX.length) : status
+    const key = `status.${base}`
+    return (subagent ? t('status.subagent') : '') + (
+      base.startsWith(AGENT_ROUND_STATUS_PREFIX) ? t('status.working')
+        : base === COMPACTION_STATUS ? t('status.compacting')
+          : isMessageKey(key) ? t(key) : base)
+  }
+  /** What the list shows for a conversation whose agent is still working. */
+  const workingLabel = (conversation: Conversation): { text: string; waiting: boolean } | undefined => {
+    if (!conversation.busy) return undefined
+    if (conversation.confirmation) return { text: t('status.awaitingConfirm'), waiting: true }
+    if (conversation.status === AWAITING_PREVIEW_STATUS) return { text: t('status.awaiting_preview'), waiting: true }
+    return { text: statusText(conversation.status), waiting: false }
+  }
+
+  const general = conversations.peek(GENERAL_KEY)
+  // The conversation of a Gift not created yet is not a list entry of its own; it shows here once
+  // started, so an agent left working there can be found again. "+" starts another one.
+  const newGiftWork = conversations.peek(NEW_GIFT_KEY)
+  const newGiftWorking = newGiftWork && workingLabel(newGiftWork)
+  const newGiftTime = newGiftWork?.messages.at(-1)?.createdAt
+  const generalMessages = general?.messages ?? storedPreviews[GENERAL_KEY]
+  const generalWorking = general && workingLabel(general)
   const generalPreview = conversationPreview(generalMessages, t('workspace.generalHint'))
-  const generalLastMessage = generalMessages.at(-1)
-  const generalUpdatedAt = generalLastMessage?.id === 'welcome' ? undefined : generalLastMessage?.createdAt
+  const generalLastMessage = generalMessages?.at(-1)
+  const generalUpdatedAt = generalLastMessage && generalLastMessage.id !== 'welcome' ? generalLastMessage.createdAt : undefined
   const formatListTime = (timestamp: number) => {
     const date = new Date(timestamp)
     return new Intl.DateTimeFormat(locale, date.toDateString() === today
       ? { hour: '2-digit', minute: '2-digit' }
       : { month: 'short', day: 'numeric' }).format(date)
   }
-  const subagentStatus = status.startsWith(SUBAGENT_STATUS_PREFIX)
-  const baseStatus = subagentStatus ? status.slice(SUBAGENT_STATUS_PREFIX.length) : status
-  const statusKey = `status.${baseStatus}`
-  const statusText = (subagentStatus ? t('status.subagent') : '') + (
-    baseStatus.startsWith(AGENT_ROUND_STATUS_PREFIX) ? t('status.working')
-      : baseStatus === COMPACTION_STATUS ? t('status.compacting')
-          : isMessageKey(statusKey) ? t(statusKey) : baseStatus)
 
   const startPrompt = (prompt: string) => {
-    if (busy) return
     newGift()
     setInput(prompt)
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   const startGeneralPrompt = (prompt: string) => {
-    if (busy) return
     setInput(prompt)
     requestAnimationFrame(() => composerRef.current?.focus())
   }
@@ -602,9 +508,9 @@ export default function App() {
     }
   }
 
-  // Storage state unknown on cold start: show a quiet splash instead of flashing the
-  // authorize gate for the bridge round-trip. Gate only for a settled "not granted".
-  if (!storageStatus && !storageError) return <div className="app-shell">
+  // Storage state unknown on cold start or the saved session not applied yet: show a quiet splash
+  // instead of flashing a default screen or the authorize gate for the bridge round-trips.
+  if (!restored && !storageError && storageStatus?.granted !== false) return <div className="app-shell">
     <main className="screen storage-screen"><div className="boot-stack">
       <CraftMark size="large" />
       <div className="boot-dots"><i /><i /><i /></div>
@@ -624,39 +530,47 @@ export default function App() {
   </div>
 
   return <div className="app-shell">
-    {!settingsOpen && activeTab === 'craft' && !conversationOpen && <main className="screen tab-screen craft-list-screen">
+    {!settingsOpen && activeTab === 'craft' && !active && <main className="screen tab-screen craft-list-screen">
       <header className="section-header">
         <div><h1>{t('nav.craft')}</h1><p>{t('craft.conversationsHint')}</p></div>
-        <button className="workspace-more" aria-label={t('workspace.newGiftAction')} disabled={busy} onClick={newGift}><Plus size={23} /></button>
+        <button className="workspace-more" aria-label={t('workspace.newGiftAction')} onClick={newGift}><Plus size={23} /></button>
       </header>
       <section className="conversation-list" aria-label={t('craft.conversations')}>
-        <button className="conversation-row pinned" disabled={busy} onClick={() => void openGeneral()}>
+        <button className="conversation-row pinned" onClick={openGeneral}>
           <span className="conversation-avatar general"><MessageCircle size={23} /></span>
           <span className="conversation-row-main">
-            <span className="conversation-row-title"><strong>{t('workspace.general')}<Pin size={12} /></strong>{generalUpdatedAt && <time>{formatListTime(generalUpdatedAt)}</time>}</span>
+            <span className="conversation-row-title"><strong>{t('workspace.general')}<Pin size={12} /></strong>{generalWorking ? <Working {...generalWorking} /> : generalUpdatedAt && <time>{formatListTime(generalUpdatedAt)}</time>}</span>
             <small>{generalPreview}</small>
           </span>
         </button>
-        {gifts.map((gift, index) => {
-          const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
-          const Icon = work?.icon ?? Blocks
-          return <button className="conversation-row" key={gift.id} disabled={busy} onClick={() => void openGift(gift)}>
-            <span className={`conversation-avatar tone-${work?.tone ?? tones[index % tones.length]}`}><Icon size={23} /></span>
+        {newGiftWork && (newGiftWork.busy || newGiftWork.messages.length > 0) && <button className="conversation-row" onClick={() => void showConversation(newGiftWork).catch(showError)}>
+          <span className="conversation-avatar tone-mint"><Sparkles size={23} /></span>
+          <span className="conversation-row-main">
+            <span className="conversation-row-title"><strong>{t('workspace.newGift')}</strong>{newGiftWorking ? <Working {...newGiftWorking} /> : newGiftTime && <time>{formatListTime(newGiftTime)}</time>}</span>
+            <small>{conversationPreview(newGiftWork.messages, t('workspace.newGiftHint'))}</small>
+          </span>
+        </button>}
+        {gifts.map((gift) => {
+          const { Icon, tone } = appearanceOf(gift)
+          const live = conversations.peek(gift.id)
+          const working = live && workingLabel(live)
+          return <button className="conversation-row" key={gift.id} onClick={() => openGift(gift)}>
+            <span className={`conversation-avatar tone-${tone}`}><Icon size={23} /></span>
             <span className="conversation-row-main">
-              <span className="conversation-row-title"><strong>{gift.name}</strong><time>{formatListTime(gift.updatedAt)}</time></span>
-              <small>{conversationPreview(conversationPreviews[gift.id], giftStatus(gift))}</small>
+              <span className="conversation-row-title"><strong>{gift.name}</strong>{working ? <Working {...working} /> : <time>{formatListTime(gift.updatedAt)}</time>}</span>
+              <small>{conversationPreview(live?.messages ?? storedPreviews[gift.id], giftStatus(gift))}</small>
             </span>
           </button>
         })}
       </section>
     </main>}
 
-    {!settingsOpen && activeTab === 'craft' && conversationOpen && <main className="screen craft-screen">
+    {!settingsOpen && activeTab === 'craft' && active && <main className="screen craft-screen">
       <PageHeader
-        title={activeGift?.name ?? (creatingGift ? t('workspace.newGift') : t('workspace.general'))}
-        subtitle={activeGift ? giftStatus(activeGift) : creatingGift ? t('workspace.newGiftHint') : t('workspace.generalHint')}
-        backLabel={t('craft.back')} onBack={closeConversation} backDisabled={busy}
-        trailing={activeGift ? <button className="workspace-more" aria-label={t('menu.more')} aria-expanded={toolsOpen} disabled={busy} onClick={() => setToolsOpen(true)}>
+        title={activeGift?.name ?? (active.isNew ? t('workspace.newGift') : t('workspace.general'))}
+        subtitle={activeGift ? giftStatus(activeGift) : active.isNew ? t('workspace.newGiftHint') : t('workspace.generalHint')}
+        backLabel={t('craft.back')} onBack={closeConversation}
+        trailing={activeGift ? <button className="workspace-more" aria-label={t('menu.more')} aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}>
           <MoreHorizontal size={23} />
         </button> : undefined} />
 
@@ -664,26 +578,30 @@ export default function App() {
         <div ref={conversationRef} className={`conversation ${isWelcome ? 'welcome-conversation' : ''}`} onScroll={onConversationScroll}>
           {isWelcome ? <div className="welcome">
             <CraftMark size="large" />
-            <h1>{t(creatingGift ? 'welcome.title' : 'welcome.generalTitle')}</h1>
-            <p>{t(creatingGift ? 'welcome.subtitle' : 'welcome.generalSubtitle')}</p>
-            <p className="suggestion-label">{t(creatingGift ? 'welcome.suggestions' : 'welcome.generalSuggestions')}</p>
+            <h1>{t(active.isNew ? 'welcome.title' : 'welcome.generalTitle')}</h1>
+            <p>{t(active.isNew ? 'welcome.subtitle' : 'welcome.generalSubtitle')}</p>
+            <p className="suggestion-label">{t(active.isNew ? 'welcome.suggestions' : 'welcome.generalSuggestions')}</p>
             <div className="suggestion-list">
-              {suggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => creatingGift ? startPrompt(t(prompt)) : startGeneralPrompt(t(prompt))}>
+              {suggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => (active.isNew ? startPrompt : startGeneralPrompt)(t(prompt))}>
                 <span className="suggestion-icon"><Icon size={19} /></span><span><strong>{t(`${key}.title`)}</strong><small>{t(`${key}.subtitle`)}</small></span><ChevronRight size={17} />
               </button>)}
             </div>
           </div> : <div className="message-list">
-            {messages.map((message) => <article className={`message ${message.role}`} key={message.id}>
+            {active.messages.map((message) => <article className={`message ${message.role}`} key={message.id}>
               {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
               {message.role === 'user' ? <div className="message-content">{message.text}</div> : <Markdown text={message.text} />}
             </article>)}
-            {status && <div className="working"><LoaderCircle className="spin" size={17} /><span>{statusText}</span></div>}
-            {confirmation && <div className="confirmation">
+            {active.gift?.squareId && active.messages.length === 0 && !busy && <article className="message assistant">
+              <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
+              <Markdown text={t('welcome.remixSubtitle', { name: active.gift.name })} />
+            </article>}
+            {active.status && <div className="working"><LoaderCircle className="spin" size={17} /><span>{statusText(active.status)}</span></div>}
+            {active.confirmation && <div className="confirmation">
               <span className="confirmation-icon"><Rocket size={20} /></span>
-              <div><strong>{confirmation.action}</strong><p>{t('confirm.body')}</p></div>
+              <div><strong>{active.confirmation.action}</strong><p>{t('confirm.body')}</p></div>
               <div className="confirmation-actions">
-                <button onClick={() => { confirmation.resolve(false); setConfirmation(undefined) }}>{t('confirm.cancel')}</button>
-                <button className="primary-button" onClick={() => { confirmation.resolve(true); setConfirmation(undefined) }}><Check size={16} />{t('confirm.ok')}</button>
+                <button onClick={() => active.resolveConfirmation(false)}>{t('confirm.cancel')}</button>
+                <button className="primary-button" onClick={() => active.resolveConfirmation(true)}><Check size={16} />{t('confirm.ok')}</button>
               </div>
             </div>}
           </div>}
@@ -711,42 +629,54 @@ export default function App() {
 
     {!settingsOpen && activeTab === 'discover' && <main className="screen tab-screen discover-screen">
       <header className="section-header"><div><h1>{t('discover.title')}</h1><p>{t('discover.subtitle')}</p></div></header>
-      <div className="category-tabs" aria-label={t('nav.discover')}>
-        {categories.map((category) => <button key={category} className={discoverCategory === category ? 'active' : ''} onClick={() => setDiscoverCategory(category)}>{t(`category.${category}`)}</button>)}
-      </div>
-      <section className="square-grid" aria-label={t('nav.discover')}>
-        {filteredWorks.map((work) => <SquareCard key={work.id} work={work} language={language} installed={installedWorks.has(work.id)} installing={installing === work.id}
-          onRun={() => void withSquareWork(work, async (gift) => runtime.openRelease(gift.id, gift.name))}
-          onBuild={() => void withSquareWork(work, (gift) => openGift(gift))} />)}
+      <section className="square-grid" role="listbox" aria-label={t('nav.discover')}>
+        {squareWorks.map((work) => {
+          const Icon = work.icon
+          const selected = squareSelected === work.id
+          return <button key={work.id} className={`square-tile ${selected ? 'selected' : ''}`} role="option" aria-selected={selected} onClick={() => setSquareSelected(work.id)}>
+            <span className={`template-icon tone-${work.tone}`}><Icon size={27} /></span>
+            <strong>{t(`square.${work.id}.name`)}</strong>
+          </button>
+        })}
       </section>
+      <div className="square-dock">
+        {selectedWork
+          ? <span className="square-dock-copy"><strong>{t(`square.${selectedWork.id}.name`)}</strong><small>{t(`square.${selectedWork.id}.description`)}</small></span>
+          : <span className="square-dock-copy idle">{t('square.pick')}</span>}
+        <button className="square-develop" disabled={!selectedWork || squareBusy} onClick={() => { if (selectedWork) void developWork(selectedWork) }}>{t('square.develop')}</button>
+        <button className="square-run" disabled={!selectedWork || squareBusy} onClick={() => { if (selectedWork) void runWork(selectedWork) }}>
+          {squareBusy ? <LoaderCircle className="spin" size={17} /> : <Play size={15} fill="currentColor" />}{t('square.run')}
+        </button>
+      </div>
     </main>}
 
     {!settingsOpen && activeTab === 'gifts' && <main className="screen tab-screen gifts-screen">
-      <header className="section-header">
-        <div><h1>{t('gifts.title')}</h1><p>{t('gifts.subtitle')}</p></div>
-        <button className="workspace-more" aria-label={t('workspace.newGiftAction')} disabled={busy} onClick={newGift}><Plus size={23} /></button>
-      </header>
-      <label className="gift-search"><Search size={18} /><input type="search" aria-label={t('gifts.search')} placeholder={t('gifts.search')} value={giftQuery} onChange={(event) => setGiftQuery(event.target.value)} /></label>
-      {gifts.length === 0 ? <div className="empty-gifts">
-        <span><Lightbulb size={29} /></span><h2>{t('empty.title')}</h2><p>{t('empty.body')}</p>
-        <button className="primary-button" onClick={() => startPrompt('')}>{t('empty.cta')}<ArrowUp size={17} /></button>
-      </div> : filteredGifts.length === 0 ? <div className="gift-search-empty"><Search size={24} /><p>{t('gifts.noResults')}</p></div> : <section className="gift-list" aria-label={t('gifts.aria')}>
-        {filteredGifts.map((gift, index) => {
-          const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
-          const Icon = work?.icon ?? Blocks
-          const confirming = deleteCandidate === gift.id
-          return <button className={`gift-row ${confirming ? 'confirming' : ''}`} key={gift.id} disabled={busy}
-            onClick={() => (confirming ? void deleteGift(gift) : openGiftEntry(gift))}
-            onContextMenu={(event) => { event.preventDefault(); setDeleteCandidate(confirming ? undefined : gift.id) }}>
-            <span className={`gift-icon tone-${work?.tone ?? tones[index % tones.length]}`}><Icon size={22} /></span>
-            <span className="gift-info">
-              <span className="gift-title"><strong>{confirming ? t('gift.deleteTapHint', { name: gift.name }) : gift.name}</strong></span>
-              <small><i className={gift.releaseSnapshotId && !gift.hasDraft ? 'published' : ''} />{giftStatus(gift)} · {new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(gift.updatedAt)}</small>
-            </span>
-            {gift.releaseSnapshotId ? <Play className="gift-run" size={18} /> : <ChevronRight className="gift-chevron" size={17} />}
-          </button>
-        })}
-      </section>}
+      <header className="section-header"><div><h1>{t('gifts.title')}</h1><p>{t('gifts.subtitle')}</p></div></header>
+      {runnableGifts.length === 0 ? <div className="empty-gifts">
+        <span><Lightbulb size={29} /></span><h2>{t('empty.title')}</h2><p>{t(gifts.length ? 'empty.pendingBody' : 'empty.body')}</p>
+        <button className="primary-button" onClick={() => (gifts.length ? setActiveTab('craft') : newGift())}>{t(gifts.length ? 'empty.goCraft' : 'empty.cta')}<ChevronRight size={18} /></button>
+      </div> : <>
+        <label className="gift-search"><Search size={18} /><input type="search" aria-label={t('gifts.search')} placeholder={t('gifts.search')} value={giftQuery} onChange={(event) => setGiftQuery(event.target.value)} /></label>
+        {filteredGifts.length === 0 ? <div className="gift-search-empty"><Search size={24} /><p>{t('gifts.noResults')}</p></div> : <section className="gift-list" aria-label={t('gifts.aria')}>
+          {filteredGifts.map((gift) => {
+            const { Icon, tone } = appearanceOf(gift)
+            const confirming = deleteCandidate === gift.id
+            return <div className={`gift-row ${confirming ? 'confirming' : ''}`} key={gift.id}
+              onContextMenu={(event) => { event.preventDefault(); setDeleteCandidate(confirming ? undefined : gift.id) }}>
+              <button className="gift-main" onClick={() => (confirming ? void deleteGift(gift) : void runGift(gift))}>
+                <span className={`gift-icon tone-${tone}`}><Icon size={22} /></span>
+                <span className="gift-info">
+                  <span className="gift-title"><strong>{confirming ? t('gift.deleteTapHint', { name: gift.name }) : gift.name}</strong></span>
+                  <small><i className={gift.releaseSnapshotId && !gift.hasDraft ? 'published' : ''} />{giftStatus(gift)} · {new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(gift.updatedAt)}</small>
+                </span>
+              </button>
+              {confirming
+                ? <span className="gift-remove"><Trash2 size={18} /></span>
+                : <><button className="gift-chat" onClick={() => openGift(gift)}>{t('gifts.chat')}</button><span className="gift-run"><Play size={13} fill="currentColor" /></span></>}
+            </div>
+          })}
+        </section>}
+      </>}
     </main>}
 
     {!settingsOpen && activeTab === 'profile' && <main className="screen tab-screen profile-screen">
@@ -778,8 +708,8 @@ export default function App() {
       <section className="tools-menu" role="menu" aria-label={t('menu.more')}>
         {conversationOpen && activeGift && <>
           <button role="menuitem" onClick={() => { setToolsOpen(false); setVersionsOpen(true) }}><FolderGit2 size={18} /><span>{t('menu.versions')}</span><ChevronRight size={15} /></button>
-          {activeGift.releaseSnapshotId && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openRelease(activeGift.id, activeGift.name) }}><Play size={18} /><span>{t('menu.openRelease')}</span><ChevronRight size={15} /></button>}
-          {activeGift.hasDraft && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openDraft(activeGift.id, activeGift.name) }}><Play size={18} /><span>{t('menu.openDraft')}</span><ChevronRight size={15} /></button>}
+          {activeGift.releaseSnapshotId && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openRelease(activeGift.id, activeGift.name).catch(showError) }}><Play size={18} /><span>{t('menu.openRelease')}</span><ChevronRight size={15} /></button>}
+          {activeGift.hasDraft && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openDraft(activeGift.id, activeGift.name).catch(showError) }}><Play size={18} /><span>{t('menu.openDraft')}</span><ChevronRight size={15} /></button>}
           <button className={`danger-menu-item ${deleteCandidate === activeGift.id ? 'confirming' : ''}`} role="menuitem" disabled={busy} onClick={() => void deleteGift(activeGift)}><Trash2 size={18} /><span>{deleteCandidate === activeGift.id ? t('gift.deleteConfirm') : t('gift.delete', { name: activeGift.name })}</span></button>
         </>}
       </section>
@@ -822,7 +752,7 @@ export default function App() {
           {versions.length === 0 ? <div className="empty-versions"><Clock3 size={25} /><p>{t('versions.empty')}</p></div> : versions.map((snapshot, index) => <div className="version-row" key={snapshot.id}>
             <span className="version-node">{index === 0 ? <Check size={15} /> : null}</span>
             <div><strong>{snapshot.message}</strong><small>{new Date(snapshot.createdAt).toLocaleString(locale)}</small></div>
-            <button disabled={busy || !snapshot.buildId} onClick={() => void rollback(snapshot)}>{t('versions.rollback')}</button>
+            <button disabled={rollingBack || !snapshot.buildId} onClick={() => void rollback(snapshot)}>{t('versions.rollback')}</button>
           </div>)}
         </div>
       </section>

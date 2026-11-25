@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.DarkActionBar">
@@ -14,6 +14,17 @@
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
         <item name="android:windowBackground">@drawable/boot_background</item>
+        <!-- Behind the system bars wherever they are not transparent: the page's own background, so
+             Android 14 and older show no black strip under the tab bar either. -->
+        <item name="android:statusBarColor">@color/boot_bg</item>
+        <item name="android:navigationBarColor">@color/navigation_bar</item>
+        <!-- Dark icons on the light page, light icons on the dark one; the bool carries the night
+             qualifier, so both follow the system theme. SystemBars.followTheme repeats this for a
+             theme change while an activity stays alive. -->
+        <item name="android:windowLightStatusBar">@bool/light_system_bar_icons</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light_system_bar_icons</item>
+        <!-- The window background already matches the page; no system scrim over the gesture area. -->
+        <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 
 
@@ -21,6 +32,8 @@
         <item name="android:windowSplashScreenBackground">@color/boot_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/boot_mark_anim</item>
         <item name="android:windowBackground">@drawable/boot_background</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bar_icons</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light_system_bar_icons</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

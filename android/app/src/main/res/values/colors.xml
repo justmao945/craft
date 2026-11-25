@@ -4,4 +4,6 @@
     <color name="colorPrimaryDark">#003E9E</color>
     <color name="colorAccent">#33C4FF</color>
     <color name="boot_bg">#F8F9FC</color>
+    <!-- Android 8.0 cannot draw dark navigation icons; values-v27 switches to the page background. -->
+    <color name="navigation_bar">#101116</color>
 </resources>

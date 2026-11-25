@@ -832,6 +832,10 @@ public class CraftStore {
         JSONObject pointer = new JSONObject();
         pointer.put("buildId", buildId);
         atomicWriteString(new File(giftDir(giftId), RELEASE_POINTER), pointer.toString());
+        // Publishing promotes the tested draft: workspace, draft and release now describe the
+        // same code, so the draft pointer follows and "unpublished changes" clears. The next
+        // draft build moves it again.
+        atomicWriteString(new File(giftDir(giftId), DRAFT_POINTER), pointer.toString());
         return updateGiftRelease(giftId, snapshotId);
     }
 
