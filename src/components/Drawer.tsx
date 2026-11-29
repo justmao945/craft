@@ -17,9 +17,10 @@ export interface DrawerRow {
 
 /** The side drawer: the assistant, then every runnable Gift. The assistant is the only development
  *  surface, so an unfinished Gift is disabled and only its management sheet stays reachable. */
-export function Drawer({ query, rows, onQuery, onOpenGift, onManageGift, onClose, emptyLabel, t }: {
+export function Drawer({ query, rows, showSearch, onQuery, onOpenGift, onManageGift, onClose, emptyLabel, t }: {
   query: string
   rows: DrawerRow[]
+  showSearch: boolean
   onQuery: (query: string) => void
   onOpenGift: (id: string) => void
   onManageGift: (id: string) => void
@@ -33,7 +34,7 @@ export function Drawer({ query, rows, onQuery, onOpenGift, onManageGift, onClose
       <header className="drawer-head"><CraftMark /><strong>Craft</strong></header>
       <button className="drawer-link active" onClick={onClose}><MessageCircle size={20} /><span>{t('workspace.general')}</span></button>
       <p className="drawer-label">{t('drawer.works')}</p>
-      <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>
+      {showSearch && <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>}
       <div className="drawer-works">
         {rows.map(({ id, icon: Icon, tone, name, status, working, disabled }) => <WorkRow key={id} icon={Icon} tone={tone} name={name} status={status} working={working} disabled={disabled}
           onOpen={() => onOpenGift(id)}

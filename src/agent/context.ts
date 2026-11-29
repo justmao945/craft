@@ -1,7 +1,7 @@
 /** Pure model-context helpers: JSONL codec, file edits and compaction cut points. No platform imports. */
 
-/** Status string emitted while compaction renders archive pages; App.tsx translates it. */
-export const COMPACTION_STATUS = 'Compacting earlier context into archive pages'
+/** Status emitted while exact history is archived and a bounded text digest replaces it. */
+export const COMPACTION_STATUS = 'Archiving earlier context and building a text digest'
 
 export interface ToolCall {
   id: string
@@ -61,6 +61,22 @@ export function applyFileEdit(content: string, oldString: string, newString: str
 
 export function contextChars(messages: ModelMessage[]): number {
   return messages.reduce((total, message) => total + JSON.stringify(message).length, 0)
+}
+
+export function summarizeContext(messages: ModelMessage[], maxChars = 12_000): string {
+  const blocks = messages.flatMap((message) => {
+    if (message.role === 'latest_reminder') return []
+    let text = messageText(message)
+    if (message.role === 'assistant' && message.tool_calls?.length) {
+      text += `\n${message.tool_calls.map((call) => `${call.function.name}(${call.function.arguments})`).join('\n')}`
+    }
+    if (message.role === 'tool' && text.length > 800) text = `${text.slice(0, 500)}\n…\n${text.slice(-200)}`
+    return text ? [`[${message.role}]\n${text}`] : []
+  })
+  const digest = blocks.join('\n\n')
+  if (digest.length <= maxChars) return digest
+  const head = Math.floor(maxChars / 3)
+  return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided; search/read the raw archive …]\n\n${digest.slice(-(maxChars - head))}`
 }
 
 /**

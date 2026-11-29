@@ -7,7 +7,7 @@ import { ModelErrorSchema } from './modelClient'
 /**
  * The agent's web access: DeepSeek's Search & Fetch APIs. The conversational server tools
  * (deepseek_web_search / deepseek_read_url) cannot be combined with function calling, so the
- * agent calls these raw JSON APIs as its own web_search / read_url tools instead.
+ * agent calls these raw JSON APIs through its web search/read actions instead.
  */
 
 const SearchResponseSchema = z.object({

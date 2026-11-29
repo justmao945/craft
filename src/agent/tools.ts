@@ -26,64 +26,89 @@ export function optionalNumber(args: ToolArguments, key: string): number | undef
   return value
 }
 
+const giftArgument = { type: 'string', description: 'Gift id or exact name, as gift list shows' }
+const actions = (values: readonly string[], description: string) => ({ type: 'string', enum: values, description })
+const emptyParameters = { type: 'object', properties: {} }
 
-const giftArgument = { type: 'string', description: 'Gift id or exact name, as list_gifts shows' }
-const workspaceRule = 'Workspace: the Gift named in gift, else the general workspace (assistant conversation) or the current Gift (Gift conversation).'
+const giftDefinition = {
+  name: 'gift',
+  description: 'Manage Gifts. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project.',
+  parameters: { type: 'object', properties: {
+    action: actions(['list', 'create', 'open', 'remove'], 'Operation'),
+    gift: giftArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
+  }, required: ['action'] },
+}
+const workDefinition = {
+  name: 'work',
+  description: 'Talk to persistent Gift work sessions asynchronously. start: create a Gift when gift is omitted, or resume the named Gift; send: queue a follow-up for a running/idle session; status: inspect current/queued work and its latest report; stop: stop it and clear its queue. start/send return immediately and address the durable session by Gift id. Completion reports arrive in the assistant conversation automatically.',
+  parameters: { type: 'object', properties: {
+    action: actions(['start', 'send', 'status', 'stop'], 'Mailbox operation'),
+    gift: giftArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
+  }, required: ['action'] },
+}
+const squareDefinition = {
+  name: 'square',
+  description: 'Manage bundled Square works. list: discover works and installation state. install: install/reuse a work as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. work is the id or localized name from list.',
+  parameters: { type: 'object', properties: { action: actions(['list', 'install', 'remove'], 'Operation'), work: { type: 'string' } }, required: ['action'] },
+}
+const fileDefinition = {
+  name: 'file',
+  description: 'Workspace files. The assistant uses its private workspace; a Gift session/subagent uses only its bound Gift. list needs no other argument. read pages with offset/limit. write replaces a whole file with content. edit replaces old_string exactly once unless replace_all; prefer edit for targeted changes.',
+  parameters: { type: 'object', properties: {
+    action: actions(['list', 'read', 'write', 'edit'], 'File operation'), path: { type: 'string' }, content: { type: 'string' },
+    old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' },
+    offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
+  }, required: ['action'] },
+}
+const buildDefinition = {
+  name: 'build',
+  description: 'Compile the current Gift, save a draft and open its real preview. Build before preview testing or publish.',
+  parameters: emptyParameters,
+}
+const previewDefinition = {
+  name: 'preview',
+  description: 'Verify the current real preview. inspect: semantic UI tree. screenshot: actual screen. click: control by testId or visible text. input: enter value by testId or label. logs: console/runtime errors.',
+  parameters: { type: 'object', properties: {
+    action: actions(['inspect', 'screenshot', 'click', 'input', 'logs'], 'Preview operation'),
+    testId: { type: 'string' }, text: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
+  }, required: ['action'] },
+}
+const memoryDefinition = {
+  name: 'memory',
+  description: 'Search the assistant\'s lossless on-device archives with SQLite FTS4. search uses system ICU word segmentation and BM25, returning file, line and snippet; read retrieves raw JSONL around a hit with offset/limit. Search proactively for prior decisions, requirements and unknown past details.',
+  parameters: { type: 'object', properties: {
+    action: actions(['search', 'read'], 'Memory operation'), query: { type: 'string' }, file: { type: 'string' },
+    offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
+  }, required: ['action'] },
+}
+const webDefinition = {
+  name: 'web',
+  description: 'Current external information, separate from on-device memory. search: query the web, optionally with page content; read: fetch one linked/search-result URL as Markdown. Cite URLs used.',
+  parameters: { type: 'object', properties: {
+    action: actions(['search', 'read'], 'Web operation'), query: { type: 'string' }, url: { type: 'string' },
+    count: { type: 'integer', minimum: 1, maximum: 10 }, need_content: { type: 'boolean' },
+  }, required: ['action'] },
+}
+const delegateDefinition = {
+  name: 'delegate',
+  description: 'Delegate one focused implementation or verification subtask on the current Gift. The subagent shares sources but cannot publish or delegate. Do not delegate the whole request.',
+  parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
+}
+const publishDefinition = {
+  name: 'publish',
+  description: 'Commit and publish the current tested draft after user confirmation. The same runtime must have built it first.',
+  parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
+}
 
-const toolDefinitions = [
-  { name: 'create_gift', description: 'Create a new Gift (feature module) with an empty source workspace. A Gift conversation binds itself to it, once; the assistant conversation creates it unbound, to be named in gift by the tools that follow.', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
-  { name: 'list_gifts', description: "List the user's Gifts (tools built in Craft) with id, name, build status and whether a development project (sources) exists", parameters: { type: 'object', properties: {} } },
-  { name: 'open_gift', description: 'Open a Gift for the user: its published build, else the draft. gift is the id or the exact name from list_gifts; a Gift conversation opens its own Gift when omitted.', parameters: { type: 'object', properties: { gift: giftArgument } } },
-  { name: 'list_square_works', description: 'List the bundled Square works with id, localized name, description, author, latest version, installation state and Gift id', parameters: { type: 'object', properties: {} } },
-  { name: 'install_square_work', description: 'Install a Square work as a Gift. work is its id from list_square_works; an installed release is reused and a kept project is republished.', parameters: { type: 'object', properties: { work: { type: 'string' } }, required: ['work'] } },
-  { name: 'uninstall_square_work', description: 'Remove an installed Square work and its whole Gift after user confirmation. work is its id from list_square_works.', parameters: { type: 'object', properties: { work: { type: 'string' } }, required: ['work'] } },
-  { name: 'start_gift', description: 'Run a request in a Gift\'s persistent work session and wait for its final report. The session keeps its context across requests; a new Gift is created when gift is omitted, else gift resumes the named Gift from list_gifts. brief is self-contained and in the user\'s language. Publishing confirmations appear in the assistant.', parameters: { type: 'object', properties: { brief: { type: 'string' }, gift: giftArgument }, required: ['brief'] } },
-  { name: 'uninstall_gift', description: "Remove a Gift's installed build after user confirmation; its development project stays. gift is the id or the exact name from list_gifts.", parameters: { type: 'object', properties: { gift: giftArgument }, required: ['gift'] } },
-  { name: 'delete_gift_project', description: "Delete a Gift's development project (sources, chat, history) after user confirmation; an installed build keeps running. gift is the id or the exact name from list_gifts.", parameters: { type: 'object', properties: { gift: giftArgument }, required: ['gift'] } },
-  { name: 'list_files', description: `List files in a workspace. ${workspaceRule}`, parameters: { type: 'object', properties: { gift: giftArgument } } },
-  { name: 'read_file', description: `Read a workspace file. Use offset/limit (1-based line numbers) to page through large files. ${workspaceRule}`, parameters: { type: 'object', properties: { path: { type: 'string' }, gift: giftArgument, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, required: ['path'] } },
-  { name: 'write_file', description: `Create or completely replace a workspace file. ${workspaceRule}`, parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, gift: giftArgument }, required: ['path', 'content'] } },
-  { name: 'edit_file', description: `Replace an exact string in a workspace file. old_string must match exactly once unless replace_all is true. Prefer this over write_file for targeted changes. ${workspaceRule}`, parameters: { type: 'object', properties: { path: { type: 'string' }, old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' }, gift: giftArgument }, required: ['path', 'old_string', 'new_string'] } },
-  { name: 'build_gift', description: "Compile a Gift's multi-file TSX project, save a draft and open its real preview. In the assistant conversation gift names the Gift; a Gift conversation builds its own.", parameters: { type: 'object', properties: { gift: giftArgument } } },
-  { name: 'inspect_preview', description: 'Read the rendered app semantic UI tree', parameters: { type: 'object', properties: {} } },
-  { name: 'screenshot_preview', description: 'Capture the actual native preview screen for visual inspection', parameters: { type: 'object', properties: {} } },
-  { name: 'click_preview', description: 'Click a preview control by testId or visible text', parameters: { type: 'object', properties: { testId: { type: 'string' }, text: { type: 'string' } } } },
-  { name: 'input_preview', description: 'Enter text into a preview input by testId or label', parameters: { type: 'object', properties: { testId: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' } }, required: ['value'] } },
-  { name: 'preview_logs', description: 'Read preview console messages and runtime errors', parameters: { type: 'object', properties: {} } },
-  { name: 'list_context_archives', description: 'List archived pre-compaction transcripts (full-fidelity JSONL) for this project', parameters: { type: 'object', properties: {} } },
-  { name: 'read_context_archive', description: 'Recover earlier conversation/tool detail from a compaction archive. Lines are JSONL messages; use offset/limit to page.', parameters: { type: 'object', properties: { file: { type: 'string' }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, required: ['file'] } },
-  { name: 'delegate_task', description: 'Delegate a focused implementation or verification subtask to a subagent with its own context. The subagent shares the Gift\'s project but cannot publish or delegate. In the assistant conversation gift names the Gift; a Gift conversation delegates on its own.', parameters: { type: 'object', properties: { task: { type: 'string' }, gift: giftArgument }, required: ['task'] } },
-  { name: 'publish_gift', description: 'Snapshot and publish the tested draft after user confirmation. In the assistant conversation gift names the Gift that was just built; a Gift conversation publishes its own.', parameters: { type: 'object', properties: { message: { type: 'string' }, gift: giftArgument }, required: ['message'] } },
-  { name: 'web_search', description: 'Search the web (DeepSeek Search API) for current facts, news or references. Returns titles, urls, snippets and model-oriented summaries; need_content also returns capped page text.', parameters: { type: 'object', properties: { query: { type: 'string' }, count: { type: 'integer', minimum: 1, maximum: 10 }, need_content: { type: 'boolean' } }, required: ['query'] } },
-  { name: 'read_url', description: 'Read one web page as Markdown (DeepSeek Fetch API): a URL the user sent, or a search result that needs its full text.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-] as const
-
-/** The wire form sent to the provider: every tool, function calling. */
-export const tools: ToolList = toolDefinitions.map((definition) => ({ type: 'function', function: definition }))
-
-const PREVIEW_TOOL_NAMES = ['list_files', 'read_file', 'write_file', 'edit_file', 'build_gift', 'inspect_preview', 'screenshot_preview', 'click_preview', 'input_preview', 'preview_logs']
-const ARCHIVE_TOOL_NAMES = ['list_context_archives', 'read_context_archive']
-const WEB_TOOL_NAMES = ['web_search', 'read_url']
-/** A Gift's own conversation: only tools for developing and verifying its current project. */
-const GIFT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift', ...WEB_TOOL_NAMES]
-const SUBAGENT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
+const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
   return tools.filter((tool) => names.includes(tool.function.name))
 }
 
-/** The same tools without their `gift` argument, for agents that act on one fixed Gift. */
-function withoutGiftArgument(list: ToolList): ToolList {
-  return list.map((tool) => {
-    const parameters = { ...(tool.function.parameters as Record<string, unknown>) }
-    const properties = { ...(parameters.properties as Record<string, unknown>) }
-    delete properties.gift
-    return { type: 'function', function: { ...tool.function, parameters: { ...parameters, properties } } }
-  })
-}
-
-export const unboundTools = toolsNamed(['create_gift'])
-/** The assistant conversation has every tool; the Gift-scoped ones name their target in `gift`. */
-export const generalTools: ToolList = tools
-export const projectTools = withoutGiftArgument(toolsNamed(GIFT_TOOL_NAMES))
-export const subagentTools = withoutGiftArgument(toolsNamed(SUBAGENT_TOOL_NAMES))
+export const unboundTools = toolsNamed(['gift'])
+/** The assistant supervises work; it never edits/builds a Gift directly. */
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'memory', 'web'])
+export const projectTools = toolsNamed(['file', 'build', 'preview', 'delegate', 'publish', 'web'])
+export const subagentTools = toolsNamed(['file', 'build', 'preview', 'web'])

@@ -11,7 +11,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Conversation, model context and archive files, UI session and agent configuration. */
+/** Conversation, model context, archive files, UI session and agent configuration. */
 final class GiftSessions {
     private final CraftStore store;
 

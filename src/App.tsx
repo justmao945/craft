@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
-import { Camera, Check, ImagePlus, Menu, Sparkles } from 'lucide-react'
+import { Camera, Check, ImagePlus, Menu, MoreHorizontal } from 'lucide-react'
 import { Conversations } from './conversations'
 import type { GiftLayer } from './agent/hooks'
 import type { Conversation } from './conversations'
@@ -136,29 +136,35 @@ export default function App() {
     setDrawerOpen(true)
   }
 
-  /** Hands a brief to a persistent Gift work session while the assistant stays on screen. A Square
-   *  work whose project was deleted gets its sources back; other sourceless Gifts cannot continue. */
-  const startGift = useCallback(async (brief: string, gift?: Gift) => {
+  /** Persistent Gift mailbox: post returns immediately; completion reports arrive through Conversations. */
+  const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, gift?: Gift) => {
+    if (action !== 'start' && !gift) throw new Error('Name the Gift work session')
+    if (action === 'status' || action === 'stop') {
+      const target = gift as Gift
+      const conversation = conversations.forGift(target)
+      await conversation.load()
+      if (action === 'stop') {
+        conversation.stop()
+        return { status: 'stopped' as const, giftId: target.id, gift: target.name, queued: 0 }
+      }
+      return {
+        status: conversation.busy ? 'running' as const : conversation.queued ? 'queued' as const : 'idle' as const,
+        giftId: target.id, gift: target.name, queued: conversation.queued,
+        report: conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
+      }
+    }
     let target = gift
     if (target && !target.hasWorkspace) {
-      const work = target.squareId ? workBySquareId.get(target.squareId) : undefined
-      if (!work) throw new Error(t('notice.noSources'))
-      target = await giftStore.restoreSquareWorkspace(target.id, (await work.load()).files, t('square.snapshotMessage'))
+      const square = target.squareId ? workBySquareId.get(target.squareId) : undefined
+      if (!square) throw new Error(t('notice.noSources'))
+      target = await giftStore.restoreSquareWorkspace(target.id, (await square.load()).files, t('square.snapshotMessage'))
       await refreshGifts()
     }
     const conversation = target ? conversations.forGift(target) : conversations.fresh()
-    if (conversation.busy) return { started: false }
     await conversation.load()
-    if (conversation.busy) return { started: false }
-    const previousCount = conversation.messages.length
-    if (target) conversations.general().showWork(target)
-    try {
-      await conversation.send(brief)
-    } finally {
-      conversations.general().showStatus('')
-    }
-    const report = conversation.messages.slice(previousCount).reverse().find((message) => message.role === 'assistant')?.text
-    return { started: true, report }
+    const result = conversation.post(brief as string)
+    if (target && action === 'start') conversations.general().showWork(target)
+    return { ...result, giftId: target?.id, gift: target?.name }
   }, [conversations, refreshGifts, t])
 
   /**
@@ -168,7 +174,8 @@ export default function App() {
    * Gift's own conversation is still working, so the assistant's manage tools report that too.
    */
   const removeGift = useCallback(async (gift: Gift, scope: RemovalScope) => {
-    if (conversations.peek(gift.id)?.busy) throw new Error(t('notice.stopFirst'))
+    const session = conversations.peek(gift.id)
+    if (session?.busy || session?.queued) throw new Error(t('notice.stopFirst'))
     await runtime.closePreview()
     if (scope !== 'project' && (gift.releaseSnapshotId || !gift.hasWorkspace)) await giftStore.uninstallGift(gift.id)
     if (scope !== 'uninstall' && gift.hasWorkspace) await giftStore.deleteWorkspace(gift.id)
@@ -188,8 +195,8 @@ export default function App() {
 
   // Agents report to the app through the store; the report targets are wired once mounted.
   useEffect(() => {
-    conversations.connect({ giftsChanged: refreshGifts, startGift, manageGift: removeGift })
-  }, [conversations, refreshGifts, startGift, removeGift])
+    conversations.connect({ giftsChanged: refreshGifts, work, manageGift: removeGift })
+  }, [conversations, refreshGifts, work, removeGift])
 
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -299,7 +306,7 @@ export default function App() {
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
   const isHome = !!active?.isGeneral
-  const needle = drawerQuery.trim().toLocaleLowerCase(locale)
+  const needle = gifts.length > 5 ? drawerQuery.trim().toLocaleLowerCase(locale) : ''
   const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
   // What the text being typed would open: own Gifts by name. Matched here, without the model;
   // the message goes out only when nothing fits.
@@ -357,7 +364,7 @@ export default function App() {
         title={t('workspace.general')}
         subtitle={t('workspace.generalHint')}
         leading={<button className="page-back" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={24} /></button>}
-        trailing={<button className="workspace-more" aria-label={t('profile.model')} onClick={() => setSettingsOpen(true)}><Sparkles size={22} /></button>} />
+        trailing={<button className="workspace-more" aria-label={t('profile.model')} onClick={() => setSettingsOpen(true)}><MoreHorizontal size={24} /></button>} />
 
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -375,6 +382,7 @@ export default function App() {
 
     {drawerOpen && <Drawer
       query={drawerQuery}
+      showSearch={gifts.length > 5}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
         const live = conversations.peek(gift.id)

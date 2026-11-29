@@ -8,10 +8,6 @@ import type { AgentHooks } from './hooks'
 import type { ToolArguments } from './tools'
 import { stringArgument } from './tools'
 
-const SQUARE_TOOL_NAMES: Record<string, true> = { list_square_works: true, install_square_work: true, uninstall_square_work: true }
-
-export const isSquareTool = (name: string): boolean => Object.hasOwn(SQUARE_TOOL_NAMES, name)
-
 /** The Square work named by its id or localized display name. */
 async function squareWork(args: ToolArguments): Promise<SquareWork> {
   const key = stringArgument(args, 'work')
@@ -21,10 +17,10 @@ async function squareWork(args: ToolArguments): Promise<SquareWork> {
   return work
 }
 
-/** The assistant's Square tools: discover, install, and remove a whole Square Gift after confirmation. */
-export async function executeSquareTool(name: string, args: ToolArguments, hooks: AgentHooks): Promise<unknown> {
-  switch (name) {
-    case 'list_square_works': {
+/** One domain tool for Square discovery, installation and confirmed removal. */
+export async function executeSquareTool(args: ToolArguments, hooks: AgentHooks): Promise<unknown> {
+  switch (stringArgument(args, 'action')) {
+    case 'list': {
       const language = detectLanguage()
       const gifts = await giftStore.listGifts()
       return { works: squareWorks.map((work) => {
@@ -36,13 +32,13 @@ export async function executeSquareTool(name: string, args: ToolArguments, hooks
         }
       }) }
     }
-    case 'install_square_work': {
+    case 'install': {
       const work = await squareWork(args)
       const gift = await installSquareWork(work, (key, vars) => translate(detectLanguage(), key, vars))
       await hooks.onGiftsChanged()
       return { ok: true, gift: { id: gift.id, name: gift.name, status: buildStatus(gift), project: gift.hasWorkspace } }
     }
-    case 'uninstall_square_work': {
+    case 'remove': {
       const work = await squareWork(args)
       const gift = (await giftStore.listGifts()).find((candidate) => candidate.squareId === work.id)
       if (!gift) throw new Error(`${translate(detectLanguage(), `square.${work.id}.name`)} is not installed`)
@@ -51,6 +47,6 @@ export async function executeSquareTool(name: string, args: ToolArguments, hooks
       return { ok: true, gift: null }
     }
     default:
-      throw new Error(`Unknown Square tool: ${name}`)
+      throw new Error('Unknown square action')
   }
 }

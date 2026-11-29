@@ -4,9 +4,13 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Agent configuration, conversation, model context and session plugin methods. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** Agent configuration, conversation, model context, memory search and session plugin methods. */
 final class SessionBridge {
     private SessionBridge() {
     }
@@ -190,6 +194,116 @@ final class SessionBridge {
             call.resolve(new JSObject().put("jsonl", store.readGeneralContextArchive(file)));
         } catch (Exception e) {
             call.reject("Could not read general context archive: " + e.getMessage(), e);
+        }
+    }
+
+    static void indexGeneralMemory(CraftStore store, PluginCall call) {
+        String file = Bridge.requiredString(call, "file", "file");
+        if (file == null) return;
+        JSONArray rawEntries = call.getArray("entries");
+        if (rawEntries == null) {
+            call.reject("entries is required");
+            return;
+        }
+        List<GiftMemory.Entry> entries = new ArrayList<>();
+        try {
+            for (int i = 0; i < rawEntries.length(); i++) {
+                JSONObject raw = rawEntries.optJSONObject(i);
+                if (raw == null) {
+                    call.reject("entries[" + i + "] must be an object");
+                    return;
+                }
+                if (!raw.has("line") || raw.isNull("line")) {
+                    call.reject("entries[" + i + "].line is required");
+                    return;
+                }
+                int line = raw.getInt("line");
+                if (line < 1) {
+                    call.reject("entries[" + i + "].line must be positive");
+                    return;
+                }
+                String role = raw.has("role") && !raw.isNull("role") ? raw.getString("role") : null;
+                if (role == null || role.isEmpty()) {
+                    call.reject("entries[" + i + "].role is required");
+                    return;
+                }
+                String text = raw.has("text") && !raw.isNull("text") ? raw.getString("text") : null;
+                if (text == null) {
+                    call.reject("entries[" + i + "].text is required");
+                    return;
+                }
+                JSONArray rawTerms = raw.optJSONArray("terms");
+                if (rawTerms == null) {
+                    call.reject("entries[" + i + "].terms must be an array");
+                    return;
+                }
+                List<String> terms = new ArrayList<>();
+                for (int j = 0; j < rawTerms.length(); j++) {
+                    Object value = rawTerms.opt(j);
+                    if (!(value instanceof String)) {
+                        call.reject("entries[" + i + "].terms[" + j + "] must be a string");
+                        return;
+                    }
+                    String term = ((String) value).trim();
+                    if (!term.isEmpty()) terms.add(term);
+                }
+                entries.add(new GiftMemory.Entry(line, role, text, terms));
+            }
+        } catch (JSONException e) {
+            call.reject("Invalid memory entry: " + e.getMessage(), e);
+            return;
+        }
+        try {
+            store.indexGeneralMemory(file, entries);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (Exception e) {
+            call.reject("Could not index general memory: " + e.getMessage(), e);
+        }
+    }
+
+    static void listGeneralMemoryFiles(CraftStore store, PluginCall call) {
+        try {
+            call.resolve(new JSObject().put("files", new JSONArray(store.listGeneralMemoryFiles())));
+        } catch (Exception e) {
+            call.reject("Could not list general memory files: " + e.getMessage(), e);
+        }
+    }
+
+    static void searchGeneralMemory(CraftStore store, PluginCall call) {
+        JSONArray rawTerms = call.getArray("terms");
+        if (rawTerms == null) {
+            call.reject("terms is required");
+            return;
+        }
+        Integer limit = call.getInt("limit");
+        if (limit == null || limit <= 0) {
+            call.reject("limit must be a positive integer");
+            return;
+        }
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < rawTerms.length(); i++) {
+            Object value = rawTerms.opt(i);
+            if (!(value instanceof String)) {
+                call.reject("terms[" + i + "] must be a string");
+                return;
+            }
+            String term = ((String) value).trim();
+            if (!term.isEmpty()) terms.add(term);
+        }
+        try {
+            List<GiftMemory.Hit> hits = store.searchGeneralMemory(terms, limit);
+            JSONArray results = new JSONArray();
+            for (GiftMemory.Hit hit : hits) {
+                results.put(new JSONObject()
+                        .put("file", hit.file)
+                        .put("line", hit.line)
+                        .put("role", hit.role)
+                        .put("text", hit.text)
+                        .put("score", hit.score));
+            }
+            call.resolve(new JSObject().put("results", results));
+        } catch (Exception e) {
+            call.reject("Could not search general memory: " + e.getMessage(), e);
         }
     }
 

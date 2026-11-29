@@ -30,6 +30,7 @@ import java.util.List;
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
  *   Documents/Craft/.general/conversation.json        general conversation history
  *   Documents/Craft/.general/context.jsonl            general full model transcript
+ *   Documents/Craft/.general/memory.sqlite            general long-term memory FTS4 index
  *   Documents/Craft/session.json                     UI session: { conversation, drafts, opened, pinned }
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
@@ -41,8 +42,8 @@ import java.util.List;
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
  * {@link GiftRegistry}, {@link GiftWorkspace}, {@link GiftHistory}, {@link GiftSessions},
- * {@link GiftLifecycle} and {@link StoreIo}. Public synchronized methods keep locking on the
- * store instance, exactly as before the split.
+ * {@link GiftMemory}, {@link GiftLifecycle} and {@link StoreIo}. Public synchronized methods keep
+ * locking on the store instance, exactly as before the split.
  */
 public class CraftStore {
 
@@ -63,6 +64,7 @@ public class CraftStore {
     static final String CONVERSATION_FILE = "conversation.json";
     static final String CONTEXT_FILE = "context.jsonl";
     static final String SESSION_FILE = "session.json";
+    static final String MEMORY_DB_FILE = "memory.sqlite";
     static final String ARCHIVE_FILE_PATTERN = "context-archive-\\d+\\.jsonl";
     static final String META_FILE = "meta.json";
     static final String BUILD_JS = "app.js";
@@ -141,6 +143,7 @@ public class CraftStore {
     final GiftWorkspace workspace;
     final GiftHistory history;
     final GiftSessions sessions;
+    final GiftMemory memory;
     final GiftLifecycle lifecycle;
 
     public CraftStore(Context context) {
@@ -149,6 +152,7 @@ public class CraftStore {
         workspace = new GiftWorkspace(this);
         history = new GiftHistory(this);
         sessions = new GiftSessions(this);
+        memory = new GiftMemory(this);
         lifecycle = new GiftLifecycle(this);
         if (hasStorageAccess(context) && !rootDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -313,6 +317,20 @@ public class CraftStore {
 
     public synchronized String readGeneralContextArchive(String name) throws IOException {
         return sessions.readGeneralContextArchive(name);
+    }
+
+    /** Indexes one general archive unless it was already indexed; all inserts share one transaction. */
+    public synchronized boolean indexGeneralMemory(String file, List<GiftMemory.Entry> entries) throws IOException {
+        return memory.index(file, entries);
+    }
+
+    /** General archives already present in the index, for backfilling older archives. */
+    public synchronized List<String> listGeneralMemoryFiles() throws IOException {
+        return memory.listFiles();
+    }
+
+    public synchronized List<GiftMemory.Hit> searchGeneralMemory(List<String> terms, int limit) throws IOException {
+        return memory.search(terms, limit);
     }
 
     public synchronized String readSession() throws IOException {

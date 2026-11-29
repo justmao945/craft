@@ -8,7 +8,7 @@ export async function resolveGift(key: string): Promise<Gift> {
   if (matches.length === 1) return matches[0]
   throw new Error(matches.length
     ? `Several Gifts match. Pick one: ${matches.map((gift) => `${gift.name} (${gift.id})`).join(', ')}`
-    : `No Gift matches "${key}". list_gifts shows the names and ids.`)
+    : `No Gift matches "${key}". Use gift list to see names and ids.`)
 }
 
 export const noProject = (gift: Gift) => `"${gift.name}" has no development project (its sources were deleted); it can only run`

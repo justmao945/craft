@@ -1,21 +1,22 @@
 import { compileProject } from '../compiler/compiler'
-import { generalStore, giftManifest, giftStore, runtime } from '../native/craft'
-import { executeSquareTool, isSquareTool } from './squareTools'
+import { generalStore, giftStore, runtime } from '../native/craft'
+import { executeSquareTool } from './squareTools'
+import { executeGiftTool } from './giftTools'
+import { readMemory, searchMemory } from './memory'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
 import { COMPACTION_STATUS } from './context'
-import type { AssistantMessage, ContentPart, ModelMessage } from './context'
+import type { AssistantMessage, ModelMessage } from './context'
 import {
-  applyFileEdit, contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, sliceFileLines,
+  applyFileEdit, contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, sliceFileLines, summarizeContext,
 } from './context'
-import { renderContextImages } from './contextImage'
 import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
 import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
-import { buildStatus, noProject, resolveGift } from './gifts'
+import { noProject, resolveGift } from './gifts'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import type { ToolArguments } from './tools'
-import type { AgentHooks, GiftLayer } from './hooks'
+import type { AgentHooks } from './hooks'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
@@ -104,6 +105,12 @@ export class AgentRuntime {
     }
   }
 
+  /** A background event becomes durable model context even while the assistant is idle. */
+  async acceptExternalMessage(text: string): Promise<void> {
+    this.messages.push({ role: 'user', content: text })
+    await this.hooks.onContext?.(this.serializeContext())
+  }
+
   async run(prompt: string, image?: string): Promise<void> {
     if (this.running) throw new Error('Craft is already working')
     const config = await giftStore.getAgentConfig()
@@ -163,19 +170,20 @@ export class AgentRuntime {
       for (const call of assistant.tool_calls) {
         this.hooks.onStatus(`${statusPrefix}${call.function.name}`)
         let output: unknown
+        let screenshotResult = false
         try {
-          output = await this.executeTool(
-            call.function.name,
-            ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}')),
-            config,
-          )
-          if (call.function.name === 'screenshot_preview' && typeof output === 'string') pendingScreenshot = output
+          const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
+          output = await this.executeTool(call.function.name, toolArgs, config)
+          if (call.function.name === 'preview' && toolArgs.action === 'screenshot' && typeof output === 'string') {
+            screenshotResult = true
+            pendingScreenshot = output
+          }
         } catch (error) {
           output = { ok: false, error: error instanceof Error ? error.message : String(error) }
         }
         messages.push({
           role: 'tool', tool_call_id: call.id,
-          content: JSON.stringify(call.function.name === 'screenshot_preview' ? { ok: true, note: 'Screenshot follows' } : output),
+          content: JSON.stringify(screenshotResult ? { ok: true, note: 'Screenshot follows' } : output),
         })
       }
       if (pendingScreenshot) {
@@ -220,12 +228,9 @@ export class AgentRuntime {
   }
 
   /**
-   * Snapcompact-style maintenance (omp reference): once the provider-reported prompt usage
-   * crosses the trigger (compactionPercent of the configured context window, 300k tokens by
-   * default), the oldest messages become paged PNG archives (oldest pages dropped past the
-   * frame budget); raw JSONL is archived on disk first, so detail stays recoverable.
-   * `force` bypasses trigger and minimum-savings for overflow recovery. Usage measured
-   * before a compaction no longer describes the context, so it resets here (like omp).
+   * Keep a bounded textual digest in active context and archive exact JSONL first. Assistant
+   * archives are indexed into SQLite for later recall; no lossy PNG pages enter model context.
+   * `force` bypasses trigger/minimum savings for overflow recovery.
    */
   private async compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force = false): Promise<boolean> {
     if (!force && usage.promptTokens < triggerTokens) return false
@@ -236,20 +241,14 @@ export class AgentRuntime {
     usage.promptTokens = 0
     this.hooks.onStatus(COMPACTION_STATUS)
     await this.hooks.onArchive?.(encodeContextJsonl(archived))
-    const { images, droppedPages } = renderContextImages(archived)
     const files = this.fileOperationLines()
-    const note = `[Context compacted] ${archived.length} earlier messages are rendered in the attached ${images.length} archive page image(s).`
-      + (droppedPages ? ` ${droppedPages} oldest page(s) did not fit the frame budget and are only in the JSONL archive.` : '')
-      + ' Full raw JSONL was archived on device; use list_context_archives/read_context_archive to recover details.'
+    const recall = this.mode === 'general'
+      ? ' The assistant indexed the exact JSONL into SQLite; use memory search/read to recall details.'
+      : ' Exact JSONL is archived on device for this work session.'
+    const note = `[Context compacted] ${archived.length} earlier messages are summarized below.${recall}`
       + (files.length ? `\n\n<files>\n${files.join('\n')}\n</files>` : '')
-    const replacement: ModelMessage = {
-      role: 'user',
-      content: [
-        { type: 'text', text: note },
-        ...images.map((url): ContentPart => ({ type: 'image_url', image_url: { url } })),
-      ],
-    }
-    messages.splice(1, cut - 1, replacement)
+      + `\n\n<archive-digest>\n${summarizeContext(archived)}\n</archive-digest>`
+    messages.splice(1, cut - 1, { role: 'user', content: note })
     return true
   }
 
@@ -285,119 +284,100 @@ export class AgentRuntime {
   }
 
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
-    if (isSquareTool(name)) return executeSquareTool(name, args, this.hooks)
     switch (name) {
-      case 'create_gift': {
-        if (this.mode === 'gift' && this.currentGiftId) throw new Error('This conversation cannot create a second Gift')
-        const gift = await giftStore.createGift(stringArgument(args, 'name').trim())
-        if (this.mode === 'gift') this.selectGift(gift)
-        await giftStore.writeFile(gift.id, 'gift.json', giftManifest(gift))
-        await this.hooks.onGiftsChanged()
-        return this.mode === 'gift'
-          ? { ok: true, gift }
-          : { ok: true, gift, note: 'Not bound to this conversation: name it in gift to read, write, build and publish it here, or start_gift to continue in its own conversation.' }
-      }
-      case 'list_gifts': {
-        const gifts = await giftStore.listGifts()
-        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, squareId: gift.squareId, project: gift.hasWorkspace, status: buildStatus(gift) })) }
-      }
-      case 'open_gift': {
-        const gift = await this.projectGift(args)
-        if (gift.releaseSnapshotId) await runtime.openRelease(gift.id, gift.name)
-        else if (gift.hasDraft) await runtime.openDraft(gift.id, gift.name)
-        else throw new Error(`"${gift.name}" has no build to open yet`)
-        if (this.mode === 'general') this.hooks.onWorkOpened?.(gift)
-        return { ok: true, gift: { id: gift.id, name: gift.name } }
-      }
-      case 'start_gift': {
-        if (!this.hooks.onStartGift) throw new Error('Gifts cannot be started from this conversation')
+      case 'gift':
+        return executeGiftTool(args, this.hooks, this.mode === 'gift' ? (gift) => this.selectGift(gift) : undefined)
+      case 'work': {
+        if (!this.hooks.onWork) throw new Error('Work sessions are only available to the assistant')
+        const action = stringArgument(args, 'action')
+        if (action !== 'start' && action !== 'send' && action !== 'status' && action !== 'stop') throw new Error('Unknown work action')
+        if ((action === 'start' || action === 'send') && !args.brief) throw new Error('brief is required')
         const named = args.gift === undefined ? undefined : await resolveGift(stringArgument(args, 'gift'))
-        const result = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
-        return { ...result, gift: named?.name }
+        return this.hooks.onWork(action, args.brief === undefined ? undefined : stringArgument(args, 'brief'), named)
       }
-      case 'uninstall_gift':
-      case 'delete_gift_project': {
-        const layer: GiftLayer = name === 'uninstall_gift' ? 'uninstall' : 'project'
-        const gift = await resolveGift(stringArgument(args, 'gift'))
-        if (layer === 'uninstall' ? !gift.releaseSnapshotId : !gift.hasWorkspace) {
-          throw new Error(`"${gift.name}" has no ${layer === 'uninstall' ? 'installed build to uninstall' : 'development project to delete'}`)
+      case 'square':
+        return executeSquareTool(args, this.hooks)
+      case 'web':
+        switch (stringArgument(args, 'action')) {
+          case 'search':
+            return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true)
+          case 'read':
+            return readUrl(config, stringArgument(args, 'url'))
+          default:
+            throw new Error('Unknown web action')
         }
-        const approved = await this.hooks.confirm(layer === 'uninstall' ? `Uninstall ${gift.name}?` : `Delete the project of ${gift.name}?`, layer)
-        if (!approved) return { ok: false, error: 'User did not approve' }
-        await this.hooks.onManageGift?.(gift, layer)
-        const left = (await giftStore.listGifts()).find((candidate) => candidate.id === gift.id)
-        return { ok: true, gift: left ? { id: left.id, name: left.name, status: buildStatus(left), project: left.hasWorkspace } : null }
+      case 'file': {
+        const target = this.fileTarget()
+        switch (stringArgument(args, 'action')) {
+          case 'list':
+            return { files: target.giftId ? await giftStore.listFiles(target.giftId) : await generalStore.listFiles() }
+          case 'read': {
+            const path = stringArgument(args, 'path')
+            const content = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
+            this.filesRead.add(path)
+            return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
+          }
+          case 'write': {
+            const path = stringArgument(args, 'path')
+            const content = stringArgument(args, 'content', true)
+            if (target.giftId) await giftStore.writeFile(target.giftId, path, content)
+            else await generalStore.writeFile(path, content)
+            this.filesModified.add(path)
+            return { ok: true, path, workspace: target.name }
+          }
+          case 'edit': {
+            const path = stringArgument(args, 'path')
+            const current = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
+            const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
+            if (target.giftId) await giftStore.writeFile(target.giftId, path, edit.content)
+            else await generalStore.writeFile(path, edit.content)
+            this.filesModified.add(path)
+            return { ok: true, path, workspace: target.name, replacements: edit.replacements }
+          }
+          default:
+            throw new Error('Unknown file action')
+        }
       }
-      case 'web_search':
-        return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true)
-      case 'read_url':
-        return readUrl(config, stringArgument(args, 'url'))
-      case 'list_files': {
-        const target = await this.fileTarget(args)
-        return { files: target.giftId ? await giftStore.listFiles(target.giftId) : await generalStore.listFiles() }
-      }
-      case 'read_file': {
-        const target = await this.fileTarget(args)
-        const path = stringArgument(args, 'path')
-        const content = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
-        this.filesRead.add(this.fileKey(target, path))
-        return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
-      }
-      case 'write_file': {
-        const target = await this.fileTarget(args)
-        const path = stringArgument(args, 'path')
-        const content = stringArgument(args, 'content', true)
-        if (target.giftId) await giftStore.writeFile(target.giftId, path, content)
-        else await generalStore.writeFile(path, content)
-        this.filesModified.add(this.fileKey(target, path))
-        return { ok: true, path, workspace: target.name }
-      }
-      case 'edit_file': {
-        const target = await this.fileTarget(args)
-        const path = stringArgument(args, 'path')
-        const current = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
-        const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
-        if (target.giftId) await giftStore.writeFile(target.giftId, path, edit.content)
-        else await generalStore.writeFile(path, edit.content)
-        this.filesModified.add(this.fileKey(target, path))
-        return { ok: true, path, workspace: target.name, replacements: edit.replacements }
-      }
-      case 'build_gift': {
-        const gift = await this.projectGift(args)
+      case 'build': {
+        const gift = await this.projectGift()
         if (!gift.hasWorkspace) throw new Error(noProject(gift))
         return this.buildGift(gift)
       }
-      case 'inspect_preview':
-        return this.withPreview(() => runtime.inspect())
-      case 'screenshot_preview':
-        return this.withPreview(() => runtime.screenshot())
-      case 'click_preview':
-        return this.withPreview(async () => {
-          await runtime.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
-          return { ok: true }
-        })
-      case 'input_preview':
-        return this.withPreview(async () => {
-          await runtime.input({
-            testId: optionalString(args, 'testId'),
-            label: optionalString(args, 'label'),
-            value: stringArgument(args, 'value', true),
-          })
-          return { ok: true }
-        })
-      case 'preview_logs':
-        return this.withPreview(async () => ({ logs: await runtime.logs() }))
-      case 'list_context_archives':
-        return { files: this.mode === 'general' ? await generalStore.listContextArchives() : await giftStore.listContextArchives(this.giftId()) }
-      case 'read_context_archive': {
-        const file = stringArgument(args, 'file')
-        const jsonl = this.mode === 'general' ? await generalStore.readContextArchive(file) : await giftStore.readContextArchive(this.giftId(), file)
-        return { file, ...sliceFileLines(jsonl, optionalNumber(args, 'offset'), optionalNumber(args, 'limit') ?? 40) }
-      }
-      case 'delegate_task':
-        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift(args))
-      case 'publish_gift': {
-        const gift = await this.projectGift(args)
+      case 'preview':
+        switch (stringArgument(args, 'action')) {
+          case 'inspect':
+            return this.withPreview(() => runtime.inspect())
+          case 'screenshot':
+            return this.withPreview(() => runtime.screenshot())
+          case 'click':
+            return this.withPreview(async () => {
+              await runtime.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
+              return { ok: true }
+            })
+          case 'input':
+            return this.withPreview(async () => {
+              await runtime.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
+              return { ok: true }
+            })
+          case 'logs':
+            return this.withPreview(async () => ({ logs: await runtime.logs() }))
+          default:
+            throw new Error('Unknown preview action')
+        }
+      case 'memory':
+        if (this.mode !== 'general') throw new Error('Long-term memory belongs only to the assistant')
+        switch (stringArgument(args, 'action')) {
+          case 'search':
+            return { results: await searchMemory(stringArgument(args, 'query')) }
+          case 'read':
+            return readMemory(stringArgument(args, 'file'), optionalNumber(args, 'offset'), optionalNumber(args, 'limit'))
+          default:
+            throw new Error('Unknown memory action')
+        }
+      case 'delegate':
+        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift())
+      case 'publish': {
+        const gift = await this.projectGift()
         if (!this.lastBuild || this.lastBuild.giftId !== gift.id) throw new Error(`Build ${gift.name} before publishing it`)
         if (!await this.hooks.confirm(`Publish ${gift.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
         const snapshot = await giftStore.createSnapshot(gift.id, stringArgument(args, 'message'))
@@ -411,45 +391,28 @@ export class AgentRuntime {
     }
   }
 
-  /** The tools of the current round; a Gift bound by create_gift in this run opens its tools at once. */
+  /** A newly created Gift switches from gift create to the bound development tools immediately. */
   private tools(): ToolList {
     if (this.mode === 'general') return generalTools
     return this.currentGiftId ? projectTools : unboundTools
   }
 
 
-  /** The workspace a file tool acts on: the subagent's Gift, the bound Gift, or in the assistant conversation the Gift `gift` names, else the general workspace. */
-  private async fileTarget(args: ToolArguments): Promise<FileTarget> {
+  /** Assistant files are private; a work session/subagent can only touch its bound Gift. */
+  private fileTarget(): FileTarget {
     if (this.subagentGift) return { giftId: this.subagentGift.id, name: this.subagentGift.name }
-    if (this.mode !== 'general') {
-      if (args.gift !== undefined) {
-        const named = await resolveGift(stringArgument(args, 'gift'))
-        if (named.id !== this.currentGiftId) throw new Error(`This conversation is bound to ${this.currentGiftName}, not to ${named.name}`)
-      }
-      return { giftId: this.giftId(), name: this.currentGiftName }
-    }
-    if (args.gift === undefined) return { name: 'general workspace' }
-    const gift = await resolveGift(stringArgument(args, 'gift'))
-    if (!gift.hasWorkspace) throw new Error(noProject(gift))
-    return { giftId: gift.id, name: gift.name }
+    if (this.mode === 'general') return { name: 'general workspace' }
+    return { giftId: this.giftId(), name: this.currentGiftName }
   }
 
-  /** The Gift a build, publish, delegation or open acts on: the subagent's, the bound one, or the one the assistant names in `gift`. */
-  private async projectGift(args: ToolArguments): Promise<Gift> {
+  /** Build/delegate/publish act only on the current work session or its subagent. */
+  private async projectGift(): Promise<Gift> {
     if (this.subagentGift) return this.subagentGift
-    if (this.mode === 'general') {
-      if (args.gift === undefined) throw new Error('Name the Gift in gift: its id or exact name, as list_gifts shows')
-      return resolveGift(stringArgument(args, 'gift'))
-    }
+    if (this.mode === 'general') throw new Error('Development belongs in a Gift work session')
     this.giftId()
     const gift = (await giftStore.listGifts()).find((candidate) => candidate.id === this.currentGiftId)
     if (!gift) throw new Error(`Gift ${this.currentGiftName} no longer exists`)
     return gift
-  }
-
-  /** A file's name in the compaction notes; the assistant conversation may touch several Gifts, so theirs are prefixed. */
-  private fileKey(target: FileTarget, path: string): string {
-    return this.mode === 'general' && target.giftId ? `${target.giftId}/${path}` : path
   }
 
   private giftId(): string {

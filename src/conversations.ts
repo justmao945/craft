@@ -1,6 +1,7 @@
 import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
 import { STOP_MESSAGE } from './agent/modelClient'
-import type { AgentHooks, ConfirmationKind, GiftRemoval, GiftSessionResult } from './agent/hooks'
+import type { AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/hooks'
+import { archiveMemory } from './agent/memory'
 import { appActive, onAppActiveChange } from './foreground'
 import { generalStore, giftStore, runtime } from './native/craft'
 import type { ChatMessage, Gift } from './types'
@@ -18,11 +19,8 @@ export interface Confirmation {
 /** What the app does when an agent created or changed a Gift. */
 export interface ConversationHost {
   giftsChanged(): Promise<void>
-  /**
-   * Hands a brief to a persistent Gift work session without leaving the assistant. Resolves with
-   * that session's final report; started is false while its agent is already busy.
-   */
-  startGift(brief: string, gift: Gift | undefined): Promise<GiftSessionResult>
+  /** Starts, queues, inspects or stops a persistent Gift work session without leaving the assistant. */
+  work(action: WorkAction, brief: string | undefined, gift: Gift | undefined): Promise<WorkSessionResult>
   /** Removes a layer of a Gift the user approved; rejects while that Gift's conversation is still working. */
   manageGift(gift: Gift, layer: GiftRemoval): Promise<void>
 }
@@ -46,6 +44,7 @@ export class Conversation {
   visible = false
 
   private readonly previewWaiters = new Set<() => void>()
+  private readonly outbox: string[] = []
   private history: Promise<void> | undefined
   private runtime: AgentRuntime | undefined
   private runtimeReady: Promise<AgentRuntime> | undefined
@@ -53,9 +52,7 @@ export class Conversation {
   private replyStartedAt: number | undefined
   private readonly hooks: AgentHooks = {
     onStatus: (text) => {
-      // A background work session reports on the assistant screen while the assistant waits for it.
       if (this.isGeneral) this.status = text
-      else this.owner.general().showStatus(text)
       this.emit()
     },
     onDelta: (text) => {
@@ -88,10 +85,10 @@ export class Conversation {
     },
     onArchive: async (jsonl) => {
       if (this.gift) await giftStore.archiveModelContext(this.gift.id, jsonl)
-      else if (this.isGeneral) await generalStore.archiveModelContext(jsonl)
+      else if (this.isGeneral) await archiveMemory(jsonl)
     },
     beforePreview: () => this.awaitPreviewable(),
-    onStartGift: (brief, gift) => this.owner.startGift(brief, gift),
+    onWork: (action, brief, gift) => this.owner.work(action, brief, gift),
     onWorkOpened: (gift) => this.owner.general().showWork(gift),
     onManageGift: (gift, layer) => this.owner.manageGift(gift, layer),
   }
@@ -131,6 +128,27 @@ export class Conversation {
     return this.history
   }
 
+  /** Number of briefs waiting behind the active run in this persistent mailbox. */
+  get queued(): number {
+    return this.outbox.length
+  }
+
+  /** Post without awaiting the model. The Gift id remains the durable address across app restarts. */
+  post(prompt: string): Pick<WorkSessionResult, 'accepted' | 'status' | 'queued'> {
+    const queued = this.busy || this.outbox.length > 0
+    this.outbox.push(prompt)
+    void this.pump()
+    return { accepted: true, status: queued ? 'queued' : 'running', queued: this.outbox.length }
+  }
+
+  /** A background session completed: show its report now and make it visible to the next model round. */
+  async receiveWorkReport(gift: Gift, report: string): Promise<void> {
+    await this.load()
+    const agent = await this.agent()
+    await agent.acceptExternalMessage(`[Asynchronous work report from Gift "${gift.name}" (id: ${gift.id})]\n${report}`)
+    this.append('assistant', `**${gift.name} · Gift work report**\n\n${report}`)
+  }
+
   async send(prompt: string, image?: string): Promise<void> {
     if (this.busy) return
     this.busy = true
@@ -153,11 +171,13 @@ export class Conversation {
       this.liveText = ''
       this.status = ''
       this.emit()
+      if (!this.isGeneral && this.gift) this.owner.workFinished(this.gift)
     }
   }
 
-  /** Ends the run at the next round; also one that is still preparing its agent. */
+  /** Ends the run at the next round and drops briefs still waiting in this mailbox. */
   stop(): void {
+    this.outbox.length = 0
     this.stopRequested = true
     this.runtime?.abort()
   }
@@ -223,6 +243,14 @@ export class Conversation {
     this.owner.changed()
   }
 
+  private async pump(): Promise<void> {
+    if (this.busy) return
+    const prompt = this.outbox.shift()
+    if (prompt === undefined) return
+    await this.send(prompt)
+    await this.pump()
+  }
+
   private agent(): Promise<AgentRuntime> {
     this.runtimeReady ??= (async () => {
       await this.load()
@@ -277,6 +305,7 @@ export class Conversations {
   revision = 0
   private readonly items = new Map<string, Conversation>()
   private readonly listeners = new Set<() => void>()
+  private reportDelivery: Promise<void> = Promise.resolve()
 
   /** How the app hears what an agent did; connected once the app is mounted. */
   private host: ConversationHost | undefined
@@ -333,8 +362,20 @@ export class Conversations {
     return this.host?.giftsChanged() ?? Promise.resolve()
   }
 
-  startGift(brief: string, gift: Gift | undefined): Promise<GiftSessionResult> {
-    return this.host?.startGift(brief, gift) ?? Promise.resolve({ started: false })
+  work(action: WorkAction, brief: string | undefined, gift: Gift | undefined): Promise<WorkSessionResult> {
+    return this.host?.work(action, brief, gift) ?? Promise.resolve({ accepted: false, status: 'idle' })
+  }
+
+  /** Completion is an event, not the return value of work start/send. */
+  workFinished(gift: Gift): void {
+    const conversation = this.peek(gift.id)
+    const report = conversation?.messages.slice().reverse().find((message) => message.role === 'assistant')?.text
+    if (!report) return
+    const general = this.general()
+    general.showStatus('')
+    this.reportDelivery = this.reportDelivery.then(() => general.receiveWorkReport(gift, report)).catch((error: unknown) => {
+      general.append('assistant', `Could not deliver ${gift.name}'s work report: ${error instanceof Error ? error.message : String(error)}`)
+    })
   }
 
   manageGift(gift: Gift, layer: GiftRemoval): Promise<void> {

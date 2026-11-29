@@ -3,6 +3,21 @@ import { registerPlugin } from '@capacitor/core'
 import { previewOpened } from '../foreground'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, Workspace } from '../types'
 
+export interface MemoryIndexEntry {
+  line: number
+  role: string
+  text: string
+  terms: string[]
+}
+
+export interface MemorySearchHit {
+  file: string
+  line: number
+  role: string
+  text: string
+  score: number
+}
+
 export interface CraftGiftPlugin {
   getStorageStatus(): Promise<StorageStatus>
   requestStorageAccess(): Promise<{ ok: boolean }>
@@ -38,6 +53,9 @@ export interface CraftGiftPlugin {
   archiveGeneralModelContext(options: { jsonl: string }): Promise<{ file: string }>
   listGeneralContextArchives(): Promise<{ files: string[] }>
   readGeneralContextArchive(options: { file: string }): Promise<{ jsonl: string }>
+  indexGeneralMemory(options: { file: string; entries: MemoryIndexEntry[] }): Promise<{ ok: boolean }>
+  listGeneralMemoryFiles(): Promise<{ files: string[] }>
+  searchGeneralMemory(options: { terms: string[]; limit: number }): Promise<{ results: MemorySearchHit[] }>
   getSession(): Promise<{ json: string }>
   saveSession(options: { json: string }): Promise<{ ok: boolean }>
   setAgentConfig(options: AgentConfig): Promise<{ ok: boolean }>
@@ -281,6 +299,18 @@ export const generalStore = {
 
   async readContextArchive(file: string): Promise<string> {
     return (await bridge.gift.readGeneralContextArchive({ file })).jsonl
+  },
+
+  async indexMemory(file: string, entries: MemoryIndexEntry[]): Promise<void> {
+    await bridge.gift.indexGeneralMemory({ file, entries })
+  },
+
+  async listMemoryFiles(): Promise<string[]> {
+    return (await bridge.gift.listGeneralMemoryFiles()).files
+  },
+
+  async searchMemory(terms: string[], limit: number): Promise<MemorySearchHit[]> {
+    return (await bridge.gift.searchGeneralMemory({ terms, limit })).results
   },
 }
 
