@@ -247,7 +247,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .quick-item:active { background: var(--soft); }
 .quick-item-icon { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 16px; background: var(--tone-bg); color: var(--tone-ink); }
 .quick-item > span:last-child { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.quick-empty { margin: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 /* What the text being typed would open, offered above the composer before anything is sent */
 .match-list { display: grid; gap: 2px; margin: 0 2px 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-raised); animation: menu-in .14s ease-out; }
 .match { display: flex; width: 100%; min-height: 50px; align-items: center; gap: 11px; border: 0; background: transparent; padding: 7px 12px; text-align: left; }
@@ -278,28 +277,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .row-working { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 5px; overflow: hidden; color: var(--accent-ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-/* Square: finished works as an icon grid, a page behind the drawer; the dock acts on the selected one */
+/* Square: a featured card on top, then one card per work — icon, description and an install button
+   that becomes Develop once installed. Tapping a card runs the work without installing it. */
 .square-page { overflow: hidden; padding: 12px 18px max(14px, env(safe-area-inset-bottom)); }
-.square-grid { display: grid; min-height: 0; flex: 1; align-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 -6px; overflow-y: auto; padding: 4px 6px; scrollbar-width: none; }
-.square-grid::-webkit-scrollbar { display: none; }
-.square-tile { display: grid; min-width: 0; justify-items: center; gap: 10px; border: 0; border-radius: 22px; background: transparent; padding: 14px 6px 13px; }
-.square-tile:active { background: var(--soft); }
-.square-tile.selected { background: var(--accent-soft); }
+.square-scroll { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: none; }
+.square-scroll::-webkit-scrollbar { display: none; }
+.square-feature { display: grid; justify-items: start; gap: 12px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); padding: 22px 18px 18px; }
+.square-feature h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
+.square-feature > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.square-feature-actions { display: flex; gap: 10px; margin-top: 4px; }
+.square-feature-actions button { display: inline-flex; height: 42px; align-items: center; justify-content: center; gap: 6px; border-radius: 13px; padding: 0 20px; font-size: 14px; font-weight: 600; }
 .template-icon { display: grid; width: 58px; height: 58px; place-items: center; border-radius: 17px; background: var(--tone-bg); color: var(--tone-ink); }
-.square-tile.selected .template-icon { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
-.square-tile > strong { max-width: 100%; overflow: hidden; font-size: 12.5px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-.square-dock { display: flex; flex: 0 0 auto; align-items: center; gap: 9px; border-top: 1px solid var(--line); padding: 13px 0 3px; }
-.square-dock-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
-.square-dock-copy strong { overflow: hidden; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.square-dock-copy small { overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-.square-dock-copy.idle { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
-.square-dock button { display: inline-flex; height: 42px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; border-radius: 13px; padding: 0 16px; font-size: 14px; font-weight: 600; }
-.square-develop { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
-.square-develop:active:not(:disabled) { background: var(--soft); }
+.square-list { display: grid; gap: 8px; }
+.square-card { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 10px 10px 10px 12px; }
+.square-card-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 12px; border: 0; background: transparent; padding: 0; text-align: left; }
+.square-card-main .template-icon { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 14px; }
+.square-card-copy { display: grid; min-width: 0; gap: 4px; }
+.square-card-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.square-card-copy small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.square-install { display: inline-flex; height: 36px; flex: 0 0 auto; align-items: center; justify-content: center; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); color: var(--ink); padding: 0 14px; font-size: 13px; font-weight: 600; }
+.square-install:active:not(:disabled) { background: var(--soft); }
 .square-run { min-width: 96px; border: 0; background: var(--accent); color: var(--on-accent); }
 .square-run:active:not(:disabled) { background: var(--accent-pressed); }
 
-/* Drawer: the library behind the home chat. A tap on a Gift runs it, a hold offers deleting it. */
+/* Drawer: the library behind the home chat. A tap on a Gift runs it, a hold opens its manage sheet. */
 .drawer-dismiss { position: absolute; z-index: 30; inset: 0; border: 0; background: var(--scrim); cursor: default; animation: scrim-in .2s ease-out; }
 @keyframes scrim-in { from { opacity: 0; } }
 .drawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; display: flex; width: min(320px, 86%); flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); padding: max(14px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); box-shadow: var(--shadow-raised); animation: drawer-in .22s ease-out; }
@@ -323,15 +324,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .drawer-empty { margin: 18px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 .drawer-row { display: flex; min-height: 58px; align-items: stretch; overflow: hidden; border-radius: 13px; user-select: none; -webkit-touch-callout: none; }
 .drawer-row:active { background: var(--soft); }
-.drawer-row.confirming, .drawer-row.confirming:active { background: var(--danger-soft); }
 .drawer-row-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 11px; border: 0; background: transparent; padding: 8px 6px 8px 8px; text-align: left; }
 .drawer-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 13px; background: var(--tone-bg); color: var(--tone-ink); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .drawer-row-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.drawer-row.confirming .drawer-row-copy strong { color: var(--danger); font-size: 12.5px; white-space: normal; }
 .drawer-row-copy small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row-copy .row-working { justify-content: flex-start; font-size: 11px; }
-.drawer-row-remove { display: grid; flex: 0 0 auto; place-items: center; margin: 0 14px; color: var(--danger); }
+/* Manage sheet: uninstalling the installed release and deleting the development project are
+   separate acts, each confirmed by a second tap. */
+.manage-sheet { display: grid; gap: 10px; }
+.manage-sheet > header { margin-bottom: 8px; }
+.manage-action { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 13px 14px; text-align: left; }
+.manage-action > svg { flex: 0 0 auto; color: var(--muted); }
+.manage-action > span { display: grid; gap: 4px; }
+.manage-action strong { font-size: 14px; font-weight: 600; }
+.manage-action small { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.manage-action.confirming { border-color: var(--danger); background: var(--danger-soft); }
+.manage-action.confirming, .manage-action.confirming > svg { color: var(--danger); }
 .drawer-foot { flex: 0 0 auto; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .drawer-foot button > svg:first-child { flex: 0 0 auto; color: var(--ink-2); }
 .drawer-foot button > svg:last-child:not(:first-child) { margin-left: auto; color: var(--ink-3); }

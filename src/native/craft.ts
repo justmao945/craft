@@ -8,7 +8,9 @@ export interface CraftGiftPlugin {
   requestStorageAccess(): Promise<{ ok: boolean }>
   listGifts(): Promise<{ gifts: Gift[] }>
   createGift(options: { name: string }): Promise<{ gift: Gift }>
-  deleteGift(options: { giftId: string }): Promise<{ ok: boolean }>
+  uninstallGift(options: { giftId: string }): Promise<{ ok: boolean }>
+  deleteWorkspace(options: { giftId: string }): Promise<{ ok: boolean }>
+  restoreSquareWorkspace(options: { giftId: string; files: Record<string, string>; message: string }): Promise<{ gift: Gift }>
   getWorkspace(options: { giftId: string }): Promise<Workspace>
   listFiles(options: { giftId: string }): Promise<{ files: string[] }>
   readFile(options: { giftId: string; path: string }): Promise<{ content: string }>
@@ -131,9 +133,19 @@ export const giftStore = {
     return (await bridge.gift.installSquareWork(work)).gift
   },
 
-  /** Deletes registry entry, workspace git repo, snapshots, builds, conversation and model context. */
-  async deleteGift(giftId: string): Promise<void> {
-    await bridge.gift.deleteGift({ giftId })
+  /** Uninstalls the release only; the development workspace survives and can be republished. */
+  async uninstallGift(giftId: string): Promise<void> {
+    await bridge.gift.uninstallGift({ giftId })
+  },
+
+  /** Deletes the development project only; an installed release keeps running without its sources. */
+  async deleteWorkspace(giftId: string): Promise<void> {
+    await bridge.gift.deleteWorkspace({ giftId })
+  },
+
+  /** Recreates a Square Gift's deleted workspace from the bundled sources; the release is untouched. */
+  async restoreSquareWorkspace(giftId: string, files: Record<string, string>, message: string): Promise<Gift> {
+    return (await bridge.gift.restoreSquareWorkspace({ giftId, files, message })).gift
   },
 
   async getWorkspace(giftId: string): Promise<Workspace> {

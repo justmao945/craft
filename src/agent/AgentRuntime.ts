@@ -37,6 +37,22 @@ const AssistantResponseSchema = z.object({
   usage: z.object({ prompt_tokens: z.number() }).optional(),
 })
 const ModelErrorSchema = z.object({ error: z.object({ message: z.string() }) })
+/** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
+const StreamChunkSchema = z.object({
+  choices: z.array(z.object({
+    delta: z.object({
+      content: z.string().nullish(),
+      tool_calls: z.array(z.object({
+        index: z.number(),
+        id: z.string().optional(),
+        function: z.object({ name: z.string().optional(), arguments: z.string().optional() }).optional(),
+      })).optional(),
+    }).nullish(),
+    finish_reason: z.string().nullish(),
+  })).optional(),
+  // Null on every chunk but the last one when stream_options.include_usage is set.
+  usage: z.object({ prompt_tokens: z.number() }).nullish(),
+})
 const ToolArgumentsSchema = z.record(z.string(), z.unknown())
 
 export const STOP_MESSAGE = 'Craft was stopped by the user'
@@ -83,6 +99,8 @@ function optionalNumber(args: ToolArguments, key: string): number | undefined {
 
 export interface AgentHooks {
   onStatus: (text: string) => void
+  /** Assistant text accumulated so far while the response streams in; not persisted. */
+  onDelta?: (text: string) => void
   onAssistant: (text: string) => void
   onGiftsChanged: () => Promise<void>
   onGiftSelected: (app: Gift) => void
@@ -195,6 +213,8 @@ export class AgentRuntime {
   private lastBuild: { giftId: string; artifact: BuildArtifact } | undefined
   private running = false
   private abortRequested = false
+  /** While a subagent runs, its streamed text is a report, not a chat reply. */
+  private subagentRunning = false
   /** Cumulative file operations for the omp-style <files> section in compaction notes. */
   private readonly filesRead = new Set<string>()
   private readonly filesModified = new Set<string>()
@@ -396,11 +416,107 @@ export class AgentRuntime {
       { role: 'system', content: `${subagentPrompt}\nCurrent Gift: "${this.currentGiftName}" (id: ${this.currentGiftId}).` },
       { role: 'user', content: task },
     ]
-    const report = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
-    return { ok: true, report }
+    this.subagentRunning = true
+    try {
+      const report = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
+      return { ok: true, report }
+    } finally {
+      this.subagentRunning = false
+    }
   }
 
   private async requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
+    // A subagent's partial report is not chat content; only the main conversation streams.
+    if (this.subagentRunning) return this.requestAssistantBuffered(config, messages, activeTools, usage)
+    return this.requestAssistantStream(config, messages, activeTools, usage)
+  }
+
+  /**
+   * Streams one completion over WebView fetch (the provider answers the CORS preflight), so the
+   * chat shows the reply as it is written. When fetch cannot even start (CORS, no streaming stack)
+   * the request never reached the provider and the native one-shot request answers instead.
+   */
+  private async requestAssistantStream(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
+    const { baseUrl, apiKey, model, reasoningEffort } = config
+    if (!baseUrl.startsWith('https://')) throw new Error('Model endpoint must use HTTPS')
+    if (this.abortRequested) throw new Error(STOP_MESSAGE)
+    const body = {
+      model, messages: messages.map(toProviderMessage), reasoning_effort: reasoningEffort,
+      stream: true, stream_options: { include_usage: true },
+      ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
+    }
+    // Unlike CapacitorHttp, fetch cancels for real: stop aborts the request itself.
+    const controller = new AbortController()
+    const timer = setInterval(() => { if (this.abortRequested) controller.abort() }, 200)
+    let response: Response
+    try {
+      response = await fetch(baseUrl, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+    } catch {
+      clearInterval(timer)
+      if (this.abortRequested) throw new Error(STOP_MESSAGE)
+      return this.requestAssistantBuffered(config, messages, activeTools, usage)
+    }
+    try {
+      if (response.status < 200 || response.status >= 300) {
+        const apiError = ModelErrorSchema.safeParse(await response.json())
+        throw new Error(apiError.success ? apiError.data.error.message : `Model request failed (${response.status})`)
+      }
+      if (!response.body) throw new Error('Model response has no stream')
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+      let buffer = ''
+      let content = ''
+      const calls: { id: string; name: string; arguments: string }[] = []
+      let finishReason: string | undefined
+      for (;;) {
+        const { done, value } = await reader.read()
+        buffer += value ?? ''
+        const lines = buffer.split('\n')
+        buffer = done ? '' : lines.pop() ?? ''
+        for (const line of lines) {
+          const data = line.trim()
+          if (!data.startsWith('data:')) continue
+          const payload = data.slice(5).trim()
+          if (payload === '[DONE]') continue
+          const chunk = StreamChunkSchema.parse(JSON.parse(payload))
+          if (chunk.usage) usage.promptTokens = chunk.usage.prompt_tokens
+          for (const choice of chunk.choices ?? []) {
+            if (choice.finish_reason) finishReason = choice.finish_reason
+            const delta = choice.delta
+            if (!delta) continue
+            if (delta.content) {
+              content += delta.content
+              this.hooks.onDelta?.(content)
+            }
+            for (const call of delta.tool_calls ?? []) {
+              const target = (calls[call.index] ??= { id: '', name: '', arguments: '' })
+              if (call.id) target.id = call.id
+              if (call.function?.name) target.name += call.function.name
+              if (call.function?.arguments) target.arguments += call.function.arguments
+            }
+          }
+        }
+        if (done) break
+      }
+      usage.finishReason = finishReason
+      const assistant: AssistantMessage = { role: 'assistant', content: content || null }
+      if (calls.length) {
+        assistant.tool_calls = calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
+      }
+      return assistant
+    } catch (error) {
+      if (this.abortRequested) throw new Error(STOP_MESSAGE)
+      throw error
+    } finally {
+      clearInterval(timer)
+    }
+  }
+
+  private async requestAssistantBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
     const { baseUrl, apiKey, model, reasoningEffort } = config
     if (!baseUrl.startsWith('https://')) throw new Error('Model endpoint must use HTTPS')
     if (this.abortRequested) throw new Error(STOP_MESSAGE)

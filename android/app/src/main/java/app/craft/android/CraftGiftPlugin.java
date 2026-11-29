@@ -548,14 +548,38 @@ public class CraftGiftPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void deleteGift(PluginCall call) {
+    public void uninstallGift(PluginCall call) {
         String giftId = requiredString(call, "giftId", "giftId");
         if (giftId == null) return;
         try {
-            store.deleteGift(giftId);
+            store.uninstallGift(giftId);
             call.resolve(new JSObject().put("ok", true));
         } catch (Exception e) {
-            call.reject("Could not delete gift: " + e.getMessage(), e);
+            call.reject("Could not uninstall gift: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void deleteWorkspace(PluginCall call) {
+        String giftId = requiredString(call, "giftId", "giftId");
+        if (giftId == null) return;
+        try {
+            store.deleteWorkspace(giftId);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (Exception e) {
+            call.reject("Could not delete workspace: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void restoreSquareWorkspace(PluginCall call) {
+        String giftId = requiredString(call, "giftId", "giftId");
+        if (giftId == null) return;
+        try {
+            CraftStore.GiftInfo gift = store.restoreSquareWorkspace(giftId, call.getObject("files"), call.getString("message", ""));
+            call.resolve(new JSObject().put("gift", giftJson(gift)));
+        } catch (Exception e) {
+            call.reject("Could not restore workspace: " + e.getMessage(), e);
         }
     }
 
@@ -604,6 +628,7 @@ public class CraftGiftPlugin extends Plugin {
             obj.put("publishedAt", gift.publishedAt);
         }
         obj.put("hasDraft", gift.hasDraft);
+        obj.put("hasWorkspace", gift.hasWorkspace);
         if (gift.squareId != null) {
             obj.put("squareId", gift.squareId);
         }

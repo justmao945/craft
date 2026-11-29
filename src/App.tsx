@@ -51,28 +51,26 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
   return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
 }
 
-/** One Gift in the drawer: a tap runs it (or opens its chat before it has a build), a hold offers deleting it. */
-function WorkRow({ icon: Icon, tone, name, status, working, deleting, onOpen, onDelete, deleteHint }: {
+/** One Gift in the drawer: a tap runs it (or opens its chat before it has a build); a hold opens
+ *  the sheet that manages the installed release and the development project independently. */
+function WorkRow({ icon: Icon, tone, name, status, working, onOpen, onManage }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
   working?: { text: string; waiting: boolean }
-  deleting: boolean
   onOpen: () => void
-  onDelete?: () => void
-  deleteHint?: string
+  onManage?: () => void
 }) {
-  return <div className={`drawer-row ${deleting ? 'confirming' : ''}`}
-    onContextMenu={onDelete ? (event) => { event.preventDefault(); onDelete() } : undefined}>
+  return <div className="drawer-row"
+    onContextMenu={onManage ? (event) => { event.preventDefault(); onManage() } : undefined}>
     <button className="drawer-row-main" onClick={onOpen}>
       <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
       <span className="drawer-row-copy">
-        <strong>{deleting ? deleteHint : name}</strong>
+        <strong>{name}</strong>
         {working ? <Working {...working} /> : <small>{status}</small>}
       </span>
     </button>
-    {deleting && <span className="drawer-row-remove"><Trash2 size={18} /></span>}
   </div>
 }
 
@@ -96,14 +94,15 @@ function WorkCard({ icon: Icon, tone, name, status, onOpen, onChat, openLabel, c
   name: string
   status: string
   onOpen: () => void
-  onChat: () => void
+  /** Development conversation; absent for an installed Gift whose project was deleted. */
+  onChat?: () => void
   openLabel: string
   chatLabel: string
 }) {
   return <div className="work-card">
     <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
     <span className="work-card-copy"><strong>{name}</strong><small>{status}</small></span>
-    <button className="work-card-chat" onClick={onChat}>{chatLabel}</button>
+    {onChat && <button className="work-card-chat" onClick={onChat}>{chatLabel}</button>}
     <button className="work-card-open" onClick={onOpen}><Play size={12} fill="currentColor" />{openLabel}</button>
   </div>
 }
@@ -133,15 +132,19 @@ export default function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [versions, setVersions] = useState<Snapshot[]>([])
   const [versionsOpen, setVersionsOpen] = useState(false)
-  const [deleteCandidate, setDeleteCandidate] = useState<string>()
+  /** The Gift whose installed release and development project the manage sheet acts on. */
+  const [manageTarget, setManageTarget] = useState<Gift>()
+  /** The manage-sheet action armed for its confirming second tap; resets after 3s. */
+  const [confirmAction, setConfirmAction] = useState<'uninstall' | 'project'>()
   const [deleting, setDeleting] = useState(false)
   const [rollingBack, setRollingBack] = useState(false)
-  const [squareSelected, setSquareSelected] = useState<SquareWork['id']>()
   const [squareBusy, setSquareBusy] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
   const conversationRef = useRef<HTMLDivElement>(null)
   const pinnedToBottom = useRef(true)
   const installLock = useRef(false)
+  /** Gift whose conversation was opened by its preview's Develop item; back returns to that preview. */
+  const previewOrigin = useRef<string | undefined>(undefined)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   // The UI session, written outside render only: the open conversation, unsent drafts, quick access and first opens.
   const sessionRef = useRef<SessionState>({ drafts: {} })
@@ -250,10 +253,10 @@ export default function App() {
   }, [input, active, active?.key, persistSession])
 
   useEffect(() => {
-    if (!deleteCandidate) return
-    const timeout = setTimeout(() => setDeleteCandidate(undefined), 3000)
+    if (!confirmAction) return
+    const timeout = setTimeout(() => setConfirmAction(undefined), 3000)
     return () => clearTimeout(timeout)
-  }, [deleteCandidate])
+  }, [confirmAction])
 
   useEffect(() => {
     if (!notice) return
@@ -262,17 +265,19 @@ export default function App() {
   }, [notice])
 
   useEffect(() => {
-    if (!toolsOpen && !versionsOpen && !drawerOpen && !quickOpen) return
+    if (!toolsOpen && !versionsOpen && !drawerOpen && !quickOpen && !manageTarget) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setToolsOpen(false)
       setVersionsOpen(false)
       setDrawerOpen(false)
       setQuickOpen(false)
+      setManageTarget(undefined)
+      setConfirmAction(undefined)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [toolsOpen, versionsOpen, drawerOpen, quickOpen])
+  }, [toolsOpen, versionsOpen, drawerOpen, quickOpen, manageTarget])
 
   useEffect(() => {
     const composer = composerRef.current
@@ -302,7 +307,7 @@ export default function App() {
     if (!active || !pinnedToBottom.current) return
     const element = conversationRef.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [active, active?.messages, active?.status, settingsOpen, squareOpen])
+  }, [active, active?.messages, active?.liveText, active?.status, settingsOpen, squareOpen])
   // The keyboard and the growing composer shrink the history: a reader at its bottom stays there.
   useEffect(() => {
     const element = conversationRef.current
@@ -345,17 +350,18 @@ export default function App() {
   }, [conversations, showError, showConversation])
 
   const openGeneral = useCallback(() => {
+    previewOrigin.current = undefined
     void showConversation(conversations.general()).catch(showError)
   }, [conversations, showError, showConversation])
 
-  // System back gesture: the overlay or page on top closes first; a Gift conversation steps
-  // back to the home chat, and from there the app leaves the foreground.
-  useBackGesture(!!active && !active.isGeneral, openGeneral)
+  // System back gesture: the overlay or page on top closes first; the Gift conversation's own layer
+  // sits with runGift below, and from the home chat the app leaves the foreground.
   useBackGesture(drawerOpen, () => setDrawerOpen(false))
   useBackGesture(settingsOpen, () => setSettingsOpen(false))
   useBackGesture(squareOpen, () => setSquareOpen(false))
   useBackGesture(toolsOpen, () => setToolsOpen(false))
   useBackGesture(versionsOpen, () => setVersionsOpen(false))
+  useBackGesture(manageTarget !== undefined, () => { setManageTarget(undefined); setConfirmAction(undefined) })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(quickOpen, () => setQuickOpen(false))
 
@@ -417,31 +423,45 @@ export default function App() {
     }
   }
 
-  const deleteGift = async (gift: Gift) => {
+  /**
+   * The manage sheet's two independent actions: uninstall removes only the installed release,
+   * deleting the project removes only the sources, history and conversation. A Gift left with
+   * neither layer disappears from the registry; its session traces go with it.
+   */
+  const manageGift = async (gift: Gift, action: 'uninstall' | 'project') => {
     if (deleting) return
     if (conversations.peek(gift.id)?.busy) {
       setNotice(t('notice.stopFirst'))
       return
     }
-    if (deleteCandidate !== gift.id) {
-      setDeleteCandidate(gift.id)
+    if (confirmAction !== action) {
+      setConfirmAction(action)
       return
     }
     setDeleting(true)
     try {
       await runtime.closePreview()
-      await giftStore.deleteGift(gift.id)
-      conversations.remove(gift.id)
-      delete sessionRef.current.drafts[gift.id]
-      if (sessionRef.current.opened) delete sessionRef.current.opened[gift.id]
-      const keptPinned = (sessionRef.current.pinned ?? []).filter((id) => id !== gift.id)
-      sessionRef.current.pinned = keptPinned
-      setPinned(keptPinned)
-      if (active?.gift?.id === gift.id) openGeneral()
-      setDeleteCandidate(undefined)
+      if (action === 'uninstall') await giftStore.uninstallGift(gift.id)
+      else await giftStore.deleteWorkspace(gift.id)
+      const installed = action === 'project' && !!gift.releaseSnapshotId
+      const workspace = action === 'uninstall' && gift.hasWorkspace
+      if (!workspace) {
+        conversations.remove(gift.id)
+        delete sessionRef.current.drafts[gift.id]
+        if (previewOrigin.current === gift.id) previewOrigin.current = undefined
+        if (active?.gift?.id === gift.id) openGeneral()
+      }
+      if (!installed && !workspace) {
+        if (sessionRef.current.opened) delete sessionRef.current.opened[gift.id]
+        const keptPinned = (sessionRef.current.pinned ?? []).filter((id) => id !== gift.id)
+        sessionRef.current.pinned = keptPinned
+        setPinned(keptPinned)
+      }
+      setManageTarget(undefined)
+      setConfirmAction(undefined)
       setToolsOpen(false)
       await refreshGifts()
-      setNotice(t('notice.deleted', { name: gift.name }))
+      setNotice(t(action === 'uninstall' ? 'notice.uninstalled' : 'notice.projectDeleted', { name: gift.name }))
     } catch (error) {
       showError(error)
     } finally {
@@ -465,6 +485,19 @@ export default function App() {
     return (environment === 'release' ? runtime.openRelease(gift.id, gift.name) : runtime.openDraft(gift.id, gift.name)).catch(showError)
   }
 
+  // A Gift conversation's back layer: into the running Gift when its preview's Develop item opened
+  // the conversation, otherwise home. Registered here, once runGift exists; layers still stack by
+  // the order they open, so overlays above it close first.
+  useBackGesture(!!active && !active.isGeneral, () => {
+    const gift = active?.gift ? gifts.find((candidate) => candidate.id === active.gift?.id) : undefined
+    if (gift && previewOrigin.current === gift.id && (gift.releaseSnapshotId || gift.hasDraft)) {
+      previewOrigin.current = undefined
+      void runGift(gift)
+      return
+    }
+    openGeneral()
+  })
+
   /** Runs a Square work as it is: nothing is added to the Gifts or to the conversations. */
   const runWork = async (work: SquareWork) => {
     if (squareBusy) return
@@ -480,8 +513,9 @@ export default function App() {
     }
   }
 
-  /** Opens the work's sources in a conversation, installing the work as a Gift the first time. */
-  const developWork = async (work: SquareWork) => {
+  /** Opens the work's sources in a conversation: installs it as a Gift the first time, and
+   *  recreates a deleted development workspace from the bundled sources. */
+  const developWork = async (work: SquareWork, fromPreview = false) => {
     if (squareBusy || installLock.current) return
     installLock.current = true
     setSquareBusy(true)
@@ -493,8 +527,13 @@ export default function App() {
         gift = await giftStore.installSquareWork({ squareId: work.id, name: t(`square.${work.id}.name`), files: bundle.files, js: bundle.js, css: bundle.css, message: t('square.snapshotMessage') })
         await refreshGifts()
         setNotice(t('notice.installed', { name: gift.name }))
+      } else if (!gift.hasWorkspace) {
+        const bundle = await work.load()
+        gift = await giftStore.restoreSquareWorkspace(gift.id, bundle.files, t('square.snapshotMessage'))
+        await refreshGifts()
       }
       await showConversation(conversations.forGift(gift))
+      if (fromPreview) previewOrigin.current = gift.id
     } catch (error) {
       showError(error)
     } finally {
@@ -514,9 +553,16 @@ export default function App() {
     previewActionRef.current = (action) => {
       const gift = gifts.find((candidate) => candidate.id === action.giftId)
       if (action.action === 'develop') {
-        const work = gift ? undefined : squareWorks.find((candidate) => squareGiftId(candidate.id) === action.giftId)
-        if (gift) openGift(gift)
-        else if (work) void developWork(work)
+        if (gift?.hasWorkspace) {
+          openGift(gift)
+          previewOrigin.current = gift.id
+          return
+        }
+        const work = gift?.squareId ? workBySquareId.get(gift.squareId)
+          : squareWorks.find((candidate) => squareGiftId(candidate.id) === action.giftId)
+        // Only a Square bundle can recreate sources that were deleted with the project.
+        if (work) void developWork(work, true)
+        else setNotice(t('notice.noSources'))
         return
       }
       const next = action.action === 'unpin' ? pinned.filter((id) => id !== action.giftId)
@@ -537,11 +583,12 @@ export default function App() {
   const giftStatus = (gift: Gift) => gift.hasDraft ? t('gift.draft')
     : gift.publishedAt ? t('gift.publishedOn', { date: day(gift.publishedAt) })
       : gift.releaseSnapshotId ? t('gift.published') : t('gift.developing')
-  const selectedWork = squareWorks.find((work) => work.id === squareSelected)
   const appearanceOf = (gift: Gift) => {
     const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
     return { Icon: work?.icon ?? Blocks, tone: work?.tone ?? tones[gifts.indexOf(gift) % tones.length] }
   }
+  /** Square cards install a work once, then the same button opens its development conversation. */
+  const installLabel = (work: SquareWork) => gifts.some((gift) => gift.squareId === work.id) ? t('square.develop') : t('square.install')
 
   const statusText = (status: string) => {
     const subagent = status.startsWith(SUBAGENT_STATUS_PREFIX)
@@ -667,7 +714,7 @@ export default function App() {
                 // A deleted Gift leaves no card behind.
                 if (!gift) return null
                 const { Icon, tone } = appearanceOf(gift)
-                return <WorkCard key={message.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} onOpen={() => void runGift(gift)} onChat={() => openGift(gift)} openLabel={t('work.open')} chatLabel={t('work.chat')} />
+                return <WorkCard key={message.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} onOpen={() => void runGift(gift)} onChat={gift.hasWorkspace ? () => openGift(gift) : undefined} openLabel={t('work.open')} chatLabel={t('work.chat')} />
               }
               return <article className={`message ${message.role}`} key={message.id}>
                 {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
@@ -677,6 +724,10 @@ export default function App() {
             {active.gift?.squareId && active.messages.length === 0 && !busy && <article className="message assistant">
               <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
               <Markdown text={t('welcome.remixSubtitle', { name: active.gift.name })} />
+            </article>}
+            {active.liveText && <article className="message assistant">
+              <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
+              <Markdown text={active.liveText} />
             </article>}
             {active.status && <div className="working"><LoaderCircle className="spin" size={17} /><span>{statusText(active.status)}</span></div>}
             {active.confirmation && <div className="confirmation">
@@ -700,12 +751,10 @@ export default function App() {
             <Play size={14} fill="currentColor" />
           </button>)}
         </div>}
-        {quickOpen && <>
+        {quickOpen && (keptEntries.length > 0 || recentEntries.length > 0) && <>
           <button className="quick-dismiss" aria-label={t('menu.close')} onClick={() => setQuickOpen(false)} />
           <section className="quick-panel" role="dialog" aria-label={t('quick.title')}>
-            {keptEntries.length > 0
-              ? <div className="quick-group"><p className="quick-group-title">{t('quick.title')}</p><QuickGrid entries={keptEntries} onPick={() => setQuickOpen(false)} /></div>
-              : <p className="quick-empty">{t('quick.empty')}</p>}
+            {keptEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.title')}</p><QuickGrid entries={keptEntries} onPick={() => setQuickOpen(false)} /></div>}
             {recentEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.recent')}</p><QuickGrid entries={recentEntries} onPick={() => setQuickOpen(false)} /></div>}
           </section>
         </>}
@@ -730,25 +779,34 @@ export default function App() {
 
     {squareOpen && <main className="screen square-page">
       <PageHeader title={t('discover.title')} subtitle={t('discover.subtitle')} leading={<PageBack label={t('page.back')} onClick={() => setSquareOpen(false)} />} />
-      <section className="square-grid" role="listbox" aria-label={t('discover.title')}>
-        {squareWorks.map((work) => {
+      <section className="square-scroll" aria-label={t('discover.title')}>
+        {squareWorks.slice(0, 1).map((work) => {
           const Icon = work.icon
-          const selected = squareSelected === work.id
-          return <button key={work.id} className={`square-tile ${selected ? 'selected' : ''}`} role="option" aria-selected={selected} onClick={() => setSquareSelected(work.id)}>
-            <span className={`template-icon tone-${work.tone}`}><Icon size={27} /></span>
-            <strong>{t(`square.${work.id}.name`)}</strong>
-          </button>
+          return <article className="square-feature" key={work.id}>
+            <span className={`template-icon tone-${work.tone}`}><Icon size={42} /></span>
+            <h2>{t(`square.${work.id}.name`)}</h2>
+            <p>{t(`square.${work.id}.description`)}</p>
+            <div className="square-feature-actions">
+              <button className="square-run" disabled={squareBusy} onClick={() => void runWork(work)}>
+                {squareBusy ? <LoaderCircle className="spin" size={17} /> : <Play size={15} fill="currentColor" />}{t('square.run')}
+              </button>
+              <button className="square-install" disabled={squareBusy} onClick={() => void developWork(work)}>{installLabel(work)}</button>
+            </div>
+          </article>
         })}
+        <div className="square-list">
+          {squareWorks.slice(1).map((work) => {
+            const Icon = work.icon
+            return <article className="square-card" key={work.id}>
+              <button className="square-card-main" disabled={squareBusy} onClick={() => void runWork(work)}>
+                <span className={`template-icon tone-${work.tone}`}><Icon size={24} /></span>
+                <span className="square-card-copy"><strong>{t(`square.${work.id}.name`)}</strong><small>{t(`square.${work.id}.description`)}</small></span>
+              </button>
+              <button className="square-install" disabled={squareBusy} onClick={() => void developWork(work)}>{installLabel(work)}</button>
+            </article>
+          })}
+        </div>
       </section>
-      <div className="square-dock">
-        {selectedWork
-          ? <span className="square-dock-copy"><strong>{t(`square.${selectedWork.id}.name`)}</strong><small>{t(`square.${selectedWork.id}.description`)}</small></span>
-          : <span className="square-dock-copy idle">{t('square.pick')}</span>}
-        <button className="square-develop" disabled={!selectedWork || squareBusy} onClick={() => { if (selectedWork) void developWork(selectedWork) }}>{t('square.develop')}</button>
-        <button className="square-run" disabled={!selectedWork || squareBusy} onClick={() => { if (selectedWork) void runWork(selectedWork) }}>
-          {squareBusy ? <LoaderCircle className="spin" size={17} /> : <Play size={15} fill="currentColor" />}{t('square.run')}
-        </button>
-      </div>
     </main>}
 
     {drawerOpen && <>
@@ -760,16 +818,15 @@ export default function App() {
         <p className="drawer-label">{t('drawer.works')}</p>
         <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={drawerQuery} onChange={(event) => setDrawerQuery(event.target.value)} /></label>
         <div className="drawer-works">
-          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} working={newGiftWorking} deleting={false}
+          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} working={newGiftWorking}
             onOpen={() => void showConversation(newGiftWork).catch(showError)} />}
           {drawerGifts.map((gift) => {
             const { Icon, tone } = appearanceOf(gift)
-            const confirming = deleteCandidate === gift.id
             const live = conversations.peek(gift.id)
             const working = live && workingLabel(live)
-            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} working={working} deleting={confirming}
-              onOpen={() => (confirming ? void deleteGift(gift) : runnable(gift) ? void runGift(gift) : openGift(gift))}
-              onDelete={() => setDeleteCandidate(confirming ? undefined : gift.id)} deleteHint={t('gift.deleteTapHint', { name: gift.name })} />
+            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} working={working}
+              onOpen={() => (runnable(gift) ? void runGift(gift) : openGift(gift))}
+              onManage={() => { setManageTarget(gift); setConfirmAction(undefined) }} />
           })}
           {drawerGifts.length === 0 && <p className="drawer-empty">{t(needle ? 'drawer.noResults' : 'drawer.empty')}</p>}
         </div>
@@ -788,7 +845,7 @@ export default function App() {
           <button role="menuitem" onClick={() => { setToolsOpen(false); setVersionsOpen(true) }}><FolderGit2 size={18} /><span>{t('menu.versions')}</span><ChevronRight size={15} /></button>
           {activeGift.releaseSnapshotId && <button role="menuitem" onClick={() => { setToolsOpen(false); void runGift(activeGift, 'release') }}><Play size={18} /><span>{t('menu.openRelease')}</span><ChevronRight size={15} /></button>}
           {activeGift.hasDraft && <button role="menuitem" onClick={() => { setToolsOpen(false); void runGift(activeGift, 'draft') }}><Play size={18} /><span>{t('menu.openDraft')}</span><ChevronRight size={15} /></button>}
-          <button className={`danger-menu-item ${deleteCandidate === activeGift.id ? 'confirming' : ''}`} role="menuitem" disabled={busy} onClick={() => void deleteGift(activeGift)}><Trash2 size={18} /><span>{deleteCandidate === activeGift.id ? t('gift.deleteConfirm') : t('gift.delete', { name: activeGift.name })}</span></button>
+          <button role="menuitem" onClick={() => { setToolsOpen(false); setManageTarget(activeGift); setConfirmAction(undefined) }}><Trash2 size={18} /><span>{t('gift.manage')}</span><ChevronRight size={15} /></button>
         </>}
       </section>
     </>}
@@ -833,6 +890,22 @@ export default function App() {
             <button disabled={rollingBack || !snapshot.buildId} onClick={() => void rollback(snapshot)}>{t('versions.rollback')}</button>
           </div>)}
         </div>
+      </section>
+    </div>}
+
+    {manageTarget && <div className="sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget) { setManageTarget(undefined); setConfirmAction(undefined) } }}>
+      <section className="bottom-sheet manage-sheet" role="dialog" aria-modal="true" aria-label={manageTarget.name}>
+        <div className="sheet-handle" />
+        <header><div><h2>{manageTarget.name}</h2><p>{t('manage.subtitle')}</p></div>
+          <button className="round-icon" aria-label={t('versions.close')} onClick={() => { setManageTarget(undefined); setConfirmAction(undefined) }}><X size={19} /></button></header>
+        {!!manageTarget.releaseSnapshotId && <button className={`manage-action ${confirmAction === 'uninstall' ? 'confirming' : ''}`} disabled={deleting}
+          onClick={() => void manageGift(manageTarget, 'uninstall')}>
+          <Trash2 size={18} /><span><strong>{confirmAction === 'uninstall' ? t('manage.uninstallConfirm') : t('manage.uninstall')}</strong><small>{t('manage.uninstallHint')}</small></span>
+        </button>}
+        {manageTarget.hasWorkspace && <button className={`manage-action ${confirmAction === 'project' ? 'confirming' : ''}`} disabled={deleting}
+          onClick={() => void manageGift(manageTarget, 'project')}>
+          <Trash2 size={18} /><span><strong>{confirmAction === 'project' ? t('manage.projectConfirm') : t('manage.deleteProject')}</strong><small>{t('manage.projectHint')}</small></span>
+        </button>}
       </section>
     </div>}
 

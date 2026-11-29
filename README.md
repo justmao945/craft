@@ -9,12 +9,13 @@ The UI language and the light/dark theme both follow the system, with no separat
 - The home page is the AI: opening the app is a general conversation with Craft, no bottom tabs. The title bar ☰ opens a side drawer (new work, chat, work list + search, Square, model settings); works no longer each occupy a page
 - Each work has exactly one project conversation; the general conversation has its own fixed working directory for Q&A, drafts and ordinary files
 - The general conversation's chat history, full model context, files and unsent drafts are all persisted, so a memory feature can be layered on in a later version
-- Chat-style workspace: replies render as Markdown, new messages auto-pin to the bottom, and scrolling up to read shows a "back to bottom" button
-- Works: tapping a row in the drawer runs it (Release first, or its conversation when there is no build); long-press enters delete confirmation, one more tap confirms. The order is fixed: published works by publish date, works in development by creation date, newest first, and tapping never reorders; published rows carry the publish date
+- Chat-style workspace: replies render as Markdown and stream in token by token (SSE over WebView fetch, with the native one-shot request as fallback); the partial reply is live-only and persisted once complete. New messages auto-pin to the bottom, and scrolling up to read shows a "back to bottom" button
+- Works: tapping a row in the drawer runs it (Release first, or its conversation when there is no build); a long-press opens the manage sheet. The order is fixed: published works by publish date, works in development by creation date, newest first, and tapping never reorders; published rows carry the publish date
+- Three layers per work: a Square bundle is an installable package (upload/download can come later), the installed Gift is the release pointer plus its build and can be uninstalled on its own, and the development project (sources, git history, chat, model context) can be deleted without uninstalling. Deleting a Square work's project keeps it runnable; Develop recreates the sources from the bundle
 - Type-to-match: while you type a work's name on the home page, matching works and uninstalled Square works are listed locally above the composer, one tap opens them without going through the model; only a miss is sent as a message
 - Quick access: an icon to the left of the composer expands a panel — "Quick access" holds the works the user added (in the order they were added), "Recent" is ordered by first open and never changes afterwards
-- The work runtime screen has a native top bar: ✕ close, the work's name, and a ⋮ menu (Develop, Add to / Remove from quick access); menu actions reach the app as `CraftRuntime.previewAction` events, with native Toast feedback
-- Square: six finished works ship inside the package (focus timer, lightweight ledger, habit tracker, travel journal, word cards, water tracker). "Run" opens one without installing; "Develop" installs it as a Gift on first use and enters its conversation, ready for further development
+- The work runtime screen has a native top bar: ✕ close, the work's name, and a ⋮ menu (Develop, Add to / Remove from quick access); menu actions reach the app as `CraftRuntime.previewAction` events, with native Toast feedback. Back from a conversation opened through Develop returns to the running work
+- Square: six finished works ship inside the package (focus timer, lightweight ledger, habit tracker, travel journal, word cards, water tracker) as a featured card plus one card per work with its icon, description and an install button. Tapping a card runs the work without installing; Install creates the Gift and its development project, and becomes Develop once installed
 - Conversations are decoupled from agents: leaving a conversation, opening the drawer or switching pages never interrupts a task, and work rows in the drawer show each agent's live status; a preview opens only while its conversation is in the foreground and the app is in front, otherwise the agent waits for the user to return
 - Model context is written to disk every round, and a new work's conversation is saved as soon as it is bound: a killed process loses at most the round in flight
 - The system back gesture / back key works on every page and overlay, closing layers top-down (confirmation overlay → version history → menus → settings / Square page → drawer → a work conversation back to home); back on home returns to the launcher
@@ -34,7 +35,7 @@ The UI language and the light/dark theme both follow the system, with no separat
 All data lives in the shared system directory `/storage/emulated/0/Documents/Craft/`, implemented entirely natively, with no browser adapter layer. Uninstalling the app does not delete this directory; data is removed only when the user deletes files manually or explicitly deletes a work inside the app. Android 11 and above require the user to grant "All files access" in system settings; Android 10 and below use the storage runtime permission. Data from the old app-private `<filesDir>/craft/` is copied to the shared directory automatically after the grant, without overwriting existing files and without deleting the old copy. After a reinstall the old API key ciphertext cannot be decrypted by the new Keystore key, so it must be entered again in model settings.
 
 ```text
-Documents/Craft/gifts.json                        Gift registry (id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt)
+Documents/Craft/gifts.json                        Gift registry (id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt; hasWorkspace is read from disk)
 Documents/Craft/<giftId>/workspace/**             Sources (git repository, .git is invisible to the agent)
 Documents/Craft/<giftId>/snapshots/<commit>/meta.json  { id, message, createdAt, buildId? }
 Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  Immutable build output
@@ -50,7 +51,7 @@ Documents/Craft/session.json                      { conversation, drafts, opened
 Documents/Craft/agent-config.json                 Model configuration (apiKey encrypted)
 ```
 
-Memory only: running state, confirmation dialogs, Preview foreground state (rebuildable from the draft/release pointers). Both the general conversation and works are persisted; deleting a work cascades only to that work's own artifacts and never touches the general conversation.
+Memory only: running state, confirmation dialogs, Preview foreground state (rebuildable from the draft/release pointers), and the reply currently streaming in. Both the general conversation and works are persisted. The installed release (release.json + its build) and the development project are deleted independently of each other; removing one leaves the other working, and a work with neither is removed from the registry.
 
 ## Context management (snapcompact-style image compression)
 
@@ -86,7 +87,7 @@ The general conversation exposes `list_files` / `read_file` / `write_file` / `ed
 
 React · TypeScript · Vite · Capacitor 7 · Java Android (JGit) · esbuild-wasm · Zod
 
-The model API defaults to DeepSeek Chat Completions (`deepseek-flash`), with the official thinking levels `none / low / high / max` (default high; the old aliases minimal→low and medium/xhigh→high are normalised when the configuration is read). `reasoning_content` is preserved between tool rounds, and Android network requests go through CapacitorHttp.
+The model API defaults to DeepSeek Chat Completions (`deepseek-flash`), with the official thinking levels `none / low / high / max` (default high; the old aliases minimal→low and medium/xhigh→high are normalised when the configuration is read). `reasoning_content` is preserved between tool rounds. Replies stream over WebView fetch (`stream: true`, SSE; text and tool-call deltas are accumulated, sub-agent reports are not shown in the chat), and a fetch that cannot start falls back to CapacitorHttp, which Android network requests otherwise use.
 
 Square works are bundled at build time by `scripts/squarePlugin.ts` using the same compiler core as the app, into `src/square/works/<id>.json` (sources + build output, loaded on demand). On first use a work is installed as a Gift: sources are written, the Release build is saved, and the first snapshot is published; from then on it is no different from an agent-developed work — it can run, be developed further, be rolled back and be deleted.
 

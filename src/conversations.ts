@@ -35,6 +35,8 @@ export class Conversation {
   gift: Gift | undefined
   messages: ChatMessage[] = []
   status = ''
+  /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
+  liveText = ''
   busy = false
   confirmation: Confirmation | undefined
   /** Its screen is the one on show. */
@@ -50,7 +52,14 @@ export class Conversation {
       this.status = text
       this.emit()
     },
-    onAssistant: (text) => this.append('assistant', text),
+    onDelta: (text) => {
+      this.liveText = text
+      this.emit()
+    },
+    onAssistant: (text) => {
+      this.liveText = ''
+      this.append('assistant', text)
+    },
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
     },
@@ -132,9 +141,11 @@ export class Conversation {
       if (this.stopRequested) runtime.abort()
       await runtime.run(prompt)
     } catch (error) {
+      this.liveText = ''
       this.append('assistant', error instanceof Error ? error.message : String(error))
     } finally {
       this.busy = false
+      this.liveText = ''
       this.status = ''
       this.emit()
     }

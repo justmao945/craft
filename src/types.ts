@@ -6,6 +6,9 @@ export interface Gift {
   releaseSnapshotId?: string
   /** A draft build other than the release exists. */
   hasDraft?: boolean
+  /** A development workspace exists. Independent of the installed release: uninstalling keeps the
+   *  project, deleting the project keeps the release runnable. */
+  hasWorkspace: boolean
   /** When the Gift was created. */
   createdAt: number
   /** When the current release was published; absent while the Gift is in development. */

@@ -50,6 +50,9 @@ import java.util.UUID;
  *   Documents/Craft/session.json                     UI session: { conversation, drafts, opened, pinned }
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
+ * Layers: a Square bundle is an installable package; release.json + builds/<id> are the installed
+ * Gift; workspace/, snapshots/, conversation and context are the development project. Uninstalling
+ * removes only the release, deleting the project leaves an installed Gift runnable.
  * Shared files survive uninstall and are never deleted by Craft except for an explicit Gift deletion.
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
  */
@@ -92,9 +95,11 @@ public class CraftStore {
         public final long updatedAt;
         public final String squareId; // nullable: Square work this Gift was installed from
         public final boolean hasDraft; // a draft build other than the release exists
+        /** A development workspace exists; independent of whether a release is installed. */
+        public final boolean hasWorkspace;
 
         GiftInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
-                String squareId, boolean hasDraft) {
+                String squareId, boolean hasDraft, boolean hasWorkspace) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
@@ -103,6 +108,7 @@ public class CraftStore {
             this.updatedAt = updatedAt;
             this.squareId = squareId;
             this.hasDraft = hasDraft;
+            this.hasWorkspace = hasWorkspace;
         }
     }
 
@@ -327,7 +333,8 @@ public class CraftStore {
         String draftBuild = pointerBuildId(id, "draft");
         boolean hasDraft = draftBuild != null && !draftBuild.equals(pointerBuildId(id, "release"));
         return new GiftInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
-                entry.optLong("publishedAt"), entry.optLong("updatedAt"), squareId.isEmpty() ? null : squareId, hasDraft);
+                entry.optLong("publishedAt"), entry.optLong("updatedAt"), squareId.isEmpty() ? null : squareId, hasDraft,
+                workspaceDir(id).isDirectory());
     }
 
     /**
@@ -632,6 +639,88 @@ public class CraftStore {
         }
         atomicWriteString(registryFile(), registry.toString());
         deleteRecursively(giftDir(giftId));
+    }
+
+    /**
+     * Uninstalls the release only: its pointer, build and registry dates. The development
+     * workspace survives and can be republished; without one the Gift disappears entirely.
+     * A build the draft pointer also references is kept.
+     */
+    public synchronized void uninstallGift(String giftId) throws IOException {
+        requireGift(giftId);
+        String releaseBuild = pointerBuildId(giftId, "release");
+        String draftBuild = pointerBuildId(giftId, "draft");
+        if (releaseBuild != null && !releaseBuild.equals(draftBuild)) {
+            deleteRecursively(new File(buildsDir(giftId), releaseBuild));
+        }
+        //noinspection ResultOfMethodCallIgnored
+        new File(giftDir(giftId), RELEASE_POINTER).delete();
+        updateGiftRelease(giftId, null);
+        if (!workspaceDir(giftId).isDirectory()) {
+            deleteGift(giftId);
+        }
+    }
+
+    /**
+     * Deletes the development project only: sources, snapshots, the draft build, the conversation
+     * and the model context. An installed release (pointer + build, resolved without snapshots)
+     * keeps working; a Gift with no release left is removed entirely.
+     */
+    public synchronized void deleteWorkspace(String giftId) throws IOException {
+        GiftInfo gift = requireGift(giftId);
+        String draftBuild = pointerBuildId(giftId, "draft");
+        String releaseBuild = pointerBuildId(giftId, "release");
+        if (draftBuild != null && !draftBuild.equals(releaseBuild)) {
+            deleteRecursively(new File(buildsDir(giftId), draftBuild));
+        }
+        File dir = giftDir(giftId);
+        deleteRecursively(workspaceDir(giftId));
+        deleteRecursively(new File(dir, SNAPSHOTS_DIR));
+        //noinspection ResultOfMethodCallIgnored
+        new File(dir, DRAFT_POINTER).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(dir, CONVERSATION_FILE).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(dir, CONTEXT_FILE).delete();
+        File[] archives = dir.listFiles((file, name) -> name.matches(ARCHIVE_FILE_PATTERN));
+        if (archives != null) {
+            for (File archive : archives) {
+                deleteRecursively(archive);
+            }
+        }
+        if (gift.releaseSnapshotId == null) {
+            deleteGift(giftId);
+        }
+    }
+
+    /**
+     * Recreates a Square Gift's deleted development workspace from the bundled sources, leaving
+     * the installed release untouched. The restored sources become the first snapshot.
+     */
+    public synchronized GiftInfo restoreSquareWorkspace(String giftId, JSONObject files, String message)
+            throws IOException, JSONException {
+        GiftInfo gift = requireGift(giftId);
+        if (gift.squareId == null) {
+            throw new IllegalArgumentException("Only a Square Gift can restore its workspace: " + giftId);
+        }
+        if (workspaceDir(giftId).isDirectory()) {
+            return gift;
+        }
+        File workspace = workspaceDir(giftId);
+        //noinspection ResultOfMethodCallIgnored
+        workspace.mkdirs();
+        try (Git git = Git.init().setDirectory(workspace).call()) {
+            // repository initialized; the restored sources are committed below
+        } catch (GitAPIException e) {
+            throw new IOException("Could not initialize gift workspace repository", e);
+        }
+        Iterator<String> paths = files.keys();
+        while (paths.hasNext()) {
+            String path = paths.next();
+            writeFileIn(workspace, path, files.getString(path));
+        }
+        createSnapshot(giftId, message, null);
+        return requireGift(giftId);
     }
 
     public synchronized String readSession() throws IOException {
