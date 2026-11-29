@@ -42,13 +42,13 @@ ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png   # 全帧率抽帧
 ## 广场作品(Square)
 
 - 源码在 `square/<id>/workspace/src/`,契约见 `square/CONTRACT.md`(文件、运行时限制、双语言、深浅色、验收)。新增作品:写源码 → 在 `src/square/catalog.ts` 登记图标/色调/分类 → 补 `square.<id>.name|description` 中英文案;缺 bundle 或缺文案都会在类型检查时报错。
-- `scripts/squarePlugin.ts` 用 `src/compiler/project.ts` 生成 `src/square/works/<id>.json` + `bundles.ts`(已 gitignore):`npm run square:build`,已包含在 `npm run build` 和 dev server 的 buildStart 里。dev server 对编译失败的作品保留上一次产物并打日志,生产构建则直接失败。
-- 单个作品预览:`http://127.0.0.1:5173/preview.html?work=<id>`。
+- `scripts/squarePlugin.ts` 用 `src/compiler/project.ts` 生成 `src/square/works/<id>.json` + `bundles.ts`(已 gitignore):`npm run square:build`,已包含在 `npm run build` 的 buildStart 里,编译失败直接让构建失败。不再生成 `square/<id>/dist/`。
+- 单个作品验证:模拟器 → 广场 → 点选作品 → 运行。
 
-## 浏览器验证(无设备)
+## 界面验证(只用安卓模拟器)
 
-- `npm run dev` → `http://localhost:5173/dev.html`:真实 App + `src/dev/fakes.ts` 内存桥(localStorage,`?reset` 清空)。改 UI 先在这里看布局 / 深浅色 / 中英文,再上模拟器。
-- headless Chromium 的 locale 仿真不改 `navigator.language`,验中文要用 init script 覆盖;headless WebKit 的 locale 仿真有效。
+- **不要在浏览器里验证界面或功能。** 浏览器 harness(dev.html、preview.html、`src/dev/` 内存桥)已删除,`npm run dev` / `npm run preview` 也不再有。所有布局、深浅色、中英文、交互验证都在下面的安卓模拟器上做。
+- 截图:`adb exec-out screencap -p > /tmp/x.png`;操作:`adb shell input tap|text|keyevent`(坐标用原始像素);列表 / 状态用 `adb shell dumpsys activity` 或读 `/storage/emulated/0/Documents/Craft/*.json` 交叉确认。
 
 ## 模拟器验证
 

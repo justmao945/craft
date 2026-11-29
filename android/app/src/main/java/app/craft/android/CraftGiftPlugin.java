@@ -598,7 +598,11 @@ public class CraftGiftPlugin extends Plugin {
         JSObject obj = new JSObject();
         obj.put("id", gift.id);
         obj.put("name", gift.name);
+        obj.put("createdAt", gift.createdAt);
         obj.put("updatedAt", gift.updatedAt);
+        if (gift.publishedAt > 0) {
+            obj.put("publishedAt", gift.publishedAt);
+        }
         obj.put("hasDraft", gift.hasDraft);
         if (gift.squareId != null) {
             obj.put("squareId", gift.squareId);

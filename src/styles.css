@@ -224,23 +224,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); padding: 11px 17px; box-shadow: 0 4px 12px rgba(91, 85, 231, .16); font-size: 14px; font-weight: 600; }
 .primary-button:active { background: var(--accent-pressed); transform: translateY(1px); }
 .composer-area { flex: 0 0 auto; padding: 10px 14px 12px; background: var(--bg); }
-.composer { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface); padding: 7px 7px 7px 16px; box-shadow: var(--shadow-raised); }
+.composer { display: flex; align-items: flex-end; gap: 4px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface); padding: 7px; box-shadow: var(--shadow-raised); }
 .composer:focus-within { border-color: var(--focus); box-shadow: 0 5px 22px rgba(91, 85, 231, .1); }
-.composer textarea { display: block; min-width: 0; min-height: 38px; max-height: 112px; flex: 1; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 8px 0 7px; color: var(--ink); font-size: 16px; line-height: 1.45; }
+.composer textarea { display: block; min-width: 0; min-height: 38px; max-height: 112px; flex: 1; resize: none; overflow-y: auto; border: 0; background: transparent; padding: 8px 0 7px 6px; color: var(--ink); font-size: 16px; line-height: 1.45; }
 .composer textarea::placeholder { color: var(--placeholder); }
 .composer textarea:focus-visible { outline: 0; }
 .send-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: 0 4px 10px rgba(91, 85, 231, .2); }
 .send-button:active:not(:disabled) { background: var(--accent-pressed); transform: scale(.95); }
 .send-button:disabled { background: var(--idle); color: var(--idle-ink); box-shadow: none; opacity: 1; }
 .send-button.stop { background: var(--stop-bg); color: var(--stop-ink); }
-/* Home chat: the Gifts opened lately, one tap away above the composer */
-.quick-strip { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; overflow-x: auto; scrollbar-width: none; }
-.quick-strip::-webkit-scrollbar { display: none; }
-.quick-strip-label { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
-.quick-chip { display: inline-flex; height: 36px; flex: 0 0 auto; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 0 12px 0 5px; box-shadow: var(--shadow); font-size: 12.5px; font-weight: 600; }
-.quick-chip:active { background: var(--soft); transform: scale(.97); }
-.quick-icon { display: grid; width: 26px; height: 26px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--tone-bg); color: var(--tone-ink); }
-.quick-chip > span:last-child { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Quick access: a button left of the composer opens a panel of work icons above it, kept works first
+   and then the recently opened ones in a fixed order. The composer stays usable under the panel. */
+.quick-toggle { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
+/* Above the panel's dismiss layer only while it is open; the drawer (z-index 31) must cover it otherwise. */
+.quick-toggle.active { position: relative; z-index: 36; background: var(--accent-soft); color: var(--accent-ink); }
+.quick-dismiss { position: fixed; z-index: 34; inset: 0; border: 0; background: var(--scrim); cursor: default; animation: scrim-in .2s ease-out; }
+.quick-panel { position: relative; z-index: 35; display: grid; gap: 14px; max-height: min(44dvh, 320px); overflow-y: auto; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px 10px; box-shadow: var(--shadow-raised); animation: menu-in .14s ease-out; }
+.quick-group { display: grid; gap: 8px; }
+.quick-group-title { margin: 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.quick-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.quick-item { display: grid; min-width: 0; justify-items: center; gap: 7px; border: 0; border-radius: 14px; background: transparent; padding: 8px 2px 7px; }
+.quick-item:active { background: var(--soft); }
+.quick-item-icon { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 16px; background: var(--tone-bg); color: var(--tone-ink); }
+.quick-item > span:last-child { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.quick-empty { margin: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 /* What the text being typed would open, offered above the composer before anything is sent */
 .match-list { display: grid; gap: 2px; margin: 0 2px 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-raised); animation: menu-in .14s ease-out; }
 .match { display: flex; width: 100%; min-height: 50px; align-items: center; gap: 11px; border: 0; background: transparent; padding: 7px 12px; text-align: left; }
@@ -322,11 +329,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .drawer-row-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row.confirming .drawer-row-copy strong { color: var(--danger); font-size: 12.5px; white-space: normal; }
-.drawer-row-copy small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.drawer-row-copy small svg { flex: 0 0 auto; color: var(--accent-ink); }
+.drawer-row-copy small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row-copy .row-working { justify-content: flex-start; font-size: 11px; }
-.drawer-row-chat { display: inline-flex; height: 30px; flex: 0 0 auto; align-items: center; align-self: center; margin: 0 8px 0 2px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); padding: 0 11px; color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
-.drawer-row-chat:active { background: var(--soft); }
 .drawer-row-remove { display: grid; flex: 0 0 auto; place-items: center; margin: 0 14px; color: var(--danger); }
 .drawer-foot { flex: 0 0 auto; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .drawer-foot button > svg:first-child { flex: 0 0 auto; color: var(--ink-2); }

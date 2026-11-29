@@ -6,6 +6,10 @@ export interface Gift {
   releaseSnapshotId?: string
   /** A draft build other than the release exists. */
   hasDraft?: boolean
+  /** When the Gift was created. */
+  createdAt: number
+  /** When the current release was published; absent while the Gift is in development. */
+  publishedAt?: number
   updatedAt: number
 }
 
@@ -65,6 +69,8 @@ export interface SessionState {
   conversation?: string
   /** Unsent composer text, keyed by conversation: a Gift id, or a key of conversations.ts. */
   drafts: Record<string, string>
-  /** Gift id → when its build was last opened; orders the pinned strip and the drawer. */
+  /** Work id (a Gift id, or `square-<id>`) → when it was first opened. Set once, so the recent works keep their order. */
   opened?: Record<string, number>
+  /** Works the user keeps in quick access, in the order they were added: Gift ids or `square-<id>`. */
+  pinned?: string[]
 }

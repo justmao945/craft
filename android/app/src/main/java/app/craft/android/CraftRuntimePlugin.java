@@ -12,6 +12,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
+
 /**
  * Runtime bridge for the native preview. Dispatches to the PreviewActivity's WebView on
  * the main thread and resolves plugin calls asynchronously from the JS result.
@@ -207,9 +209,26 @@ public class CraftRuntimePlugin extends Plugin {
             + "el.dispatchEvent(new Event('change',{bubbles:true}));"
             + "return {ok:true};";
 
+    /** The plugin of the app window that is up; the preview window reaches the app through it. */
+    private static WeakReference<CraftRuntimePlugin> loaded = new WeakReference<>(null);
+
     @Override
     public void load() {
-        // no state; each call dispatches to the current PreviewActivity
+        loaded = new WeakReference<>(this);
+    }
+
+    /**
+     * Sends a choice made in the preview window's menu to the app as a `previewAction` event:
+     * `develop` opens the work's conversation, `pin` and `unpin` change quick access, for the
+     * work `giftId` (a Square work run as it is keeps its `square-<id>` id).
+     */
+    static void emitPreviewAction(String action, String giftId) {
+        CraftRuntimePlugin plugin = loaded.get();
+        if (plugin == null) {
+            return;
+        }
+        plugin.getBridge().executeOnMainThread(() ->
+                plugin.notifyListeners("previewAction", new JSObject().put("action", action).put("giftId", giftId)));
     }
 
     // ---------------------------------------------------------------- preview

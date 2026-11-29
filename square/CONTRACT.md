@@ -10,7 +10,7 @@ square/<id>/workspace/src/main.tsx      entry; must contain `import './styles.cs
 square/<id>/workspace/src/styles.css    all styles
 square/<id>/workspace/src/*.ts(x)       optional extra modules (data, helpers) in the same folder
 ```
-No files outside `square/<id>/workspace/src/`. `square/<id>/dist/`, `src/square/works/` and the
+No files outside `square/<id>/workspace/src/`. `src/square/works/` and the
 catalog / i18n entries are generated or maintained by the host, not by the work's author.
 
 ## Runtime (fixed by the host — violating any rule fails the build or the app)
@@ -66,29 +66,29 @@ catalog / i18n entries are generated or maintained by the host, not by the work'
    ```
    cd /home/just/Projects/craft && npx tsc -p tsconfig.square.json --noEmit 2>&1 | grep -F "square/<id>/" || echo "square/<id>: typecheck clean"
    ```
-2. A Vite dev server is already running and rebuilds your work ~1s after every save.
-   Preview it in the JS eval tool with omp's headless browser (read `help://eval/browser` first):
-   ```js
-   const tab = await browser.open({ name: 'square-<id>-a', url: 'http://127.0.0.1:5173/preview.html?work=<id>', app: 'own', viewport: { width: 390, height: 844 } });
-   await tab.emulate({ locale: 'zh-CN', colorScheme: 'light' });   // also check 'en-US' and colorScheme 'dark'
-   await tab.reload();                                               // language is read at startup
-   await tab.screenshot();                                           // surfaces as an image
-   console.log(JSON.stringify((await tab.console()).entries));      // runtime errors
+2. Verify on the Android emulator (there is NO browser preview or dev server; never use a browser):
    ```
-   Use tab names prefixed `square-<id>-`, and `await browser.close({ name })` when done.
-   Drive every flow with real clicks/typing (`tab.click`, `tab.fill`, `tab.press`), reload to
-   prove persistence, and screenshot both languages and both themes. Look at every screenshot
-   critically: broken layout, clipped text, misalignment, invisible text or unstyled elements
-   must be fixed.
-   Headless Chromium ignores `emulate({ locale })` for `navigator.language`: there, override it
-   with an init script and reload (the headless WebKit browser honours `locale`).
-3. Done = step 1 prints clean, no console errors, and every feature of the task works in the
-   preview in both languages and both themes.
+   cd /home/just/Projects/craft
+   export JAVA_HOME=$HOME/.local/share/craft-toolchain/jdk ANDROID_SDK_ROOT=$HOME/.local/share/craft-toolchain/android-sdk
+   npm run build && npx cap sync android && (cd android && ./gradlew assembleDebug -q)
+   $ANDROID_SDK_ROOT/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+   $ANDROID_SDK_ROOT/platform-tools/adb shell am start -n app.craft.android/.MainActivity
+   ```
+   In the app: drawer (☰) → 广场 → tap your work → 运行. Drive every flow with real input
+   (`adb shell input tap|text|keyevent`; `input text` is ASCII only, use `%s` for spaces) and
+   read screenshots with `adb exec-out screencap -p > /tmp/<id>-1.png`. Reload by closing and
+   running the work again to prove persistence; check `Documents/Craft/square-<id>/` storage when
+   in doubt. Check both languages and both themes:
+   `adb shell cmd uimode night yes|no`, `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN`
+   (without `--locales` it follows the system again; bring the app back to the front after each change).
+   Look at every screenshot critically: broken layout, clipped text, misalignment, invisible text or
+   unstyled elements must be fixed. Rebuild and re-verify after every fix.
+3. Done = step 1 prints clean and every feature of the task works on the emulator in both languages and both themes.
 
 ## Non-goals
 - Do not modify anything outside `square/<id>/workspace/` (no configs, scripts, package.json,
   other works, `square/craft-sdk.d.ts`, `src/`).
-- Do not run `npm install`, `npm run build`, gradle or adb; do not start, restart or stop the
-  dev server (if `http://127.0.0.1:5173/preview.html?work=<id>` does not answer, report it).
+- Do not run `npm install`; do not change other works' sources. Rebuilding the app and driving the
+  emulator are part of verification (step 2 above); the browser is not.
 - No tests, README or changelog. No placeholder content presented as real data: sample data may
   only be shown when the user has none (e.g. a built-in word list), never fake user records.

@@ -4,8 +4,12 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.View;
+import android.widget.TextView;
+import android.widget.Toast;
 import android.os.Bundle;
 import android.util.Base64;
 import android.webkit.ConsoleMessage;
@@ -14,10 +18,14 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
-
+import androidx.appcompat.widget.PopupMenu;
+import androidx.core.content.ContextCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.webkit.WebSettingsCompat;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
@@ -27,10 +35,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Standalone native preview: a fullscreen WebView with no Capacitor bridge that renders
- * a stored draft or release build from {@link CraftStore}. HTML is assembled with an
- * https app-local base URL, the bundled runtime script inlined before the app JS, and
- * CRAFT_CONTEXT injected before everything else.
+ * Standalone native preview: a WebView with no Capacitor bridge that renders a stored draft or
+ * release build from {@link CraftStore}, under a bar that closes the window and offers a menu
+ * (develop the work, keep it in quick access). HTML is assembled with an https app-local base
+ * URL, the bundled runtime script inlined before the app JS, and CRAFT_CONTEXT injected before
+ * everything else.
  */
 public class PreviewActivity extends Activity {
 
@@ -77,7 +86,8 @@ public class PreviewActivity extends Activity {
         currentRef = new WeakReference<>(this);
         store = new CraftStore(getApplicationContext());
 
-        webView = new WebView(this);
+        setContentView(R.layout.activity_preview);
+        webView = findViewById(R.id.preview_web);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -99,8 +109,11 @@ public class PreviewActivity extends Activity {
                 return true;
             }
         });
-        setContentView(webView);
-        SystemBars.insetContent(webView);
+        findViewById(R.id.preview_close).setOnClickListener(view -> finish());
+        View menu = findViewById(R.id.preview_menu);
+        menu.setOnClickListener(view -> showMenu(menu));
+        applyBarTheme();
+        SystemBars.insetContent(findViewById(R.id.preview_root));
         applyIntent(getIntent());
     }
 
@@ -115,6 +128,7 @@ public class PreviewActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         SystemBars.followTheme(this);
+        applyBarTheme();
     }
 
     @Override
@@ -134,8 +148,60 @@ public class PreviewActivity extends Activity {
         giftId = intent.getStringExtra(EXTRA_GIFT_ID);
         environment = intent.getStringExtra(EXTRA_ENVIRONMENT);
         String title = intent.getStringExtra(EXTRA_TITLE);
-        setTitle(title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
+        String name = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
+        setTitle(name);
+        ((TextView) findViewById(R.id.preview_title)).setText(name);
         loadCurrentBuild();
+    }
+
+    /** The bar's menu: develop the work in its conversation, or keep it in quick access. */
+    private void showMenu(View anchor) {
+        boolean pinned = isPinned();
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.preview, popup.getMenu());
+        popup.getMenu().findItem(R.id.preview_pin).setTitle(pinned ? R.string.preview_unpin : R.string.preview_pin);
+        popup.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.preview_develop) {
+                // The conversation opens behind this window, so close it first.
+                finish();
+                CraftRuntimePlugin.emitPreviewAction("develop", giftId);
+            } else if (item.getItemId() == R.id.preview_pin) {
+                CraftRuntimePlugin.emitPreviewAction(pinned ? "unpin" : "pin", giftId);
+                Toast.makeText(this, pinned ? R.string.preview_unpinned : R.string.preview_pinned, Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        popup.show();
+    }
+
+    /** Quick access is the app's own state (session.json, `pinned`), read here only to label the menu. */
+    private boolean isPinned() {
+        if (giftId == null) {
+            return false;
+        }
+        try {
+            JSONArray pinned = new JSONObject(store.readSession()).optJSONArray("pinned");
+            if (pinned != null) {
+                for (int i = 0; i < pinned.length(); i++) {
+                    if (giftId.equals(pinned.optString(i))) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // an unreadable session pins nothing; the choice still reaches the app
+        }
+        return false;
+    }
+
+    /** Colours of the bar carry night qualifiers, and the window lives through a theme change. */
+    private void applyBarTheme() {
+        findViewById(R.id.preview_bar).setBackgroundColor(ContextCompat.getColor(this, R.color.boot_bg));
+        findViewById(R.id.preview_divider).setBackgroundColor(ContextCompat.getColor(this, R.color.preview_line));
+        ((TextView) findViewById(R.id.preview_title)).setTextColor(ContextCompat.getColor(this, R.color.preview_ink_muted));
+        ColorStateList ink = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.preview_ink));
+        ImageViewCompat.setImageTintList(findViewById(R.id.preview_close), ink);
+        ImageViewCompat.setImageTintList(findViewById(R.id.preview_menu), ink);
     }
 
     /** Shows the build carried by the intent, or else the stored build the intent points at. */

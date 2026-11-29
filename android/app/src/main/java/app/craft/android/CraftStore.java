@@ -35,7 +35,7 @@ import java.util.UUID;
 /**
  * File-backed storage for Craft gifts, all under the public Documents directory:
  *
- *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, releaseSnapshotId? })
+ *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
  *   Documents/Craft/<giftId>/workspace/**             live workspace source files (git repo)
  *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
  *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds
@@ -47,7 +47,7 @@ import java.util.UUID;
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
  *   Documents/Craft/.general/conversation.json        general conversation history
  *   Documents/Craft/.general/context.jsonl            general full model transcript
- *   Documents/Craft/session.json                     UI session: last project/tab, composer drafts
+ *   Documents/Craft/session.json                     UI session: { conversation, drafts, opened, pinned }
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
  * Shared files survive uninstall and are never deleted by Craft except for an explicit Gift deletion.
@@ -86,14 +86,20 @@ public class CraftStore {
         public final String id;
         public final String name;
         public final String releaseSnapshotId; // nullable
+        public final long createdAt;
+        /** When the current release was published; 0 while the Gift is in development. */
+        public final long publishedAt;
         public final long updatedAt;
         public final String squareId; // nullable: Square work this Gift was installed from
         public final boolean hasDraft; // a draft build other than the release exists
 
-        GiftInfo(String id, String name, String releaseSnapshotId, long updatedAt, String squareId, boolean hasDraft) {
+        GiftInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
+                String squareId, boolean hasDraft) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
+            this.createdAt = createdAt;
+            this.publishedAt = publishedAt;
             this.updatedAt = updatedAt;
             this.squareId = squareId;
             this.hasDraft = hasDraft;
@@ -171,15 +177,22 @@ public class CraftStore {
     // ------------------------------------------------------------------ gifts
 
     public synchronized List<GiftInfo> listGifts() throws IOException {
-        JSONArray gifts = readRegistry().optJSONArray("gifts");
+        JSONObject registry = readRegistry();
+        JSONArray gifts = registry.optJSONArray("gifts");
         List<GiftInfo> out = new ArrayList<>();
-        if (gifts != null) {
-            for (int i = 0; i < gifts.length(); i++) {
-                JSONObject entry = gifts.optJSONObject(i);
-                if (entry != null) {
-                    out.add(giftFromEntry(entry));
-                }
+        if (gifts == null) {
+            return out;
+        }
+        boolean dated = false;
+        for (int i = 0; i < gifts.length(); i++) {
+            JSONObject entry = gifts.optJSONObject(i);
+            if (entry != null) {
+                dated |= fillDates(entry);
+                out.add(giftFromEntry(entry));
             }
+        }
+        if (dated) {
+            atomicWriteString(registryFile(), registry.toString());
         }
         return out;
     }
@@ -224,7 +237,9 @@ public class CraftStore {
             if (squareId != null && !squareId.isEmpty()) {
                 entry.put("squareId", squareId);
             }
-            entry.put("updatedAt", System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            entry.put("createdAt", now);
+            entry.put("updatedAt", now);
             gifts.put(entry);
             registry.put("gifts", gifts);
         } catch (JSONException e) {
@@ -275,7 +290,7 @@ public class CraftStore {
         }
     }
 
-    /** Sets releaseSnapshotId (or clears it when null) and refreshes updatedAt. */
+    /** Sets releaseSnapshotId (or clears it when null), dates the release and refreshes updatedAt. */
     private synchronized GiftInfo updateGiftRelease(String giftId, String snapshotId) throws IOException {
         JSONObject registry = readRegistry();
         JSONArray gifts = registry.optJSONArray("gifts");
@@ -286,8 +301,10 @@ public class CraftStore {
                     try {
                         if (snapshotId != null) {
                             entry.put("releaseSnapshotId", snapshotId);
+                            entry.put("publishedAt", System.currentTimeMillis());
                         } else {
                             entry.remove("releaseSnapshotId");
+                            entry.remove("publishedAt");
                         }
                         entry.put("updatedAt", System.currentTimeMillis());
                     } catch (JSONException e) {
@@ -309,8 +326,48 @@ public class CraftStore {
         String id = entry.optString("id");
         String draftBuild = pointerBuildId(id, "draft");
         boolean hasDraft = draftBuild != null && !draftBuild.equals(pointerBuildId(id, "release"));
-        return new GiftInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("updatedAt"),
-                squareId.isEmpty() ? null : squareId, hasDraft);
+        return new GiftInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
+                entry.optLong("publishedAt"), entry.optLong("updatedAt"), squareId.isEmpty() ? null : squareId, hasDraft);
+    }
+
+    /**
+     * Entries saved before the registry kept dates get them once, and the registry is written back.
+     * A published Gift was created no later than its first snapshot and released at the snapshot the
+     * release points at; one in development keeps the creation time in updatedAt, which nothing
+     * changes before the first release.
+     */
+    private boolean fillDates(JSONObject entry) throws IOException {
+        boolean filled = false;
+        try {
+            String id = entry.optString("id");
+            if (!entry.has("createdAt")) {
+                long createdAt = entry.optLong("updatedAt");
+                try {
+                    List<SnapshotInfo> snapshots = listSnapshots(id);
+                    if (!snapshots.isEmpty()) {
+                        createdAt = snapshots.get(snapshots.size() - 1).createdAt;
+                    }
+                } catch (JSONException e) {
+                    throw new IOException("Could not date gift " + id, e);
+                }
+                entry.put("createdAt", createdAt);
+                filled = true;
+            }
+            boolean published = entry.has("releaseSnapshotId") && !entry.isNull("releaseSnapshotId");
+            if (published && !entry.has("publishedAt")) {
+                long publishedAt = 0;
+                try {
+                    publishedAt = readSnapshotMeta(id, entry.optString("releaseSnapshotId")).optLong("createdAt");
+                } catch (IllegalArgumentException | IOException e) {
+                    // a release pointer without its snapshot file: the last change is the closest date
+                }
+                entry.put("publishedAt", publishedAt > 0 ? publishedAt : entry.optLong("updatedAt"));
+                filled = true;
+            }
+        } catch (JSONException e) {
+            throw new IOException("Could not date gift entry", e);
+        }
+        return filled;
     }
 
     private static boolean containsGift(JSONArray gifts, String giftId) {

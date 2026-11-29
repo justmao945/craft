@@ -10,8 +10,10 @@ Craft 是一个 Android 端的「自生长」宿主应用：不产出独立 APK�
 - 每个作品只有一个项目会话；通用会话有独立固定工作目录，用于问答、草稿和普通文件
 - 通用会话的聊天记录、完整模型上下文、文件和未发送草稿均持久化，可在后续版本叠加记忆功能
 - 聊天式工作区：回复按 Markdown 渲染，新消息自动吸底，上滑阅读时出现「回到底部」
-- 作品：抽屉里点一行即运行（优先 Release，没有构建则进入会话），右侧「对话」进入会话；长按进入删除确认，再点一次确认删除；按最近打开排序，首页输入框上方的「常用」条放最近打开的 3 个
+- 作品：抽屉里点一行即运行（优先 Release，没有构建则进入会话）；长按进入删除确认，再点一次确认删除。顺序固定：已发布的按发布日期、开发中的按创建日期，新的在前，点击不打乱；已发布的状态带发布日期
 - 输入即匹配：首页输入作品名时，本地在输入框上方列出可打开的作品和未安装的广场作品，点一下直接打开，不经过模型；没命中才作为消息发送
+- 快捷访问：输入框左边的图标展开面板，「快捷访问」是用户加的作品（顺序即添加顺序），「最近访问」按首次打开排序、之后不再变动
+- 作品运行界面有原生顶栏：✕ 关闭、作品名、⋮ 菜单（进入开发、加到快捷访问 / 移除）；菜单动作通过 `CraftRuntime.previewAction` 事件交给 App，原生 Toast 反馈
 - 广场：随包内置 6 个做好的作品（专注计时器、轻量记账、习惯打卡、旅行手帐、单词卡片、喝水记录）。「运行」不安装直接打开；「开发」首次安装成一个 Gift 并进入会话，可在此基础上继续开发
 - 会话与 agent 解耦：离开会话、打开抽屉或切到其他页面都不中断任务，抽屉里的作品行实时显示各 agent 状态；预览只在其会话位于前台且 App 在前时打开，否则 agent 等待回到会话
 - 模型上下文每轮落盘、新作品绑定后立即保存会话：进程被杀最多丢失进行中的一轮
@@ -32,7 +34,7 @@ Craft 是一个 Android 端的「自生长」宿主应用：不产出独立 APK�
 所有数据位于系统共享目录 `/storage/emulated/0/Documents/Craft/`，全部原生实现，无浏览器适配层。卸载 App 不会删除该目录；只有用户手动删除文件，或在 App 内明确删除某个作品时才会移除对应数据。Android 11 及以上需要用户在系统设置中授予「所有文件访问」，Android 10 及以下使用存储运行时权限。旧版本的应用私有 `<filesDir>/craft/` 数据会在授权后自动复制到共享目录，不覆盖已有文件，也不自动删除旧副本。重装后原 API Key 密文无法由新 Keystore 密钥解密，需要在模型设置中重新填写。
 
 ```text
-Documents/Craft/gifts.json                        Gift 注册表（id、name、squareId?、releaseSnapshotId?、updatedAt）
+Documents/Craft/gifts.json                        Gift 注册表（id、name、squareId?、createdAt、publishedAt?、releaseSnapshotId?、updatedAt）
 Documents/Craft/<giftId>/workspace/**             源码（git 仓库，.git 对 agent 不可见）
 Documents/Craft/<giftId>/snapshots/<commit>/meta.json  { id, message, createdAt, buildId? }
 Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  不可变构建产物
@@ -44,7 +46,7 @@ Documents/Craft/.general/workspace/**                通用会话固定工作目
 Documents/Craft/.general/conversation.json           通用会话聊天记录
 Documents/Craft/.general/context.jsonl               通用会话完整模型上下文
 Documents/Craft/.general/context-archive-<ts>.jsonl   通用会话压缩归档
-Documents/Craft/session.json                      { conversation, drafts, opened }（conversation 为 Gift id 或 __general__；opened 记录每个作品最近打开的时间，决定常用条与抽屉排序）
+Documents/Craft/session.json                      { conversation, drafts, opened, pinned }（conversation 为 Gift id 或 __general__；opened 记录每个作品首次打开的时间，pinned 是用户加到快捷访问的作品 id 或 square-<id>）
 Documents/Craft/agent-config.json                 模型配置（apiKey 加密）
 ```
 
@@ -108,12 +110,9 @@ export ANDROID_SDK_ROOT=$HOME/.local/share/craft-toolchain/android-sdk
 $ANDROID_SDK_ROOT/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## 浏览器里验证界面
+## 模拟器验证界面
 
-`npm run dev` 之后：
-
-- `http://localhost:5173/dev.html`：真实的 App 配内存版原生桥（`src/dev/`），数据存在 localStorage，加 `?reset` 清空。适合验证布局、主题、语言和各页面流程；不能跑 agent，点「打开 / 运行」只在页面底部显示提示。
-- `http://localhost:5173/preview.html?work=<id>`：单独运行一个广场作品。
+没有浏览器 harness：界面、主题、语言和交互一律在安卓模拟器上验证，方法见 `AGENTS.md`（AVD `craft`、截图、输入、切主题 / 语言）。构建 debug 包后 `adb install -r` 即可，API Key 与数据在重装后保留。
 
 ## 关键边界
 
@@ -138,8 +137,7 @@ src/native/craft.ts         Capacitor 原生契约（giftStore / runtime）
 src/runtime/                Gift 的 React/SDK Runtime
 src/i18n.ts                 中英文字典与系统语言检测
 src/square/catalog.ts       广场作品目录；works/ 是生成的产物，不入库
-src/dev/                    浏览器验证用的内存版原生桥
-square/<id>/workspace/      广场作品源码，契约见 square/CONTRACT.md；dist/ 仅供 preview.html
+square/<id>/workspace/      广场作品源码，契约见 square/CONTRACT.md
 android/                    原生 Gift 存储（JGit）、Preview WebView、插件桥接
 scripts/                    Runtime、WASM 资源与广场作品打包
 ```

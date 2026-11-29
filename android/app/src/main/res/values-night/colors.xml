@@ -2,4 +2,7 @@
 <resources>
     <!-- Same colour as the page's dark theme background, so the boot window never flashes light. -->
     <color name="boot_bg">#101116</color>
+    <color name="preview_ink">#f1f1f4</color>
+    <color name="preview_ink_muted">#9a9daa</color>
+    <color name="preview_line">#2c2d37</color>
 </resources>

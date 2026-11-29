@@ -5,12 +5,10 @@
   "description": "Craft: an on-device Android host that grows its own Gifts (feature modules) with a self-developed coding agent",
   "type": "module",
   "scripts": {
-    "dev": "npm run runtime:build && vite",
     "runtime:build": "node scripts/build-runtime.mjs",
     "square:build": "node scripts/squarePlugin.ts",
     "build": "npm run runtime:build && npm run square:build && tsc -b && vite build",
     "lint": "oxlint src vite.config.ts capacitor.config.ts",
-    "preview": "vite preview",
     "cap:sync": "cap sync android",
     "android": "cap open android"
   },

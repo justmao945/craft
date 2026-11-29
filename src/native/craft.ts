@@ -1,3 +1,4 @@
+import type { PluginListenerHandle } from '@capacitor/core'
 import { registerPlugin } from '@capacitor/core'
 import { previewOpened } from '../foreground'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, Workspace } from '../types'
@@ -62,9 +63,13 @@ export interface CraftRuntimePlugin {
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
   logs(options?: Record<string, never>): Promise<{ logs: string[] }>
+  /** Choices made in the preview window's menu; `giftId` is a Gift id, or `square-<id>` for a work run as it is. */
+  addListener(eventName: 'previewAction', listener: (action: PreviewAction) => void): Promise<PluginListenerHandle>
 }
 
-/** The two native plugins; src/dev replaces them with in-memory fakes before the app renders. */
+export type PreviewAction = { action: 'develop' | 'pin' | 'unpin'; giftId: string }
+
+/** The two native plugins. */
 export const bridge = {
   gift: registerPlugin<CraftGiftPlugin>('CraftGift'),
   preview: registerPlugin<CraftRuntimePlugin>('CraftRuntime'),

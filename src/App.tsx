@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import type { FormEvent } from 'react'
 import {
   ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight, Clock3, Compass,
-  FolderGit2, Lightbulb, LoaderCircle, Menu, MessageCircle, MoreHorizontal, NotebookPen, Play, Plus,
+  FolderGit2, LayoutGrid, Lightbulb, LoaderCircle, Menu, MessageCircle, MoreHorizontal, NotebookPen, Play, Plus,
   Rocket, Search, ShieldCheck, Sparkles, Square, Trash2, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -16,7 +16,8 @@ import { Markdown } from './components/Markdown'
 import { useBackGesture } from './components/backGesture'
 import { detectLanguage, followSystemLanguage, isMessageKey, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { giftStore, runtime } from './native/craft'
+import { bridge, giftStore, runtime } from './native/craft'
+import type { PreviewAction } from './native/craft'
 import { squareGiftId, squareWorks } from './square/catalog'
 import type { SquareWork } from './square/catalog'
 import type { AgentConfig, Gift, SessionState, Snapshot, StorageStatus } from './types'
@@ -51,19 +52,16 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
 }
 
 /** One Gift in the drawer: a tap runs it (or opens its chat before it has a build), a hold offers deleting it. */
-function WorkRow({ icon: Icon, tone, name, status, runnable, working, deleting, onOpen, onChat, onDelete, deleteHint, chatLabel }: {
+function WorkRow({ icon: Icon, tone, name, status, working, deleting, onOpen, onDelete, deleteHint }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
-  runnable: boolean
   working?: { text: string; waiting: boolean }
   deleting: boolean
   onOpen: () => void
-  onChat?: () => void
   onDelete?: () => void
   deleteHint?: string
-  chatLabel?: string
 }) {
   return <div className={`drawer-row ${deleting ? 'confirming' : ''}`}
     onContextMenu={onDelete ? (event) => { event.preventDefault(); onDelete() } : undefined}>
@@ -71,12 +69,23 @@ function WorkRow({ icon: Icon, tone, name, status, runnable, working, deleting, 
       <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
       <span className="drawer-row-copy">
         <strong>{deleting ? deleteHint : name}</strong>
-        {working ? <Working {...working} /> : <small>{runnable && !deleting ? <Play size={11} fill="currentColor" /> : null}{status}</small>}
+        {working ? <Working {...working} /> : <small>{status}</small>}
       </span>
     </button>
-    {deleting
-      ? <span className="drawer-row-remove"><Trash2 size={18} /></span>
-      : onChat && <button className="drawer-row-chat" onClick={onChat}>{chatLabel}</button>}
+    {deleting && <span className="drawer-row-remove"><Trash2 size={18} /></span>}
+  </div>
+}
+
+/** A work quick access can open: a Gift's newest build, or a Square work run as it is. */
+type QuickEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void }
+
+/** Icons of a quick access group, four to a row. */
+function QuickGrid({ entries, onPick }: { entries: QuickEntry[]; onPick: () => void }) {
+  return <div className="quick-grid">
+    {entries.map(({ key, Icon, tone, name, run }) => <button className="quick-item" key={key} onClick={() => { onPick(); run() }}>
+      <span className={`quick-item-icon tone-${tone}`}><Icon size={24} /></span>
+      <span>{name}</span>
+    </button>)}
   </div>
 }
 
@@ -115,8 +124,12 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
   const [drawerQuery, setDrawerQuery] = useState('')
-  /** Gift id → when its build was last opened; orders the pinned strip and the drawer. */
+  /** Work id → when it was first opened; the recent works of quick access keep this order. */
   const [opened, setOpened] = useState<Record<string, number>>({})
+  /** Works the user keeps in quick access: Gift ids or Square work ids. */
+  const [pinned, setPinned] = useState<string[]>([])
+  /** The quick access panel is on show above the composer. */
+  const [quickOpen, setQuickOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [versions, setVersions] = useState<Snapshot[]>([])
   const [versionsOpen, setVersionsOpen] = useState(false)
@@ -130,7 +143,7 @@ export default function App() {
   const pinnedToBottom = useRef(true)
   const installLock = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  // The UI session, written outside render only: the open conversation, unsent drafts and when each Gift was last opened.
+  // The UI session, written outside render only: the open conversation, unsent drafts, quick access and first opens.
   const sessionRef = useRef<SessionState>({ drafts: {} })
   const sessionReady = useRef(false)
 
@@ -199,11 +212,13 @@ export default function App() {
       if (drafts[NEW_GIFT_KEY] === undefined && drafts[''] !== undefined) drafts[NEW_GIFT_KEY] = drafts['']
       delete drafts['']
       const opened = saved.opened ?? {}
-      sessionRef.current = { conversation: saved.conversation, drafts, opened }
+      const pinned = saved.pinned ?? []
+      sessionRef.current = { conversation: saved.conversation, drafts, opened, pinned }
       sessionReady.current = true
       setGifts(initialGifts)
       setConfig(initialConfig)
       setOpened(opened)
+      setPinned(pinned)
       // A cold start reopens the conversation that was on screen; without one, the home chat.
       const gift = initialGifts.find((candidate) => candidate.id === saved.conversation)
       const reopened = saved.conversation === GENERAL_KEY ? conversations.general() : gift && conversations.forGift(gift)
@@ -247,16 +262,17 @@ export default function App() {
   }, [notice])
 
   useEffect(() => {
-    if (!toolsOpen && !versionsOpen && !drawerOpen) return
+    if (!toolsOpen && !versionsOpen && !drawerOpen && !quickOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setToolsOpen(false)
       setVersionsOpen(false)
       setDrawerOpen(false)
+      setQuickOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [toolsOpen, versionsOpen, drawerOpen])
+  }, [toolsOpen, versionsOpen, drawerOpen, quickOpen])
 
   useEffect(() => {
     const composer = composerRef.current
@@ -315,6 +331,7 @@ export default function App() {
     setToolsOpen(false)
     setDrawerOpen(false)
     setSquareOpen(false)
+    setQuickOpen(false)
     pinToBottom()
     await conversation.load()
   }, [pinToBottom])
@@ -340,10 +357,12 @@ export default function App() {
   useBackGesture(toolsOpen, () => setToolsOpen(false))
   useBackGesture(versionsOpen, () => setVersionsOpen(false))
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
+  useBackGesture(quickOpen, () => setQuickOpen(false))
 
   const openDrawer = () => {
     composerRef.current?.blur()
     setToolsOpen(false)
+    setQuickOpen(false)
     setDrawerOpen(true)
   }
 
@@ -415,6 +434,9 @@ export default function App() {
       conversations.remove(gift.id)
       delete sessionRef.current.drafts[gift.id]
       if (sessionRef.current.opened) delete sessionRef.current.opened[gift.id]
+      const keptPinned = (sessionRef.current.pinned ?? []).filter((id) => id !== gift.id)
+      sessionRef.current.pinned = keptPinned
+      setPinned(keptPinned)
       if (active?.gift?.id === gift.id) openGeneral()
       setDeleteCandidate(undefined)
       setToolsOpen(false)
@@ -427,15 +449,20 @@ export default function App() {
     }
   }
 
-  /** Opens the newest build there is, the published one when both exist, and records the use. */
-  const runGift = (gift: Gift) => {
-    const opening = gift.releaseSnapshotId ? runtime.openRelease(gift.id, gift.name) : gift.hasDraft ? runtime.openDraft(gift.id, gift.name) : undefined
-    if (!opening) return Promise.resolve()
-    const next = { ...(sessionRef.current.opened ?? {}), [gift.id]: Date.now() }
-    sessionRef.current.opened = next
-    setOpened(next)
+  /** The first time a work is opened fixes its place among the recent ones; later opens move nothing. */
+  const rememberOpened = (id: string) => {
+    const times = (sessionRef.current.opened ??= {})
+    if (times[id]) return
+    times[id] = Date.now()
+    setOpened({ ...times })
     persistSession()
-    return opening.catch(showError)
+  }
+
+  /** Opens one of the Gift's builds, the newest by default, and remembers the first time it was opened. */
+  const runGift = (gift: Gift, environment: 'release' | 'draft' = gift.releaseSnapshotId ? 'release' : 'draft') => {
+    if (environment === 'release' ? !gift.releaseSnapshotId : !gift.hasDraft) return Promise.resolve()
+    rememberOpened(gift.id)
+    return (environment === 'release' ? runtime.openRelease(gift.id, gift.name) : runtime.openDraft(gift.id, gift.name)).catch(showError)
   }
 
   /** Runs a Square work as it is: nothing is added to the Gifts or to the conversations. */
@@ -445,6 +472,7 @@ export default function App() {
     try {
       const bundle = await work.load()
       await runtime.openWork(squareGiftId(work.id), t(`square.${work.id}.name`), bundle)
+      rememberOpened(squareGiftId(work.id))
     } catch (error) {
       showError(error)
     } finally {
@@ -475,13 +503,40 @@ export default function App() {
     }
   }
 
+  // The preview window's menu reports through the native plugin; the handler lives in a ref so the
+  // listener is registered once.
+  const previewActionRef = useRef<(action: PreviewAction) => void>(() => {})
+  useEffect(() => {
+    const registered = bridge.preview.addListener('previewAction', (action) => previewActionRef.current(action))
+    return () => { void registered.then((handle) => handle.remove()) }
+  }, [])
+  useEffect(() => {
+    previewActionRef.current = (action) => {
+      const gift = gifts.find((candidate) => candidate.id === action.giftId)
+      if (action.action === 'develop') {
+        const work = gift ? undefined : squareWorks.find((candidate) => squareGiftId(candidate.id) === action.giftId)
+        if (gift) openGift(gift)
+        else if (work) void developWork(work)
+        return
+      }
+      const next = action.action === 'unpin' ? pinned.filter((id) => id !== action.giftId)
+        : pinned.includes(action.giftId) ? pinned : [...pinned, action.giftId]
+      sessionRef.current.pinned = next
+      setPinned(next)
+      persistSession()
+    }
+  })
+
   const busy = active?.busy ?? false
   const isWelcome = !!active && !active.gift && active.messages.length === 0 && !active.status
   const suggestions = active?.isNew ? giftSuggestions : generalSuggestions
   const composerPlaceholder = activeGift
     ? t('composer.giftPlaceholder')
     : active?.isNew ? t('composer.placeholder') : t('composer.generalPlaceholder')
-  const giftStatus = (gift: Gift) => t(gift.hasDraft ? 'gift.draft' : gift.releaseSnapshotId ? 'gift.published' : 'gift.developing')
+  const day = (time: number) => new Date(time).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })
+  const giftStatus = (gift: Gift) => gift.hasDraft ? t('gift.draft')
+    : gift.publishedAt ? t('gift.publishedOn', { date: day(gift.publishedAt) })
+      : gift.releaseSnapshotId ? t('gift.published') : t('gift.developing')
   const selectedWork = squareWorks.find((work) => work.id === squareSelected)
   const appearanceOf = (gift: Gift) => {
     const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
@@ -512,21 +567,31 @@ export default function App() {
   const newGiftWorking = newGiftWork && workingLabel(newGiftWork)
   const isHome = !!active?.isGeneral
   const runnable = (gift: Gift) => !!(gift.releaseSnapshotId || gift.hasDraft)
-  /** Recently opened first; among the rest, recently changed first. */
-  const byRecentUse = (a: Gift, b: Gift) => (opened[b.id] ?? 0) - (opened[a.id] ?? 0) || b.updatedAt - a.updatedAt
-  // Three chips and the label fit one row on a phone; the drawer lists the rest.
-  const pinnedGifts = gifts.filter(runnable).sort(byRecentUse).slice(0, 3)
+  /** Newest first by the date that counts: a release by when it was published, a Gift in development by when it was created. */
+  const byDate = (a: Gift, b: Gift) => (b.publishedAt ?? b.createdAt ?? 0) - (a.publishedAt ?? a.createdAt ?? 0)
   const needle = drawerQuery.trim().toLocaleLowerCase(locale)
-  const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byRecentUse)
+  const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
   // What the text being typed on the home chat would open: own Gifts by name, then Square works
   // not installed yet. Matched here, without the model; the message goes out only when nothing fits.
   const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
   const quickMatches = typed ? [
-    ...gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byRecentUse)
+    ...gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((gift) => ({ key: gift.id, ...appearanceOf(gift), name: gift.name, hint: t('match.open'), run: () => void runGift(gift) })),
     ...squareWorks.filter((work) => !gifts.some((gift) => gift.squareId === work.id) && t(`square.${work.id}.name`).toLocaleLowerCase(locale).includes(typed))
       .map((work) => ({ key: work.id, Icon: work.icon, tone: work.tone, name: t(`square.${work.id}.name`), hint: t('match.square'), run: () => void runWork(work) })),
   ].slice(0, 4) : []
+  // Quick access lists the works the user kept and, apart from those, the ones opened so far in the
+  // order of their first open. A Square work installed as a Gift opens as that Gift.
+  const quickEntry = (id: string): QuickEntry | undefined => {
+    const gift = gifts.find((candidate) => candidate.id === id)
+    if (gift) return runnable(gift) ? { key: id, ...appearanceOf(gift), name: gift.name, run: () => void runGift(gift) } : undefined
+    const work = squareWorks.find((candidate) => squareGiftId(candidate.id) === id)
+    if (!work || gifts.some((candidate) => candidate.squareId === work.id)) return undefined
+    return { key: id, Icon: work.icon, tone: work.tone, name: t(`square.${work.id}.name`), run: () => void runWork(work) }
+  }
+  const keptEntries = pinned.map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined)
+  const recentEntries = Object.keys(opened).filter((id) => !pinned.includes(id)).sort((a, b) => opened[b] - opened[a])
+    .map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined).slice(0, 8)
 
   const startPrompt = (prompt: string) => {
     newGift()
@@ -635,18 +700,20 @@ export default function App() {
             <Play size={14} fill="currentColor" />
           </button>)}
         </div>}
-        {isHome && pinnedGifts.length > 0 && quickMatches.length === 0 && <div className="quick-strip" aria-label={t('strip.label')}>
-          <span className="quick-strip-label">{t('strip.label')}</span>
-          {pinnedGifts.map((gift) => {
-            const { Icon, tone } = appearanceOf(gift)
-            return <button className="quick-chip" key={gift.id} onClick={() => void runGift(gift)}>
-              <span className={`quick-icon tone-${tone}`}><Icon size={15} /></span><span>{gift.name}</span>
-            </button>
-          })}
-        </div>}
+        {quickOpen && <>
+          <button className="quick-dismiss" aria-label={t('menu.close')} onClick={() => setQuickOpen(false)} />
+          <section className="quick-panel" role="dialog" aria-label={t('quick.title')}>
+            {keptEntries.length > 0
+              ? <div className="quick-group"><p className="quick-group-title">{t('quick.title')}</p><QuickGrid entries={keptEntries} onPick={() => setQuickOpen(false)} /></div>
+              : <p className="quick-empty">{t('quick.empty')}</p>}
+            {recentEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.recent')}</p><QuickGrid entries={recentEntries} onPick={() => setQuickOpen(false)} /></div>}
+          </section>
+        </>}
         <form className="composer" onSubmit={send}>
+          <button type="button" className={`quick-toggle ${quickOpen ? 'active' : ''}`} aria-label={t('quick.title')} aria-expanded={quickOpen}
+            onPointerDown={(event) => event.preventDefault()} onClick={() => setQuickOpen(!quickOpen)}><LayoutGrid size={20} /></button>
           <textarea ref={composerRef} aria-label={composerPlaceholder} value={input} rows={1}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => { setInput(event.target.value); setQuickOpen(false) }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
@@ -693,16 +760,15 @@ export default function App() {
         <p className="drawer-label">{t('drawer.works')}</p>
         <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={drawerQuery} onChange={(event) => setDrawerQuery(event.target.value)} /></label>
         <div className="drawer-works">
-          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} runnable={false} working={newGiftWorking} deleting={false}
+          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} working={newGiftWorking} deleting={false}
             onOpen={() => void showConversation(newGiftWork).catch(showError)} />}
           {drawerGifts.map((gift) => {
             const { Icon, tone } = appearanceOf(gift)
             const confirming = deleteCandidate === gift.id
             const live = conversations.peek(gift.id)
             const working = live && workingLabel(live)
-            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} runnable={runnable(gift)} working={working} deleting={confirming}
+            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} working={working} deleting={confirming}
               onOpen={() => (confirming ? void deleteGift(gift) : runnable(gift) ? void runGift(gift) : openGift(gift))}
-              onChat={() => openGift(gift)} chatLabel={t('work.chat')}
               onDelete={() => setDeleteCandidate(confirming ? undefined : gift.id)} deleteHint={t('gift.deleteTapHint', { name: gift.name })} />
           })}
           {drawerGifts.length === 0 && <p className="drawer-empty">{t(needle ? 'drawer.noResults' : 'drawer.empty')}</p>}
@@ -720,8 +786,8 @@ export default function App() {
       <section className="tools-menu" role="menu" aria-label={t('menu.more')}>
         {conversationOpen && activeGift && <>
           <button role="menuitem" onClick={() => { setToolsOpen(false); setVersionsOpen(true) }}><FolderGit2 size={18} /><span>{t('menu.versions')}</span><ChevronRight size={15} /></button>
-          {activeGift.releaseSnapshotId && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openRelease(activeGift.id, activeGift.name).catch(showError) }}><Play size={18} /><span>{t('menu.openRelease')}</span><ChevronRight size={15} /></button>}
-          {activeGift.hasDraft && <button role="menuitem" onClick={() => { setToolsOpen(false); void runtime.openDraft(activeGift.id, activeGift.name).catch(showError) }}><Play size={18} /><span>{t('menu.openDraft')}</span><ChevronRight size={15} /></button>}
+          {activeGift.releaseSnapshotId && <button role="menuitem" onClick={() => { setToolsOpen(false); void runGift(activeGift, 'release') }}><Play size={18} /><span>{t('menu.openRelease')}</span><ChevronRight size={15} /></button>}
+          {activeGift.hasDraft && <button role="menuitem" onClick={() => { setToolsOpen(false); void runGift(activeGift, 'draft') }}><Play size={18} /><span>{t('menu.openDraft')}</span><ChevronRight size={15} /></button>}
           <button className={`danger-menu-item ${deleteCandidate === activeGift.id ? 'confirming' : ''}`} role="menuitem" disabled={busy} onClick={() => void deleteGift(activeGift)}><Trash2 size={18} /><span>{deleteCandidate === activeGift.id ? t('gift.deleteConfirm') : t('gift.delete', { name: activeGift.name })}</span></button>
         </>}
       </section>
