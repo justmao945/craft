@@ -219,8 +219,9 @@ public class CraftRuntimePlugin extends Plugin {
 
     /**
      * Sends a choice made in the preview window's menu to the app as a `previewAction` event:
-     * `develop` opens the work's conversation, `pin` and `unpin` change quick access, for the
-     * work `giftId` (a Square work run as it is keeps its `square-<id>` id).
+     * `develop` opens the work's conversation, `pin` and `unpin` change quick access, and
+     * `uninstall` removes the installed release (the app does the work and shows its own toast),
+     * all for the work `giftId`.
      */
     static void emitPreviewAction(String action, String giftId) {
         CraftRuntimePlugin plugin = loaded.get();
@@ -241,21 +242,6 @@ public class CraftRuntimePlugin extends Plugin {
     @PluginMethod
     public void openRelease(PluginCall call) {
         openPreview(call, ENV_RELEASE);
-    }
-
-    /** Runs a build that has no Gift behind it, such as a Square work used as it is. */
-    @PluginMethod
-    public void openWork(PluginCall call) {
-        String giftId = call.getString("giftId");
-        String js = call.getString("js");
-        if (giftId == null || giftId.isEmpty() || js == null || js.isEmpty()) {
-            call.reject("giftId and js are required");
-            return;
-        }
-        Intent intent = previewIntent(giftId, ENV_RELEASE, call.getString("title"));
-        intent.putExtra(PreviewActivity.EXTRA_JS, js);
-        intent.putExtra(PreviewActivity.EXTRA_CSS, call.getString("css", ""));
-        show(call, intent);
     }
 
     private void openPreview(PluginCall call, String environment) {

@@ -3,6 +3,10 @@
     <!-- Same colour as the page's dark theme background, so the boot window never flashes light. -->
     <color name="boot_bg">#101116</color>
     <color name="preview_ink">#f1f1f4</color>
-    <color name="preview_ink_muted">#9a9daa</color>
-    <color name="preview_line">#2c2d37</color>
+    <color name="preview_ink_2">#b3b6c1</color>
+    <color name="preview_ink_3">#7c7f8c</color>
+    <color name="preview_menu_bg">#1e1f27</color>
+    <color name="menu_ripple">#33ffffff</color>
+    <color name="preview_danger">#ff8a8e</color>
+    <color name="preview_danger_soft">#3a2226</color>
 </resources>

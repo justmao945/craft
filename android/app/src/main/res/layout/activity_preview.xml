@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The preview window: a bar that closes it and offers a menu, over the Gift's WebView.
+<!-- The preview window: a bar that goes back and offers a menu, over the Gift's WebView.
      Colours are applied by PreviewActivity.applyBarTheme, since the window lives through a
      system theme change and inflated values would stay behind. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -11,18 +11,19 @@
     <LinearLayout
         android:id="@+id/preview_bar"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="58dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp">
 
         <ImageButton
-            android:id="@+id/preview_close"
-            android:layout_width="48dp"
-            android:layout_height="44dp"
+            android:id="@+id/preview_back"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/preview_close"
-            android:padding="13dp"
-            android:src="@drawable/ic_preview_close" />
+            android:contentDescription="@string/preview_back"
+            android:padding="8dp"
+            android:src="@drawable/ic_preview_back" />
 
         <TextView
             android:id="@+id/preview_title"
@@ -30,25 +31,21 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:maxLines="1"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textFontWeight="600"
+            android:textSize="16sp" />
 
         <ImageButton
             android:id="@+id/preview_menu"
-            android:layout_width="48dp"
-            android:layout_height="44dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/preview_menu"
-            android:padding="13dp"
+            android:padding="8dp"
             android:src="@drawable/ic_preview_menu" />
     </LinearLayout>
-
-    <View
-        android:id="@+id/preview_divider"
-        android:layout_width="match_parent"
-        android:layout_height="1dp" />
 
     <WebView
         android:id="@+id/preview_web"

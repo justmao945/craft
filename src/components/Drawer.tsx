@@ -13,7 +13,8 @@ export interface DrawerRow {
   working?: { text: string; waiting: boolean }
 }
 
-/** The side drawer: new Gift, every Gift, and the Square and settings shortcuts. */
+/** The side drawer: the assistant, every Gift, and the Square and settings shortcuts. A new Gift
+ *  starts from the + at the top right. */
 export function Drawer({ homeActive, query, rows, newGiftRow, onQuery, onOpenGift, onManageGift, onNewGift, onOpenNewGift, onOpenGeneral, onOpenSquare, onOpenSettings, onClose, modelLabel, emptyLabel, t }: {
   homeActive: boolean
   query: string
@@ -36,8 +37,9 @@ export function Drawer({ homeActive, query, rows, newGiftRow, onQuery, onOpenGif
   return <>
     <button className="drawer-dismiss" aria-label={t('menu.close')} onClick={onClose} />
     <aside className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')}>
-      <header className="drawer-head"><CraftMark /><strong>Craft</strong></header>
-      <button className="drawer-new" onClick={onNewGift}><Plus size={18} /><span>{t('workspace.newGift')}</span></button>
+      <header className="drawer-head"><CraftMark /><strong>Craft</strong>
+        <button className="drawer-new" aria-label={t('workspace.newGift')} onClick={onNewGift}><Plus size={22} /></button>
+      </header>
       <button className={`drawer-link ${homeActive ? 'active' : ''}`} onClick={onOpenGeneral}><MessageCircle size={20} /><span>{t('workspace.general')}</span></button>
       <p className="drawer-label">{t('drawer.works')}</p>
       <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>

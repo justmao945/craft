@@ -6,8 +6,13 @@
     <color name="boot_bg">#F8F9FC</color>
     <!-- Android 8.0 cannot draw dark navigation icons; values-v27 switches to the page background. -->
     <color name="navigation_bar">#101116</color>
-    <!-- Bar of the preview window: the page's own ink tones, so it matches the Gift under either theme. -->
+    <!-- Bar and menu of the preview window: the page's own ink tones and menu surface, so it
+         matches the Gift under either theme. -->
     <color name="preview_ink">#17181d</color>
-    <color name="preview_ink_muted">#7b7e8a</color>
-    <color name="preview_line">#e7e8ef</color>
+    <color name="preview_ink_2">#656976</color>
+    <color name="preview_ink_3">#9a9ca6</color>
+    <color name="preview_menu_bg">#ffffff</color>
+    <color name="menu_ripple">#33000000</color>
+    <color name="preview_danger">#c34b50</color>
+    <color name="preview_danger_soft">#fbedee</color>
 </resources>

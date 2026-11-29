@@ -1,6 +1,6 @@
 import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
 import { STOP_MESSAGE } from './agent/modelClient'
-import type { AgentHooks } from './agent/AgentRuntime'
+import type { AgentHooks, ConfirmationKind, GiftLayer } from './agent/hooks'
 import { appActive, onAppActiveChange } from './foreground'
 import { generalStore, giftStore, runtime } from './native/craft'
 import type { ChatMessage, Gift } from './types'
@@ -10,6 +10,8 @@ export const NEW_GIFT_KEY = '__new__'
 
 export interface Confirmation {
   action: string
+  /** What the card is about; the screen picks its body and button text from it. */
+  kind: ConfirmationKind
   resolve: (approved: boolean) => void
 }
 
@@ -23,6 +25,8 @@ export interface ConversationHost {
    * given) opens and takes `brief`. Resolves false while that conversation's agent is busy.
    */
   startGift(brief: string, gift: Gift | undefined): Promise<boolean>
+  /** Removes a layer of a Gift the user approved in a conversation; rejects while that Gift's conversation is still working. */
+  manageGift(gift: Gift, layer: GiftLayer): Promise<void>
 }
 
 /**
@@ -72,11 +76,11 @@ export class Conversation {
       void giftStore.saveConversation(gift.id, this.messages)
       this.emit()
     },
-    confirm: (action) => {
+    confirm: (action, kind) => {
       const { promise, resolve } = Promise.withResolvers<boolean>()
       // The choice is in this conversation; a preview left on top would hide it.
       void runtime.closePreview().catch(() => {})
-      this.confirmation = { action, resolve }
+      this.confirmation = { action, kind, resolve }
       this.emit()
       return promise
     },
@@ -91,6 +95,7 @@ export class Conversation {
     beforePreview: () => this.awaitPreviewable(),
     onStartGift: (brief, gift) => this.owner.startGift(brief, gift),
     onWorkOpened: (gift) => this.appendWork(gift),
+    onManageGift: (gift, layer) => this.owner.manageGift(gift, layer),
   }
 
   constructor(
@@ -316,6 +321,10 @@ export class Conversations {
 
   startGift(brief: string, gift: Gift | undefined): Promise<boolean> {
     return this.host?.startGift(brief, gift) ?? Promise.resolve(false)
+  }
+
+  manageGift(gift: Gift, layer: GiftLayer): Promise<void> {
+    return this.host?.manageGift(gift, layer) ?? Promise.reject(new Error('Gifts cannot be managed from this conversation'))
   }
 
   private create(unboundKey?: string, gift?: Gift): Conversation {

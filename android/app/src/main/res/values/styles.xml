@@ -28,6 +28,12 @@
     </style>
 
 
+    <!-- Used by PreviewActivity's PopupWindow: the tools menu's short rise. -->
+    <style name="PreviewMenuAnimation">
+        <item name="android:windowEnterAnimation">@anim/menu_in</item>
+        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+    </style>
+
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:windowSplashScreenBackground">@color/boot_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/boot_mark_anim</item>

@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import { compileProject } from '../compiler/compiler'
 import { generalStore, giftManifest, giftStore, runtime } from '../native/craft'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
@@ -9,8 +8,13 @@ import {
 } from './context'
 import { renderContextImages } from './contextImage'
 import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
-import type { RequestControl, UsageState } from './modelClient'
+import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
+import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
+import { buildStatus, noProject, resolveGift } from './gifts'
+import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
+import type { ToolArguments } from './tools'
+import type { AgentHooks, GiftLayer } from './hooks'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
@@ -18,143 +22,11 @@ export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
 /** Status of a run waiting for its conversation to come back on screen before it may open a preview. */
 export const AWAITING_PREVIEW_STATUS = 'awaiting_preview'
 
-type ToolArguments = Record<string, unknown>
-const ToolArgumentsSchema = z.record(z.string(), z.unknown())
-
 /** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
 function isContextOverflow(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /maximum context length|context[_ ]length|too many tokens|prompt is too long|input (is )?too long/i.test(message)
 }
-
-function stringArgument(args: ToolArguments, key: string, allowEmpty = false): string {
-  const value = args[key]
-  if (typeof value !== 'string' || (!allowEmpty && !value)) {
-    throw new Error(`Tool argument ${key} must be a string`)
-  }
-  return value
-}
-
-function optionalString(args: ToolArguments, key: string): string | undefined {
-  const value = args[key]
-  return typeof value === 'string' && value ? value : undefined
-}
-
-function optionalNumber(args: ToolArguments, key: string): number | undefined {
-  const value = args[key]
-  if (value === undefined) return undefined
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) {
-    throw new Error(`Tool argument ${key} must be a positive number`)
-  }
-  return value
-}
-
-export interface AgentHooks {
-  onStatus: (text: string) => void
-  /** Assistant text accumulated so far while the response streams in; not persisted. */
-  onDelta?: (text: string) => void
-  onAssistant: (text: string) => void
-  onGiftsChanged: () => Promise<void>
-  onGiftSelected: (app: Gift) => void
-  confirm: (action: string) => Promise<boolean>
-  /** Full JSONL transcript after each run; host persists it per project. */
-  onContext?: (jsonl: string) => Promise<void>
-  /** Raw JSONL of messages dropped by a compaction, archived as a new file. */
-  onArchive?: (jsonl: string) => Promise<void>
-  /**
-   * Runs before a preview is opened or used, and resolves once the preview may take the screen
-   * (its conversation is on show and Craft is in front). Rejects to end the run when the user
-   * stopped it meanwhile.
-   */
-  beforePreview?: () => Promise<void>
-  /** The home chat handed a request to a Gift; resolves false while that conversation is busy. */
-  onStartGift?: (brief: string, gift: Gift | undefined) => Promise<boolean>
-  /** A Gift was opened for the user; the home chat shows it as a card. */
-  onWorkOpened?: (gift: Gift) => void
-}
-
-const giftSystemPrompt = `You are Craft, a self-developed mobile coding agent running on Android.
-Craft is a host app made of Gifts: self-contained feature modules (tools, utilities, games) living inside Craft, never standalone APKs.
-Each Gift conversation belongs to exactly one Gift. If none is bound yet, call create_gift once with a short name derived from the user's request; the conversation then stays bound to that Gift. Never create additional Gifts in a bound conversation.
-Use tools to create and modify real modules. Never substitute printed code for tool execution.
-web_search and read_url are available when outside references or documentation are needed.
-The module entry is src/main.tsx. Available imports: react, react-dom/client, react/jsx-runtime, @craft/sdk.
-Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
-@craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name), namespaced per Gift.
-Use accessible labels and data-testid attributes for important controls. Keep styling in src/styles.css.
-After writing or changing code, call build_gift, inspect_preview and screenshot_preview. Test the main flow with click_preview/input_preview and logs. Never claim a test passed without tool evidence.
-Prefer edit_file for targeted changes and write_file for new files or full rewrites. read_file supports offset/limit line ranges.
-When earlier context was compacted into page images, fine detail may live in JSONL archives: list_context_archives and read_context_archive recover it.
-For a focused independent subtask (a self-contained module, or an isolated build/test/fix cycle) you may call delegate_task. A subagent works in its own context on the same Gift and returns a report. Do not delegate the whole request.
-Do not publish until the build and main-flow test succeed. Publishing commits the workspace to the Gift's git repository and requires user confirmation.
-Keep responses concise and in the user's language.`
-
-const generalSystemPrompt = `You are Craft, the user's assistant inside the Craft app, in one persistent general conversation.
-Answer questions, brainstorm, explain, write and reason normally. Keep responses concise and in the user's language.
-Use web_search for current facts, news and references, and read_url to read a page the user links or a search result; cite the sources you used with their URLs.
-The user's Gifts (tools, modules and games built in Craft) are yours to run: list_gifts shows them with ids and status; open_gift opens one for the user. When the user wants to use a tool ("open the ledger"), open it rather than describing it.
-To build a new tool, or to change an existing one, call start_gift with a self-contained brief in the user's language and the Gift named in gift when it exists. The Gift's own conversation then opens and does the work there; a started request is not repeated here.
-This conversation has a fixed private workspace for drafts, notes and other files, independent from every Gift. Use list_files, read_file, write_file and edit_file when file work is useful; paths are relative to that workspace. Never access or claim access to a Gift workspace from this mode.
-The conversation, full model context and general workspace files persist across app restarts. Compacted history can be recovered with list_context_archives and read_context_archive.`
-
-const subagentPrompt = `You are a Craft subagent. The main agent delegated a focused subtask in the current Gift (a feature module inside Craft).
-Work autonomously with the file, build and preview tools. You cannot publish, create Gifts or delegate further.
-The module entry is src/main.tsx. Available imports: react, react-dom/client, react/jsx-runtime, @craft/sdk.
-Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
-@craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name).
-Use accessible labels and data-testid attributes for important controls. Keep styling in src/styles.css.
-Never claim a test passed without tool evidence.
-Finish with a concise report for the main agent: files changed, build/test evidence, remaining issues.`
-
-/** The Gift a general-chat tool named: by id, or by exact name (case-insensitive). */
-async function resolveGift(key: string): Promise<Gift> {
-  const wanted = key.trim().toLocaleLowerCase()
-  const matches = (await giftStore.listGifts()).filter((gift) => gift.id === key.trim() || gift.name.toLocaleLowerCase() === wanted)
-  if (matches.length === 1) return matches[0]
-  throw new Error(matches.length
-    ? `Several Gifts match. Pick one: ${matches.map((gift) => `${gift.name} (${gift.id})`).join(', ')}`
-    : `No Gift matches "${key}". list_gifts shows the names and ids.`)
-}
-
-const toolDefinitions = [
-  { name: 'create_gift', description: 'Create the Gift (feature module) for this conversation. Only available before a Gift is bound.', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
-  { name: 'list_files', description: 'List files in the current workspace', parameters: { type: 'object', properties: {} } },
-  { name: 'read_file', description: 'Read a workspace file. Use offset/limit (1-based line numbers) to page through large files.', parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, required: ['path'] } },
-  { name: 'write_file', description: 'Create or completely replace a workspace file', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-  { name: 'edit_file', description: 'Replace an exact string in a workspace file. old_string must match exactly once unless replace_all is true. Prefer this over write_file for targeted changes.', parameters: { type: 'object', properties: { path: { type: 'string' }, old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' } }, required: ['path', 'old_string', 'new_string'] } },
-  { name: 'build_gift', description: 'Compile the multi-file TSX project, save a draft and open its real preview', parameters: { type: 'object', properties: {} } },
-  { name: 'inspect_preview', description: 'Read the rendered app semantic UI tree', parameters: { type: 'object', properties: {} } },
-  { name: 'screenshot_preview', description: 'Capture the actual native preview screen for visual inspection', parameters: { type: 'object', properties: {} } },
-  { name: 'click_preview', description: 'Click a preview control by testId or visible text', parameters: { type: 'object', properties: { testId: { type: 'string' }, text: { type: 'string' } } } },
-  { name: 'input_preview', description: 'Enter text into a preview input by testId or label', parameters: { type: 'object', properties: { testId: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' } }, required: ['value'] } },
-  { name: 'preview_logs', description: 'Read preview console messages and runtime errors', parameters: { type: 'object', properties: {} } },
-  { name: 'list_context_archives', description: 'List archived pre-compaction transcripts (full-fidelity JSONL) for this project', parameters: { type: 'object', properties: {} } },
-  { name: 'read_context_archive', description: 'Recover earlier conversation/tool detail from a compaction archive. Lines are JSONL messages; use offset/limit to page.', parameters: { type: 'object', properties: { file: { type: 'string' }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, required: ['file'] } },
-  { name: 'delegate_task', description: 'Delegate a focused implementation or verification subtask to a subagent with its own context. The subagent shares the current project but cannot publish or delegate.', parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] } },
-  { name: 'publish_gift', description: 'Snapshot and publish the tested draft after user confirmation', parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] } },
-  { name: 'list_gifts', description: "List the user's Gifts (tools built in Craft) with id, name and build status", parameters: { type: 'object', properties: {} } },
-  { name: 'open_gift', description: 'Open a Gift for the user: its published build, else the draft. gift is the id or the exact name from list_gifts.', parameters: { type: 'object', properties: { gift: { type: 'string' } }, required: ['gift'] } },
-  { name: 'start_gift', description: 'Hand a request to a Gift that builds or changes it in its own conversation, which opens for the user: a new Gift, or the one named in gift. brief is a self-contained brief in the user\'s language.', parameters: { type: 'object', properties: { brief: { type: 'string' }, gift: { type: 'string' } }, required: ['brief'] } },
-  { name: 'web_search', description: 'Search the web (DeepSeek Search API) for current facts, news or references. Returns titles, urls, snippets and model-oriented summaries; need_content also returns capped page text.', parameters: { type: 'object', properties: { query: { type: 'string' }, count: { type: 'integer', minimum: 1, maximum: 10 }, need_content: { type: 'boolean' } }, required: ['query'] } },
-  { name: 'read_url', description: 'Read one web page as Markdown (DeepSeek Fetch API): a URL the user sent, or a search result that needs its full text.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-] as const
-const tools = toolDefinitions.map((definition) => ({ type: 'function', function: definition }))
-
-const PREVIEW_TOOL_NAMES = ['list_files', 'read_file', 'write_file', 'edit_file', 'build_gift', 'inspect_preview', 'screenshot_preview', 'click_preview', 'input_preview', 'preview_logs']
-const ARCHIVE_TOOL_NAMES = ['list_context_archives', 'read_context_archive']
-const WEB_TOOL_NAMES = ['web_search', 'read_url']
-const PROJECT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift', ...WEB_TOOL_NAMES]
-const SUBAGENT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
-
-function toolsNamed(names: readonly string[]) {
-  return tools.filter((tool) => names.includes(tool.function.name))
-}
-
-const unboundTools = toolsNamed(['create_gift'])
-const GENERAL_TOOL_NAMES = ['list_gifts', 'open_gift', 'start_gift', 'list_files', 'read_file', 'write_file', 'edit_file', ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
-const generalTools = toolsNamed(GENERAL_TOOL_NAMES)
-const projectTools = toolsNamed(PROJECT_TOOL_NAMES)
-const subagentTools = toolsNamed(SUBAGENT_TOOL_NAMES)
 
 /** Usage-based compaction trigger (omp-style): fire at TRIGGER percent of the model window. */
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
@@ -162,6 +34,13 @@ const DEFAULT_COMPACTION_PERCENT = 30
 const RECENT_CHAR_LIMIT = 20_000
 /** Minimum archivable size; below this a threshold pass reclaims too little and would churn archives. */
 const MIN_ARCHIVE_CHARS = 20_000
+
+/** Where a file tool reads and writes: a Gift's sources, or the assistant's general workspace. */
+interface FileTarget {
+  /** The Gift whose sources are meant; absent for the general workspace. */
+  giftId?: string
+  name: string
+}
 
 export class AgentRuntime {
   private messages: ModelMessage[] = [{ role: 'system', content: giftSystemPrompt }]
@@ -172,6 +51,8 @@ export class AgentRuntime {
   private abortRequested = false
   /** While a subagent runs, its streamed text is a report, not a chat reply. */
   private subagentRunning = false
+  /** The Gift the running subagent works on; every Gift-scoped call it makes is its own. */
+  private subagentGift: Gift | undefined
   /** Cumulative file operations for the omp-style <files> section in compaction notes. */
   private readonly filesRead = new Set<string>()
   private readonly filesModified = new Set<string>()
@@ -249,7 +130,7 @@ export class AgentRuntime {
    * stops calling tools, the user aborts, or a request fails permanently; context pressure
    * is handled by the per-round compaction, not by a budget.
    */
-  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => typeof tools, statusPrefix = '', afterRound?: () => Promise<void>): Promise<string> {
+  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: () => Promise<void>): Promise<string> {
     const usage: UsageState = { promptTokens: 0 }
     const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEFAULT_CONTEXT_WINDOW_TOKENS
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
@@ -314,7 +195,7 @@ export class AgentRuntime {
    * (output/context cap), compact locally (no model call involved) and retry once. Without
    * progress — nothing archivable — the original failure or truncated message stands.
    */
-  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState, triggerTokens: number): Promise<AssistantMessage> {
+  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number): Promise<AssistantMessage> {
     // A subagent's partial report is not chat content; only the main conversation streams deltas.
     const control: RequestControl = {
       aborted: () => this.abortRequested,
@@ -383,36 +264,45 @@ export class AgentRuntime {
     return lines
   }
 
-  private async runSubagent(task: string, config: AgentConfig): Promise<unknown> {
+  private async runSubagent(task: string, config: AgentConfig, gift: Gift): Promise<unknown> {
     const messages: ModelMessage[] = [
-      { role: 'system', content: `${subagentPrompt}\nCurrent Gift: "${this.currentGiftName}" (id: ${this.currentGiftId}).` },
+      { role: 'system', content: `${subagentPrompt}\nCurrent Gift: "${gift.name}" (id: ${gift.id}).` },
       { role: 'user', content: task },
     ]
     this.subagentRunning = true
+    this.subagentGift = gift
     try {
       const report = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
       return { ok: true, report }
     } finally {
       this.subagentRunning = false
+      this.subagentGift = undefined
     }
   }
 
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
-    if (this.mode === 'general' && !GENERAL_TOOL_NAMES.includes(name)) {
-      throw new Error(`Tool is not available in the general conversation: ${name}`)
-    }
     switch (name) {
+      case 'create_gift': {
+        if (this.mode === 'gift' && this.currentGiftId) throw new Error('This conversation cannot create a second Gift')
+        const gift = await giftStore.createGift(stringArgument(args, 'name').trim())
+        if (this.mode === 'gift') this.selectGift(gift)
+        await giftStore.writeFile(gift.id, 'gift.json', giftManifest(gift))
+        await this.hooks.onGiftsChanged()
+        return this.mode === 'gift'
+          ? { ok: true, gift }
+          : { ok: true, gift, note: 'Not bound to this conversation: name it in gift to read, write, build and publish it here, or start_gift to continue in its own conversation.' }
+      }
       case 'list_gifts': {
         const gifts = await giftStore.listGifts()
-        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, status: gift.releaseSnapshotId ? (gift.hasDraft ? 'published, with unpublished changes' : 'published') : gift.hasDraft ? 'draft, not published' : 'no build yet' })) }
+        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, project: gift.hasWorkspace, status: buildStatus(gift) })) }
       }
       case 'open_gift': {
-        const gift = await resolveGift(stringArgument(args, 'gift'))
+        const gift = await this.projectGift(args)
         if (gift.releaseSnapshotId) await runtime.openRelease(gift.id, gift.name)
         else if (gift.hasDraft) await runtime.openDraft(gift.id, gift.name)
         else throw new Error(`"${gift.name}" has no build to open yet`)
-        this.hooks.onWorkOpened?.(gift)
-        return { ok: true, gift }
+        if (this.mode === 'general') this.hooks.onWorkOpened?.(gift)
+        return { ok: true, gift: { id: gift.id, name: gift.name } }
       }
       case 'start_gift': {
         if (!this.hooks.onStartGift) throw new Error('Gifts cannot be started from this conversation')
@@ -420,45 +310,58 @@ export class AgentRuntime {
         const started = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
         return { started, gift: named?.name }
       }
+      case 'uninstall_gift':
+      case 'delete_gift_project': {
+        const layer: GiftLayer = name === 'uninstall_gift' ? 'uninstall' : 'project'
+        const gift = await resolveGift(stringArgument(args, 'gift'))
+        if (layer === 'uninstall' ? !gift.releaseSnapshotId : !gift.hasWorkspace) {
+          throw new Error(`"${gift.name}" has no ${layer === 'uninstall' ? 'installed build to uninstall' : 'development project to delete'}`)
+        }
+        const approved = await this.hooks.confirm(layer === 'uninstall' ? `Uninstall ${gift.name}?` : `Delete the project of ${gift.name}?`, layer)
+        if (!approved) return { ok: false, error: 'User did not approve' }
+        await this.hooks.onManageGift?.(gift, layer)
+        const left = (await giftStore.listGifts()).find((candidate) => candidate.id === gift.id)
+        return { ok: true, gift: left ? { id: left.id, name: left.name, status: buildStatus(left), project: left.hasWorkspace } : null }
+      }
       case 'web_search':
         return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true)
       case 'read_url':
         return readUrl(config, stringArgument(args, 'url'))
-      case 'create_gift': {
-        if (this.mode !== 'gift' || this.currentGiftId) throw new Error('This conversation cannot create a Gift')
-        const gift = await giftStore.createGift(stringArgument(args, 'name').trim())
-        this.selectGift(gift)
-        await giftStore.writeFile(gift.id, 'gift.json', giftManifest(gift))
-        await this.hooks.onGiftsChanged()
-        return { ok: true, gift }
+      case 'list_files': {
+        const target = await this.fileTarget(args)
+        return { files: target.giftId ? await giftStore.listFiles(target.giftId) : await generalStore.listFiles() }
       }
-      case 'list_files':
-        return { files: this.mode === 'general' ? await generalStore.listFiles() : await giftStore.listFiles(this.giftId()) }
       case 'read_file': {
+        const target = await this.fileTarget(args)
         const path = stringArgument(args, 'path')
-        const content = this.mode === 'general' ? await generalStore.readFile(path) : await giftStore.readFile(this.giftId(), path)
-        this.filesRead.add(path)
-        return { path, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
+        const content = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
+        this.filesRead.add(this.fileKey(target, path))
+        return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
       }
       case 'write_file': {
+        const target = await this.fileTarget(args)
         const path = stringArgument(args, 'path')
         const content = stringArgument(args, 'content', true)
-        if (this.mode === 'general') await generalStore.writeFile(path, content)
-        else await giftStore.writeFile(this.giftId(), path, content)
-        this.filesModified.add(path)
-        return { ok: true, path }
+        if (target.giftId) await giftStore.writeFile(target.giftId, path, content)
+        else await generalStore.writeFile(path, content)
+        this.filesModified.add(this.fileKey(target, path))
+        return { ok: true, path, workspace: target.name }
       }
       case 'edit_file': {
+        const target = await this.fileTarget(args)
         const path = stringArgument(args, 'path')
-        const current = this.mode === 'general' ? await generalStore.readFile(path) : await giftStore.readFile(this.giftId(), path)
+        const current = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
         const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
-        if (this.mode === 'general') await generalStore.writeFile(path, edit.content)
-        else await giftStore.writeFile(this.giftId(), path, edit.content)
-        this.filesModified.add(path)
-        return { ok: true, path, replacements: edit.replacements }
+        if (target.giftId) await giftStore.writeFile(target.giftId, path, edit.content)
+        else await generalStore.writeFile(path, edit.content)
+        this.filesModified.add(this.fileKey(target, path))
+        return { ok: true, path, workspace: target.name, replacements: edit.replacements }
       }
-      case 'build_gift':
-        return this.buildCurrentGift()
+      case 'build_gift': {
+        const gift = await this.projectGift(args)
+        if (!gift.hasWorkspace) throw new Error(noProject(gift))
+        return this.buildGift(gift)
+      }
       case 'inspect_preview':
         return this.withPreview(() => runtime.inspect())
       case 'screenshot_preview':
@@ -487,15 +390,16 @@ export class AgentRuntime {
         return { file, ...sliceFileLines(jsonl, optionalNumber(args, 'offset'), optionalNumber(args, 'limit') ?? 40) }
       }
       case 'delegate_task':
-        return this.runSubagent(stringArgument(args, 'task'), config)
+        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift(args))
       case 'publish_gift': {
-        if (!this.lastBuild || this.lastBuild.giftId !== this.giftId()) throw new Error('Build the Gift before publishing')
-        if (!await this.hooks.confirm(`Publish ${this.currentGiftName}?`)) return { ok: false, error: 'User did not approve publishing' }
-        const snapshot = await giftStore.createSnapshot(this.giftId(), stringArgument(args, 'message'))
-        await giftStore.saveBuild(this.giftId(), snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false)
-        const gift = await giftStore.publish(this.giftId(), snapshot.id)
+        const gift = await this.projectGift(args)
+        if (!this.lastBuild || this.lastBuild.giftId !== gift.id) throw new Error(`Build ${gift.name} before publishing it`)
+        if (!await this.hooks.confirm(`Publish ${gift.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
+        const snapshot = await giftStore.createSnapshot(gift.id, stringArgument(args, 'message'))
+        await giftStore.saveBuild(gift.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false)
+        const published = await giftStore.publish(gift.id, snapshot.id)
         await this.hooks.onGiftsChanged()
-        return { ok: true, gift, snapshot }
+        return { ok: true, gift: published, snapshot }
       }
       default:
         throw new Error(`Unknown tool: ${name}`)
@@ -503,8 +407,43 @@ export class AgentRuntime {
   }
 
   /** The tools of the current round; a Gift bound by create_gift in this run opens its tools at once. */
-  private tools(): typeof tools {
-    return this.currentGiftId ? projectTools : this.mode === 'general' ? generalTools : unboundTools
+  private tools(): ToolList {
+    if (this.mode === 'general') return generalTools
+    return this.currentGiftId ? projectTools : unboundTools
+  }
+
+  /** The workspace a file tool acts on: the subagent's Gift, the bound Gift, or in the assistant conversation the Gift `gift` names, else the general workspace. */
+  private async fileTarget(args: ToolArguments): Promise<FileTarget> {
+    if (this.subagentGift) return { giftId: this.subagentGift.id, name: this.subagentGift.name }
+    if (this.mode !== 'general') {
+      if (args.gift !== undefined) {
+        const named = await resolveGift(stringArgument(args, 'gift'))
+        if (named.id !== this.currentGiftId) throw new Error(`This conversation is bound to ${this.currentGiftName}, not to ${named.name}`)
+      }
+      return { giftId: this.giftId(), name: this.currentGiftName }
+    }
+    if (args.gift === undefined) return { name: 'general workspace' }
+    const gift = await resolveGift(stringArgument(args, 'gift'))
+    if (!gift.hasWorkspace) throw new Error(noProject(gift))
+    return { giftId: gift.id, name: gift.name }
+  }
+
+  /** The Gift a build, publish, delegation or open acts on: the subagent's, the bound one, or the one the assistant names in `gift`. */
+  private async projectGift(args: ToolArguments): Promise<Gift> {
+    if (this.subagentGift) return this.subagentGift
+    if (this.mode === 'general') {
+      if (args.gift === undefined) throw new Error('Name the Gift in gift: its id or exact name, as list_gifts shows')
+      return resolveGift(stringArgument(args, 'gift'))
+    }
+    this.giftId()
+    const gift = (await giftStore.listGifts()).find((candidate) => candidate.id === this.currentGiftId)
+    if (!gift) throw new Error(`Gift ${this.currentGiftName} no longer exists`)
+    return gift
+  }
+
+  /** A file's name in the compaction notes; the assistant conversation may touch several Gifts, so theirs are prefixed. */
+  private fileKey(target: FileTarget, path: string): string {
+    return this.mode === 'general' && target.giftId ? `${target.giftId}/${path}` : path
   }
 
   private giftId(): string {
@@ -522,18 +461,17 @@ export class AgentRuntime {
     this.hooks.onGiftSelected(gift)
   }
 
-  private async buildCurrentGift(): Promise<unknown> {
-    const giftId = this.giftId()
-    const workspace = await giftStore.getWorkspace(giftId)
+  private async buildGift(gift: Gift): Promise<unknown> {
+    const workspace = await giftStore.getWorkspace(gift.id)
     this.hooks.onStatus(`Compiling ${workspace.gift.name}`)
     const result = await compileProject(workspace.files)
     if (result.diagnostics.length || !result.js) return { ok: false, diagnostics: result.diagnostics }
-    const buildId = await giftStore.saveBuild(giftId, undefined, result.js, result.css, true)
-    this.lastBuild = { giftId, artifact: { buildId, js: result.js, css: result.css } }
+    const buildId = await giftStore.saveBuild(gift.id, undefined, result.js, result.css, true)
+    this.lastBuild = { giftId: gift.id, artifact: { buildId, js: result.js, css: result.css } }
     // The first draft build turns the Gift into "unpublished changes" in the lists.
     await this.hooks.onGiftsChanged()
     await this.hooks.beforePreview?.()
-    await runtime.openDraft(giftId, workspace.gift.name)
+    await runtime.openDraft(gift.id, workspace.gift.name)
     return { ok: true, buildId, diagnostics: [] }
   }
 

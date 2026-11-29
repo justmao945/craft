@@ -1,88 +1,76 @@
 # Craft — project working notes
 
-Key project facts for agents. See README.md for the product overview.
+Facts calibrated on device. Product overview and source layout: README.md.
 
 ## Build / toolchain
 
-- The local toolchain lives in `$HOME/.local/share/craft-toolchain/`; export it before building:
-  ```bash
-  export JAVA_HOME=$HOME/.local/share/craft-toolchain/jdk
-  export ANDROID_SDK_ROOT=$HOME/.local/share/craft-toolchain/android-sdk
-  ```
-- APK output: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk}`.
-- The git remote uses SSH (`git@github.com:justmao945/craft.git`); there are no HTTPS credentials, do not use it.
-
-## Launch animation architecture (three cold-start stages)
-
-1. **System splash window**: `windowSplashScreenAnimatedIcon` = `@drawable/boot_mark_anim` (AnimatedVectorDrawable, 600ms grow animation, see `android/app/src/main/res/animator/boot_mark_grow.xml`; the vector itself is `boot_mark_splash.xml`, group named `splash_mark`).
-2. **Window background**: `boot_background` (solid colour + 96dp static icon), visible only in the brief window before HTML renders.
-3. **HTML splash**: static icon + three-dot animation inside the WebView, takes over until settle.
-
-Calibrated facts:
-- The scale **0.35** in `boot_mark_splash.xml` = measured 96dp (viewport about 275dp); the window background icon item is also 96dp, and both stages must have the same size.
-- Splash exit logic in `MainActivity`: **hold the splash view until decor draws its first frame** (2s watchdog as a fallback), otherwise a blank window shows while the WebView warms up.
-- Constraint: `removeOnDrawListener` must not be called synchronously inside the `onDraw` callback (throws `IllegalStateException`, killing the process); defer removal with `decor.post`.
-- Residual: Chromium's first composited frame has a roughly 2-frame (60ms) white transition before HTML parsing finishes; this is inherent behaviour.
-
-## Animation changes must be verified frame by frame
-
-Interval screenshots miss 1–3 frame transients, and the user is unhappy about that. Standard procedure:
-
 ```bash
-adb shell am force-stop app.craft.android && sleep 1
-adb shell screenrecord --time-limit 8 /sdcard/boot.mp4 &   # start recording first, am start ~1.5s later
-adb shell am start -n app.craft.android/.MainActivity
-adb pull /sdcard/boot.mp4 /tmp/boot.mp4
-ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png   # extract at full frame rate
-# Quantify each frame (icon bbox size/centre) to find jumps; a no-icon frame is a blank frame
+export JAVA_HOME=$HOME/.local/share/craft-toolchain/jdk
+export ANDROID_SDK_ROOT=$HOME/.local/share/craft-toolchain/android-sdk
+npm run build        # runtime assets + Square bundles + tsc + vite
+npm run lint         # oxlint
+npx cap sync android && (cd android && ./gradlew -q assembleDebug)
 ```
 
-Note: after `adb shell screenrecord ... &`, make sure `am start` runs concurrently with the recording and the recorder has a `timeout` guard; a hung adb pipe makes `wait` never return. Check the file size on the device first to tell whether the recording worked.
+APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk}`. Git remote is SSH only (`git@github.com:justmao945/craft.git`), no HTTPS credentials.
+
+## Source file size
+
+- A source file passing **500 lines** (`wc -l`, comments included) starts getting split by responsibility: components, hooks, pure helpers, constants/prompts, native layers. One split need not finish the job; below 500, leave files alone. Generated output (`src/square/works/`, `dist/`) is exempt.
+- Moving code must not change behaviour; run `npm run build` and `npm run lint` after a split.
+- Never rewrite a whole file for a local change: targeted edits (hashline ranges or unique anchors) keep diffs reviewable.
+- Done: `AgentRuntime.ts` 644→483 (`prompts/tools/gifts/hooks.ts`), `App.tsx` 1002→511 (`useBootstrap/useVoice/useSquareWorks/useConversationScroll.ts`, `giftLabels.ts`, `versionGroups.ts`, `components/{Conversation,Composer,StorageGate}.tsx`). Java is all under 500 too: `CraftStore.java` 1210→376 is a facade over `GiftRegistry/GiftWorkspace/GiftHistory/GiftSessions/GiftLifecycle/StoreIo` (public API and store-level `synchronized` unchanged); `CraftGiftPlugin.java` 651→247 delegates to `GiftBridge/SessionBridge` (+`Bridge` helpers); `PreviewActivity.java` 547→251 with `PreviewMenu`/`PreviewHtml`.
+
+## Launch animation (three cold-start stages)
+
+1. System splash window: `windowSplashScreenAnimatedIcon` = `@drawable/boot_mark_anim` (600ms grow, `res/animator/boot_mark_grow.xml`; vector `boot_mark_splash.xml`, group `splash_mark`).
+2. Window background `boot_background`: solid colour + 96dp static icon, until HTML renders.
+3. HTML splash: static icon + three dots, until settle.
+
+- Scale **0.35** in `boot_mark_splash.xml` = 96dp (viewport ≈ 275dp); both stages must stay the same size.
+- `MainActivity` holds the splash view **until decor draws its first frame** (2s watchdog), else a blank window shows. `removeOnDrawListener` must be deferred with `decor.post` (synchronous removal throws `IllegalStateException`).
+- Residual: Chromium's first composited frame has a ~2-frame white transition; inherent.
+
+**Verify animation frame by frame** (interval screenshots miss 1–3 frame transients): `screenrecord --time-limit 8 /sdcard/boot.mp4 &` first, `am start` ~1.5s later, then `ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png` and quantify the icon bbox per frame. Guard the recorder with `timeout` and check the file size on device; a hung adb pipe makes `wait` never return.
 
 ## Square works
 
-- Sources live in `square/<id>/workspace/src/`; the contract is `square/CONTRACT.md` (files, runtime limits, both languages, light/dark, acceptance). Adding a work: write the sources → register icon/tint/category in `src/square/catalog.ts` → add the `square.<id>.name|description` copy in Chinese and English; a missing bundle or missing copy fails the type check.
-- `scripts/squarePlugin.ts` uses `src/compiler/project.ts` to generate `src/square/works/<id>.json` + `bundles.ts` (gitignored): `npm run square:build`, already hooked into the buildStart of `npm run build`, and a compile error fails the build. `square/<id>/dist/` is no longer generated.
-- Verifying a single work: emulator → Square → pick the work → Run.
+- Sources: `square/<id>/workspace/src/`, contract `square/CONTRACT.md`. Adding one: sources → icon/tint/category in `src/square/catalog.ts` → `square.<id>.name|description` copy in both languages; a missing bundle or copy fails the type check.
+- `scripts/squarePlugin.ts` generates `src/square/works/<id>.json` + `bundles.ts` (gitignored) via `npm run square:build`, hooked into `npm run build`; compile errors fail the build.
+- Verify one work: emulator → Square → tap its card (installs, then runs).
 
 ## UI verification (Android emulator only)
 
-- **Do not verify UI or behaviour in a browser.** The browser harness (dev.html, preview.html, the `src/dev/` in-memory bridge) has been deleted, and `npm run dev` / `npm run preview` no longer exist. All layout, light/dark, Chinese/English and interaction checks happen on the Android emulator below.
-- Screenshots: `adb exec-out screencap -p > /tmp/x.png`; input: `adb shell input tap|text|keyevent` (coordinates in raw pixels); cross-check lists/state with `adb shell dumpsys activity` or by reading `/storage/emulated/0/Documents/Craft/*.json`.
-
-## Emulator verification
-
-- AVD `craft` (Pixel 6 / API 35), start with:
+- **Never in a browser**: the harness (dev.html, preview.html, `src/dev/`) is deleted, `npm run dev`/`preview` no longer exist.
+- AVD `craft` (Pixel 6 / API 35):
   `ANDROID_AVD_HOME=$HOME/.config/.android/avd $ANDROID_SDK_ROOT/emulator/emulator -avd craft -no-window -gpu swiftshader_indirect -no-audio -no-snapshot-save`
-- WebView debugging: `adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof app.craft.android)`, `http://127.0.0.1:9222/json` lists the pages (PreviewActivity has one too; re-forward after installing / reloading).
-- Grant storage: `adb shell appops set app.craft.android MANAGE_EXTERNAL_STORAGE allow`.
-- Switch theme: `adb shell cmd uimode night yes|no`; switch app language: `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN` (omitting `--locales` restores following the system; the `reset-app-locales` subcommand does not exist on API 35); gesture navigation: `adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural`.
-- **The app does not receive theme / language configuration changes while in the background**; bring it to the front with `am start` after switching before judging the result.
-- Model configuration can be written straight from the WebView console: `Capacitor.Plugins.CraftGift.setAgentConfig({...})`; every run re-reads it. Only the API key and the thinking level take effect: the endpoint, the model (`deepseek-flash`), the 1M context window and the 30% compaction trigger are fixed in `src/native/craft.ts`. Web access is `web_search` / `read_url` on DeepSeek's Search & Fetch APIs (the conversational server tools reject being combined with function tools); every user message is preceded by a `latest_reminder` metadata message, which must stay directly attached to it.
-- Testing the agent with the real model: the API key lives in the device Keystore and survives `adb install -r`. `adb shell input text` is ASCII-only and spaces must be `%s` (apostrophes / quotes get swallowed by the shell so the whole line never gets typed), so write prompts in English. Space key events are sometimes dropped on a busy emulator, leaving literal `%s` in the field — always screenshot the composer before sending and retype what is missing. Verify each of the three home dispatch paths once: "Open <work name>" (open_gift → PreviewActivity + work card), "Make the <work name> title blue" (start_gift on an existing work → switches to that work's conversation), "Build a tiny dice roller Gift" (start_gift on a new work). With the keyboard open the composer sits higher, so tap it only after checking a screenshot; the first BACK only dismisses the keyboard.
+- Install/launch: `adb install -r …/app-debug.apk`; `adb shell appops set app.craft.android MANAGE_EXTERNAL_STORAGE allow`; `adb shell am force-stop app.craft.android && adb shell am start -n app.craft.android/.MainActivity`.
+- Screenshots `adb exec-out screencap -p > /tmp/x.png`; input `adb shell input tap|text|keyevent` in **raw pixels** (a displayed 706-wide screenshot scales ×1.53 to 1080). State: `dumpsys activity`, `/storage/emulated/0/Documents/Craft/*.json`.
+- WebView devtools: `adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof app.craft.android)` → `http://127.0.0.1:9222/json` (PreviewActivity has its own page; re-forward after install/reload). Evaluating JS here (clicking elements, reading `.toast`, `Capacitor.Plugins.CraftGift.*`) is more reliable than taps; re-read element coordinates after any layout change — a closing keyboard moves every button.
+- Theme `adb shell cmd uimode night yes|no`; app language `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN` (omit `--locales` to follow the system; no `reset-app-locales` on API 35). **The app ignores theme/language changes while backgrounded** — bring it to the front before judging.
+- Model config from the console: `Capacitor.Plugins.CraftGift.setAgentConfig({...})`; only the API key and thinking level are editable (endpoint, `deepseek-flash`, 1M window, 30% compaction fixed in `src/native/craft.ts`). The key survives `adb install -r` (Keystore).
+- `adb shell input text` is ASCII-only, spaces are `%s`, quotes/apostrophes get swallowed: write prompts in English and **screenshot the composer before sending** (busy emulators drop spaces). The emulator mic is silent, so ASR returns empty → "Nothing was heard"; the full TTS→ASR round trip can be tested with two `fetch` calls in the console.
+- Dispatch paths to exercise with the real model: "Open <work>" (`open_gift` → PreviewActivity + work card), "Make <work> title blue" (`start_gift` on an existing work), "Build a tiny dice roller Gift" (`start_gift` on a new one). The assistant also runs Gift-scoped tools itself (`list_files`/`build_gift`/`publish_gift` with `gift`, `uninstall_gift`/`delete_gift_project` behind a confirmation card).
 
-## Android resources / dependency notes
+## Android resources / dependencies
 
-- `res/*.xml` comments must not contain `--` (e.g. `--bg`), otherwise mergeDebugResources fails.
-- `androidx.webkit.WebSettingsCompat` needs the `androidx.webkit:webkit` dependency (the version is in `variables.gradle`).
+- `res/*.xml` comments must not contain `--`, else mergeDebugResources fails.
+- `androidx.webkit.WebSettingsCompat` needs the `androidx.webkit:webkit` dependency (version in `variables.gradle`).
 
 ## Deploying to the user's phone
 
-- The user's phone: vivo iQOO (via MTP). **adb cannot see it** (USB debugging is off); do not keep retrying adb.
-- MTP mount: `gio mount 'mtp://[usb:003,021]'` (take the bus/device numbers from a live `lsusb`), mount point under
-  `/run/user/1000/gvfs/mtp:host=...`; the internal storage directory is named `内部存储设备`.
-- Copy the package: `cp android/app/build/outputs/apk/release/app-release.apk "<mount point>/内部存储设备/Download/craft-release.apk"`; install it manually from Download on the phone.
+vivo iQOO over MTP; **adb cannot see it** (USB debugging off) — don't retry adb. Mount the activation root shown by `gio mount -li` (`gio mount 'mtp://vivo_iQOO_Neo11_10CFB110MX000R3/'`); a `mtp://[usb:003,016]` mount made from `lsusb` numbers can come up **nameless and empty** (phone locked or charging-only) — remount by activation root instead. Mount under `/run/user/1000/gvfs/mtp:host=...`, internal storage `内部存储设备`. Copy the release APK to `…/Download/craft-release.apk` (verify with `md5sum`); install manually on the phone.
 
-## Sessions / preview / publishing (calibrated on device)
+## Sessions / preview / publishing (calibrated)
 
-- Cold start: the boot screen renders until `restored` is set; `SplashScreen.hide` is called only on restored / the permission gate / an error, otherwise the default screen flashes first (verified frame by frame).
-- **The WebView does not provide CSS safe-area-inset**: both MainActivity and PreviewActivity use `SystemBars.insetContent` to give the WebView status/nav/IME margins, otherwise work content is hidden behind the system bars.
-- Persistence: the main agent writes `context.jsonl` **at the end of every round** (`afterRound` in `runLoop`; sub-agents do not write the main context); `create_gift` writes `conversation.json` immediately on binding. Writing only at the end of a run loses the whole conversation (this has happened).
-- Preview gating: `beforePreview` waits for "conversation visible + app in the foreground"; when the user leaves the conversation the agent keeps running in the background and the list shows "preview will open when you return to the conversation", opening PreviewActivity only once they are back.
-- Publishing: `CraftStore.publish` writes both the release and the draft pointers (`hasDraft` = the two pointers differ), otherwise "unpublished changes" still shows after publishing; call `closePreview` before the confirmation card appears, or the card is hidden behind the preview.
-- Layers: `uninstallGift` removes only release.json + its build + the registry dates (a build shared with the draft pointer is kept); `deleteWorkspace` removes only the sources, snapshots, draft, conversation and context. Each removes the registry entry when the other layer is gone. `restoreSquareWorkspace` rebuilds a Square Gift's deleted workspace from the bundled sources. The preview's Develop item opens (or restores) the project, and back from that conversation reopens the running work (`previewOrigin` in App.tsx).
-- The manage sheet's two-step confirmations (uninstall / delete project) arm for only **3s**; on the emulator two separate adb taps easily time out and get reset, so issue both taps in one command.
+- Cold start: boot screen until `restored`; `SplashScreen.hide` only on restored / permission gate / error, else the default screen flashes.
+- **No CSS safe-area-inset in the WebView**: MainActivity and PreviewActivity use `SystemBars.insetContent` for status/nav/IME margins.
+- The main agent writes `context.jsonl` **at the end of every round** (`afterRound` in `runLoop`); `create_gift` writes `conversation.json` on binding. Writing only at the end of a run loses whole conversations (has happened).
+- `beforePreview` waits for "conversation visible + app in front"; the agent keeps running in the background meanwhile.
+- `CraftStore.publish` writes both release and draft pointers (`hasDraft` = they differ); `closePreview` before a confirmation card, or the card hides behind the preview.
+- Layers: `uninstallGift` removes release.json + its build + registry dates (a build shared with the draft pointer survives); `deleteWorkspace` removes sources, snapshots, draft, conversation, context. Either removes the registry entry once the other layer is gone. `restoreSquareWorkspace` rebuilds a Square Gift's sources; the preview's Develop opens/restores the project, back reopens the running work (`previewOrigin`).
+- Two-step removals (manage sheet, dev menu, run menu, Square) arm for **3s only**: issue both adb taps in one command. A drawer tap *runs* a Gift; its project conversation is reached via the run menu's Develop.
 
 ## Committing
 
-Use the eval `commit` namespace (`d = await commit.draft(); await d.commit(subject, body)`); it selects only the lines edited in this session. Files written by non-tool means such as sed, or new files created via bash `mv`, show up as `? / ◐` in Review and need a `git add` to be included.
+Eval `commit` namespace: `d = await commit.draft(); await d.commit(subject, body)` — it selects only lines edited this session. Files written via sed or created by bash `mv` show as `? / ◐` and need `git add` first.

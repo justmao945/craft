@@ -74,8 +74,8 @@ export interface SessionState {
   conversation?: string
   /** Unsent composer text, keyed by conversation: a Gift id, or a key of conversations.ts. */
   drafts: Record<string, string>
-  /** Work id (a Gift id, or `square-<id>`) → when it was first opened. Set once, so the recent works keep their order. */
+  /** Gift id → when it was first opened. Set once, so the recent works keep their order. */
   opened?: Record<string, number>
-  /** Works the user keeps in quick access, in the order they were added: Gift ids or `square-<id>`. */
+  /** Works the user keeps in quick access, in the order they were added: Gift ids. */
   pinned?: string[]
 }

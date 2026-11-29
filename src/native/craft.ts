@@ -57,19 +57,17 @@ export interface Inspection {
 export interface CraftRuntimePlugin {
   openDraft(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
   openRelease(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
-  /** Runs a build that has no Gift behind it, such as a Square work used as it is. */
-  openWork(options: { giftId: string; title: string; js: string; css: string }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<RuntimeSnapshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
   logs(options?: Record<string, never>): Promise<{ logs: string[] }>
-  /** Choices made in the preview window's menu; `giftId` is a Gift id, or `square-<id>` for a work run as it is. */
+  /** Choices made in the preview window's menu for the Gift `giftId`: develop, quick access, or uninstall. */
   addListener(eventName: 'previewAction', listener: (action: PreviewAction) => void): Promise<PluginListenerHandle>
 }
 
-export type PreviewAction = { action: 'develop' | 'pin' | 'unpin'; giftId: string }
+export type PreviewAction = { action: 'develop' | 'pin' | 'unpin' | 'uninstall'; giftId: string }
 
 /** The two native plugins. */
 export const bridge = {
@@ -298,10 +296,6 @@ export const runtime = {
   },
   async openRelease(giftId: string, title: string): Promise<void> {
     await openPreview(() => bridge.preview.openRelease({ giftId, title }))
-  },
-  /** Shows a build that has no Gift behind it; the work keeps its storage under `giftId`. */
-  async openWork(giftId: string, title: string, build: { js: string; css: string }): Promise<void> {
-    await openPreview(() => bridge.preview.openWork({ giftId, title, js: build.js, css: build.css }))
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})

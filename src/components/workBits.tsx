@@ -33,13 +33,14 @@ export function WorkRow({ icon: Icon, tone, name, status, working, onOpen, onMan
   </div>
 }
 
-/** A work quick access can open: a Gift's newest build, or a Square work run as it is. */
-export type QuickEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void }
+/** A tile of the composer's plus panel: a work quick access opens (a Gift's newest build, or a Square
+ *  work installed on first use), or an action such as attaching an image. `active` lights the tile. */
+export type QuickEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void; active?: boolean }
 
-/** Icons of a quick access group, four to a row. */
+/** Tiles of one group, four to a row. */
 export function QuickGrid({ entries, onPick }: { entries: QuickEntry[]; onPick: () => void }) {
   return <div className="quick-grid">
-    {entries.map(({ key, Icon, tone, name, run }) => <button className="quick-item" key={key} onClick={() => { onPick(); run() }}>
+    {entries.map(({ key, Icon, tone, name, run, active }) => <button className={`quick-item ${active ? 'active' : ''}`} key={key} onClick={() => { onPick(); run() }}>
       <span className={`quick-item-icon tone-${tone}`}><Icon size={24} /></span>
       <span>{name}</span>
     </button>)}
