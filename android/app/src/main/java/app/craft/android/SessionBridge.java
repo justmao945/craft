@@ -205,7 +205,7 @@ final class SessionBridge {
             call.reject("entries is required");
             return;
         }
-        List<GiftMemory.Entry> entries = new ArrayList<>();
+        List<AssistantMemory.Entry> entries = new ArrayList<>();
         try {
             for (int i = 0; i < rawEntries.length(); i++) {
                 JSONObject raw = rawEntries.optJSONObject(i);
@@ -237,17 +237,9 @@ final class SessionBridge {
                     call.reject("entries[" + i + "].terms must be an array");
                     return;
                 }
-                List<String> terms = new ArrayList<>();
-                for (int j = 0; j < rawTerms.length(); j++) {
-                    Object value = rawTerms.opt(j);
-                    if (!(value instanceof String)) {
-                        call.reject("entries[" + i + "].terms[" + j + "] must be a string");
-                        return;
-                    }
-                    String term = ((String) value).trim();
-                    if (!term.isEmpty()) terms.add(term);
-                }
-                entries.add(new GiftMemory.Entry(line, role, text, terms));
+                List<String> terms = parseTerms(rawTerms, "entries[" + i + "].terms", call);
+                if (terms == null) return;
+                entries.add(new AssistantMemory.Entry(line, role, text, terms));
             }
         } catch (JSONException e) {
             call.reject("Invalid memory entry: " + e.getMessage(), e);
@@ -280,20 +272,12 @@ final class SessionBridge {
             call.reject("limit must be a positive integer");
             return;
         }
-        List<String> terms = new ArrayList<>();
-        for (int i = 0; i < rawTerms.length(); i++) {
-            Object value = rawTerms.opt(i);
-            if (!(value instanceof String)) {
-                call.reject("terms[" + i + "] must be a string");
-                return;
-            }
-            String term = ((String) value).trim();
-            if (!term.isEmpty()) terms.add(term);
-        }
+        List<String> terms = parseTerms(rawTerms, "terms", call);
+        if (terms == null) return;
         try {
-            List<GiftMemory.Hit> hits = store.searchGeneralMemory(terms, limit);
+            List<AssistantMemory.Hit> hits = store.searchGeneralMemory(terms, limit);
             JSONArray results = new JSONArray();
-            for (GiftMemory.Hit hit : hits) {
+            for (AssistantMemory.Hit hit : hits) {
                 results.put(new JSONObject()
                         .put("file", hit.file)
                         .put("line", hit.line)
@@ -305,6 +289,76 @@ final class SessionBridge {
         } catch (Exception e) {
             call.reject("Could not search general memory: " + e.getMessage(), e);
         }
+    }
+
+    static void writeGeneralMemory(CraftStore store, PluginCall call) {
+        String text = call.getString("text");
+        if (text == null || text.trim().isEmpty()) {
+            call.reject("text is required");
+            return;
+        }
+        String id = call.getString("id");
+        if (id != null) {
+            id = id.trim();
+            if (id.isEmpty()) {
+                call.reject("id must not be empty");
+                return;
+            }
+        }
+        JSONArray rawTerms = call.getArray("terms");
+        if (rawTerms == null) {
+            call.reject("terms is required");
+            return;
+        }
+        List<String> terms = parseTerms(rawTerms, "terms", call);
+        if (terms == null) return;
+        try {
+            AssistantMemory.NoteWrite result = store.writeGeneralMemory(id, text, terms);
+            call.resolve(new JSObject()
+                    .put("note", new JSObject()
+                            .put("id", result.note.id)
+                            .put("text", result.note.text))
+                    .put("updated", result.updated));
+        } catch (Exception e) {
+            call.reject("Could not write general memory: " + e.getMessage(), e);
+        }
+    }
+
+    static void listGeneralMemoryNotes(CraftStore store, PluginCall call) {
+        try {
+            JSONArray notes = new JSONArray();
+            for (AssistantMemory.Note note : store.listGeneralMemoryNotes()) {
+                notes.put(new JSONObject().put("id", note.id).put("text", note.text));
+            }
+            call.resolve(new JSObject().put("notes", notes));
+        } catch (Exception e) {
+            call.reject("Could not list general memory notes: " + e.getMessage(), e);
+        }
+    }
+
+    static void removeGeneralMemory(CraftStore store, PluginCall call) {
+        String id = Bridge.requiredString(call, "id", "id");
+        if (id == null) return;
+        try {
+            call.resolve(new JSObject().put("ok", store.removeGeneralMemory(id.trim())));
+        } catch (Exception e) {
+            call.reject("Could not remove general memory: " + e.getMessage(), e);
+        }
+    }
+
+    /** Normalizes a term array like indexing and search: strings only, trimmed, blanks dropped. */
+    private static List<String> parseTerms(JSONArray rawTerms, String label, PluginCall call) {
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < rawTerms.length(); i++) {
+            Object value = rawTerms.opt(i);
+            if (!(value instanceof String)) {
+                call.reject(label + "[" + i + "] must be a string");
+                return null;
+            }
+            String term = ((String) value).trim();
+            if (!term.isEmpty()) terms.add(term);
+        }
+        return terms;
     }
 
     static void getSession(CraftStore store, PluginCall call) {

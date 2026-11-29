@@ -12,19 +12,22 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.UUID;
 
 /**
- * Assistant long-term memory: a local SQLite FTS4 index over the general JSONL archives.
+ * Assistant long-term memory: a local SQLite FTS4 index over the general JSONL archives plus
+ * editable free-standing notes.
  *
- * <p>The archives stay the source of truth; this database only serves search. One row per archive
- * line keeps the index small: only {@code terms} is searchable, while {@code file}, {@code line},
- * {@code role} and {@code text} are UNINDEXED and returned only for rows that match.
+ * <p>The archives stay the source of truth for chat; this database only serves search. A note lives
+ * only here, as the single row {@code note:<id>}. One row per archive line keeps the index small:
+ * only {@code terms} is searchable, while {@code file}, {@code line}, {@code role} and {@code text}
+ * are UNINDEXED and returned only for rows that match.
  *
  * <p>Android's bundled SQLite is compiled without FTS5, so ranking uses FTS4 {@code matchinfo}
  * statistics and BM25 is computed here in Java. A search streams the matching rows and keeps only
  * the {@code limit} best hits, so memory never grows with the result set.
  */
-final class GiftMemory {
+final class AssistantMemory {
 
     private static final String CREATE_FILES =
             "CREATE TABLE IF NOT EXISTS memory_files (file TEXT PRIMARY KEY)";
@@ -41,12 +44,22 @@ final class GiftMemory {
             "INSERT INTO memory_fts(file, line, role, terms, text) VALUES (?, ?, ?, ?, ?)";
     private static final String LIST_FILES =
             "SELECT file FROM memory_files ORDER BY file ASC";
+    private static final String DELETE_ENTRIES =
+            "DELETE FROM memory_fts WHERE file = ?";
+    private static final String DELETE_FILE =
+            "DELETE FROM memory_files WHERE file = ?";
+    /** Editable notes reuse the archive table as one row per file {@code note:<id>}. */
+    private static final String LIST_NOTES =
+            "SELECT file, text FROM memory_fts WHERE role = 'note' AND file LIKE 'note:%' "
+                    + "ORDER BY file ASC";
     private static final String SEARCH =
             "SELECT file, line, role, text, matchinfo(memory_fts, 'pcnalx') FROM memory_fts "
                     + "WHERE memory_fts MATCH ?";
 
     /** Position of the only indexed column in the FTS table above. */
     private static final int TERMS_COLUMN = 3;
+    static final String NOTE_PREFIX = "note:";
+    private static final String NOTE_ROLE = "note";
     private static final double BM25_K1 = 1.2;
     private static final double BM25_B = 0.75;
 
@@ -60,7 +73,7 @@ final class GiftMemory {
     private final CraftStore store;
     private SQLiteDatabase db;
 
-    GiftMemory(CraftStore store) {
+    AssistantMemory(CraftStore store) {
         this.store = store;
     }
 
@@ -92,6 +105,28 @@ final class GiftMemory {
             this.role = role;
             this.text = text;
             this.score = score;
+        }
+    }
+
+    /** An editable note stored under {@code note:<id>}, independent of the JSONL archives. */
+    static final class Note {
+        final String id;
+        final String text;
+
+        Note(String id, String text) {
+            this.id = id;
+            this.text = text;
+        }
+    }
+
+    /** Result of a note write: the stored note and whether it replaced an existing one. */
+    static final class NoteWrite {
+        final Note note;
+        final boolean updated;
+
+        NoteWrite(Note note, boolean updated) {
+            this.note = note;
+            this.updated = updated;
         }
     }
 
@@ -140,6 +175,93 @@ final class GiftMemory {
             }
         }
         return files;
+    }
+
+    /**
+     * Stores one note as a single indexed row {@code note:<id>}. A missing id mints one; an id that
+     * is already indexed has its old row and marker replaced in the same transaction.
+     */
+    synchronized NoteWrite writeNote(String id, String text, List<String> terms) throws IOException {
+        String noteId = id == null ? UUID.randomUUID().toString() : id;
+        String file = NOTE_PREFIX + noteId;
+        SQLiteDatabase database = database();
+        boolean updated = false;
+        database.beginTransaction();
+        try {
+            if (id != null) {
+                updated = isIndexed(database, file);
+                if (updated) {
+                    delete(database, file);
+                }
+            }
+            SQLiteStatement insert = database.compileStatement(INSERT_ENTRY);
+            try {
+                insert.bindString(1, file);
+                insert.bindLong(2, 1);
+                insert.bindString(3, NOTE_ROLE);
+                insert.bindString(4, joinTerms(terms));
+                insert.bindString(5, text);
+                insert.executeInsert();
+            } finally {
+                insert.close();
+            }
+            SQLiteStatement mark = database.compileStatement(INSERT_FILE);
+            try {
+                mark.bindString(1, file);
+                mark.executeInsert();
+            } finally {
+                mark.close();
+            }
+            database.setTransactionSuccessful();
+        } finally {
+            database.endTransaction();
+        }
+        return new NoteWrite(new Note(noteId, text), updated);
+    }
+
+    synchronized List<Note> listNotes() throws IOException {
+        List<Note> notes = new ArrayList<>();
+        try (Cursor cursor = database().rawQuery(LIST_NOTES, null)) {
+            while (cursor.moveToNext()) {
+                String file = cursor.getString(0);
+                notes.add(new Note(file.substring(NOTE_PREFIX.length()), cursor.getString(1)));
+            }
+        }
+        return notes;
+    }
+
+    /** Drops a note's indexed row and file marker together; false when the note was not indexed. */
+    synchronized boolean removeNote(String id) throws IOException {
+        SQLiteDatabase database = database();
+        database.beginTransaction();
+        try {
+            boolean removed = delete(database, NOTE_PREFIX + id);
+            database.setTransactionSuccessful();
+            return removed;
+        } finally {
+            database.endTransaction();
+        }
+    }
+
+    /** Deletes every indexed row for {@code file} plus its marker; true when anything was removed. */
+    private static boolean delete(SQLiteDatabase database, String file) {
+        SQLiteStatement entries = database.compileStatement(DELETE_ENTRIES);
+        int rows;
+        try {
+            entries.bindString(1, file);
+            rows = entries.executeUpdateDelete();
+        } finally {
+            entries.close();
+        }
+        SQLiteStatement marker = database.compileStatement(DELETE_FILE);
+        int markers;
+        try {
+            marker.bindString(1, file);
+            markers = marker.executeUpdateDelete();
+        } finally {
+            marker.close();
+        }
+        return rows > 0 || markers > 0;
     }
 
     /**

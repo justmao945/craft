@@ -64,7 +64,22 @@ export async function searchMemory(query: string) {
   if (!terms.length) return []
   await ensureIndex()
   const results = await generalStore.searchMemory(terms, 8)
-  return results.map(({ text, ...result }) => ({ ...result, snippet: snippet(text, terms) }))
+  return results.map(({ file, line, role, text, score }) => file.startsWith('note:')
+    ? { kind: 'note' as const, id: file.slice(5), text, score }
+    : { kind: 'archive' as const, file, line, role, score, snippet: snippet(text, terms) })
+}
+
+/** Explicit memories are independent editable documents, never synthetic chat archives. */
+export async function writeMemory(text: string, id?: string) {
+  return generalStore.writeMemory(text, memoryTerms(text), id)
+}
+
+export async function listMemory() {
+  return { notes: await generalStore.listMemoryNotes() }
+}
+
+export async function removeMemory(id: string) {
+  return { ok: await generalStore.removeMemory(id) }
 }
 
 /** Read lossless source around a hit: offset=max(1, hit.line-3), limit≈12. */

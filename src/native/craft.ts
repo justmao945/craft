@@ -18,6 +18,11 @@ export interface MemorySearchHit {
   score: number
 }
 
+export interface MemoryNote {
+  id: string
+  text: string
+}
+
 export interface CraftGiftPlugin {
   getStorageStatus(): Promise<StorageStatus>
   requestStorageAccess(): Promise<{ ok: boolean }>
@@ -56,6 +61,9 @@ export interface CraftGiftPlugin {
   indexGeneralMemory(options: { file: string; entries: MemoryIndexEntry[] }): Promise<{ ok: boolean }>
   listGeneralMemoryFiles(): Promise<{ files: string[] }>
   searchGeneralMemory(options: { terms: string[]; limit: number }): Promise<{ results: MemorySearchHit[] }>
+  writeGeneralMemory(options: { id?: string; text: string; terms: string[] }): Promise<{ note: MemoryNote; updated: boolean }>
+  listGeneralMemoryNotes(): Promise<{ notes: MemoryNote[] }>
+  removeGeneralMemory(options: { id: string }): Promise<{ ok: boolean }>
   getSession(): Promise<{ json: string }>
   saveSession(options: { json: string }): Promise<{ ok: boolean }>
   setAgentConfig(options: AgentConfig): Promise<{ ok: boolean }>
@@ -311,6 +319,18 @@ export const generalStore = {
 
   async searchMemory(terms: string[], limit: number): Promise<MemorySearchHit[]> {
     return (await bridge.gift.searchGeneralMemory({ terms, limit })).results
+  },
+
+  async writeMemory(text: string, terms: string[], id?: string): Promise<{ note: MemoryNote; updated: boolean }> {
+    return bridge.gift.writeGeneralMemory({ id, text, terms })
+  },
+
+  async listMemoryNotes(): Promise<MemoryNote[]> {
+    return (await bridge.gift.listGeneralMemoryNotes()).notes
+  },
+
+  async removeMemory(id: string): Promise<boolean> {
+    return (await bridge.gift.removeGeneralMemory({ id })).ok
   },
 }
 

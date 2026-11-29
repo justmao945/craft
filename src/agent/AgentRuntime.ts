@@ -2,7 +2,7 @@ import { compileProject } from '../compiler/compiler'
 import { generalStore, giftStore, runtime } from '../native/craft'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
-import { readMemory, searchMemory } from './memory'
+import { listMemory, readMemory, removeMemory, searchMemory, writeMemory } from './memory'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
@@ -371,6 +371,12 @@ export class AgentRuntime {
             return { results: await searchMemory(stringArgument(args, 'query')) }
           case 'read':
             return readMemory(stringArgument(args, 'file'), optionalNumber(args, 'offset'), optionalNumber(args, 'limit'))
+          case 'write':
+            return writeMemory(stringArgument(args, 'text'), optionalString(args, 'id'))
+          case 'list':
+            return listMemory()
+          case 'remove':
+            return removeMemory(stringArgument(args, 'id'))
           default:
             throw new Error('Unknown memory action')
         }

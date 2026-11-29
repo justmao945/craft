@@ -251,6 +251,21 @@ public class CraftGiftPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void writeGeneralMemory(PluginCall call) {
+        SessionBridge.writeGeneralMemory(store, call);
+    }
+
+    @PluginMethod
+    public void listGeneralMemoryNotes(PluginCall call) {
+        SessionBridge.listGeneralMemoryNotes(store, call);
+    }
+
+    @PluginMethod
+    public void removeGeneralMemory(PluginCall call) {
+        SessionBridge.removeGeneralMemory(store, call);
+    }
+
+    @PluginMethod
     public void getSession(PluginCall call) {
         SessionBridge.getSession(store, call);
     }

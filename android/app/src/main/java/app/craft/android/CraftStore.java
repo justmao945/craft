@@ -42,7 +42,7 @@ import java.util.List;
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
  * {@link GiftRegistry}, {@link GiftWorkspace}, {@link GiftHistory}, {@link GiftSessions},
- * {@link GiftMemory}, {@link GiftLifecycle} and {@link StoreIo}. Public synchronized methods keep
+ * {@link AssistantMemory}, {@link GiftLifecycle} and {@link StoreIo}. Public synchronized methods keep
  * locking on the store instance, exactly as before the split.
  */
 public class CraftStore {
@@ -143,7 +143,7 @@ public class CraftStore {
     final GiftWorkspace workspace;
     final GiftHistory history;
     final GiftSessions sessions;
-    final GiftMemory memory;
+    final AssistantMemory memory;
     final GiftLifecycle lifecycle;
 
     public CraftStore(Context context) {
@@ -152,7 +152,7 @@ public class CraftStore {
         workspace = new GiftWorkspace(this);
         history = new GiftHistory(this);
         sessions = new GiftSessions(this);
-        memory = new GiftMemory(this);
+        memory = new AssistantMemory(this);
         lifecycle = new GiftLifecycle(this);
         if (hasStorageAccess(context) && !rootDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -320,7 +320,7 @@ public class CraftStore {
     }
 
     /** Indexes one general archive unless it was already indexed; all inserts share one transaction. */
-    public synchronized boolean indexGeneralMemory(String file, List<GiftMemory.Entry> entries) throws IOException {
+    public synchronized boolean indexGeneralMemory(String file, List<AssistantMemory.Entry> entries) throws IOException {
         return memory.index(file, entries);
     }
 
@@ -329,8 +329,23 @@ public class CraftStore {
         return memory.listFiles();
     }
 
-    public synchronized List<GiftMemory.Hit> searchGeneralMemory(List<String> terms, int limit) throws IOException {
+    public synchronized List<AssistantMemory.Hit> searchGeneralMemory(List<String> terms, int limit) throws IOException {
         return memory.search(terms, limit);
+    }
+
+    /** Stores one editable note in the memory index; an empty id mints one, an existing id replaces it. */
+    public synchronized AssistantMemory.NoteWrite writeGeneralMemory(String id, String text, List<String> terms) throws IOException {
+        return memory.writeNote(id, text, terms);
+    }
+
+    /** Every editable note, independent of the archive files listed by {@link #listGeneralMemoryFiles()}. */
+    public synchronized List<AssistantMemory.Note> listGeneralMemoryNotes() throws IOException {
+        return memory.listNotes();
+    }
+
+    /** Removes one note's index row and marker; false when no such note was indexed. */
+    public synchronized boolean removeGeneralMemory(String id) throws IOException {
+        return memory.removeNote(id);
     }
 
     public synchronized String readSession() throws IOException {
