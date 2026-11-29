@@ -1,7 +1,7 @@
 # Square work contract (Craft)
 
 ## Goal
-Author ONE finished Gift ("work") that ships inside Craft's 广场 (Square). Users tap it to run it
+Author ONE finished Gift ("work") that ships inside Craft's Square. Users tap it to run it
 as-is, or build on it with the coding agent. It must be a polished, complete, real app — not a demo stub.
 
 ## Files (create only these; never touch anything else in the repo)
@@ -74,7 +74,7 @@ catalog / i18n entries are generated or maintained by the host, not by the work'
    $ANDROID_SDK_ROOT/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    $ANDROID_SDK_ROOT/platform-tools/adb shell am start -n app.craft.android/.MainActivity
    ```
-   In the app: drawer (☰) → 广场 → tap your work → 运行. Drive every flow with real input
+   In the app: drawer (☰) → Square → tap your work → Run. Drive every flow with real input
    (`adb shell input tap|text|keyevent`; `input text` is ASCII only, use `%s` for spaces) and
    read screenshots with `adb exec-out screencap -p > /tmp/<id>-1.png`. Reload by closing and
    running the work again to prove persistence; check `Documents/Craft/square-<id>/` storage when
