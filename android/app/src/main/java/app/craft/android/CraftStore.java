@@ -19,9 +19,10 @@ import java.util.List;
  * File-backed storage for Craft gifts, all under the public Documents directory:
  *
  *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
- *   Documents/Craft/craft.db                         structured store: conversation events, model
- *                                                    context snapshots and general memory index
+ *   Documents/Craft/craft.db                         assistant structured store: conversation
+ *                                                    events, model context snapshot and general memory index
  *   Documents/Craft/<giftId>/workspace/**             live workspace source files (git repo)
+ *   Documents/Craft/<giftId>/context.jsonl            Gift development model context (JSONL)
  *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
  *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds
  *   Documents/Craft/<giftId>/draft.json               { buildId }
@@ -31,7 +32,8 @@ import java.util.List;
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
  * Layers: a Square bundle is an installable package; release.json + builds/<id> are the installed
- * Gift; workspace/ and snapshots/ are the development project; its conversation lives in craft.db.
+ * Gift; workspace/ and snapshots/ are the development project; its model context lives in
+ * <giftId>/context.jsonl, while craft.db holds assistant state only.
  * Uninstalling removes only the release, deleting the project leaves an installed Gift runnable.
  * Shared files survive uninstall and are never deleted by Craft except for an explicit Gift deletion.
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
@@ -58,6 +60,8 @@ public class CraftStore {
     static final String RELEASE_POINTER = "release.json";
     static final String AGENT_CONFIG_FILE = "agent-config.json";
     static final String SESSION_FILE = "session.json";
+    /** Per-Gift development model context; JSONL, one model message batch per line. */
+    static final String MODEL_CONTEXT_FILE = "context.jsonl";
     static final String META_FILE = "meta.json";
     static final String BUILD_JS = "app.js";
     static final String BUILD_CSS = "app.css";
@@ -257,45 +261,49 @@ public class CraftStore {
         workspace.writeGeneralFile(path, content);
     }
 
-    // ---------------------------------------------------------- conversation
+    // ----------------------------------------------------------- conversation
 
     /**
-     * Appends one conversation event. giftId null means the general conversation. Replaying the
-     * same event id returns its existing seq. A general event carrying memory is indexed for
-     * long-term search in the same transaction.
+     * Appends one assistant conversation event. Replaying the same event id returns its existing
+     * seq. An event carrying memory is indexed for long-term search in the same transaction.
      */
-    public synchronized long appendConversationEvent(String giftId, String eventId, long createdAt,
+    public synchronized long appendConversationEvent(String eventId, long createdAt,
                                                      JSONObject ui, String model, AssistantMemory.Entry memory)
             throws IOException, JSONException {
-        return events.append(giftId, eventId, createdAt, ui, model, memory);
+        return events.append(eventId, createdAt, ui, model, memory);
     }
 
     /** UI messages newest to oldest at the index level, returned oldest first. */
-    public synchronized EventStore.Page getConversationPage(String giftId, Long beforeSeq, int limit)
+    public synchronized EventStore.Page getConversationPage(Long beforeSeq, int limit)
             throws IOException, JSONException {
-        return events.page(giftId, beforeSeq, limit);
+        return events.page(beforeSeq, limit);
     }
 
-    /** The derived model snapshot plus every model line appended after it. */
-    public synchronized EventStore.Context getModelContext(String giftId) throws IOException {
-        return events.context(giftId);
+    /** The derived assistant model snapshot plus every model line appended after it. */
+    public synchronized EventStore.Context getModelContext() throws IOException {
+        return events.context();
     }
 
-    public synchronized void saveModelContext(String giftId, long lastSeq, String jsonl) throws IOException {
-        events.saveContext(giftId, lastSeq, jsonl);
+    public synchronized void saveModelContext(long lastSeq, String jsonl) throws IOException {
+        events.saveContext(lastSeq, jsonl);
     }
 
-    /** Deletes the conversation's events, snapshot and indexed event memories. */
-    public synchronized boolean deleteConversation(String giftId) throws IOException {
-        return events.delete(giftId);
+    /** A Gift's development model context; absent files read as empty. */
+    public synchronized String getGiftModelContext(String giftId) throws IOException {
+        return sessions.readGiftContext(giftId);
     }
 
-    /** Searches general event memories and notes; gift events are never indexed. */
+    /** Atomically replaces a Gift's development model context file. */
+    public synchronized void saveGiftModelContext(String giftId, String jsonl) throws IOException {
+        sessions.writeGiftContext(giftId, jsonl);
+    }
+
+    /** Searches assistant event memories and notes. */
     public synchronized List<AssistantMemory.Hit> searchGeneralMemory(List<String> terms, int limit) throws IOException {
         return memory.search(terms, limit);
     }
 
-    /** Raw general events around one memory hit, for the memory read tool. */
+    /** Raw assistant events around one memory hit, for the memory read tool. */
     public synchronized List<EventStore.Record> readGeneralMemory(long seq, int limit)
             throws IOException, JSONException {
         return events.readMemoryWindow(seq, limit);

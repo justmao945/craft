@@ -1,7 +1,7 @@
 /** Pure model-context helpers: JSONL codec, file edits and compaction cut points. No platform imports. */
 
-/** Status emitted while exact history is archived and a bounded text digest replaces it. */
-export const COMPACTION_STATUS = 'Archiving earlier context and building a text digest'
+/** Status emitted while a bounded text digest replaces earlier working-context messages. */
+export const COMPACTION_STATUS = 'Compacting earlier context and building a text digest'
 
 export interface ToolCall {
   id: string
@@ -10,7 +10,10 @@ export interface ToolCall {
   function: { name: string; arguments: string }
 }
 
-export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'file'; file_id: string }
 
 export type AssistantMessage = { role: 'assistant'; content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCall[] }
 
@@ -76,7 +79,7 @@ export function summarizeContext(messages: ModelMessage[], maxChars = 12_000): s
   const digest = blocks.join('\n\n')
   if (digest.length <= maxChars) return digest
   const head = Math.floor(maxChars / 3)
-  return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided; search/read the raw event history …]\n\n${digest.slice(-(maxChars - head))}`
+  return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided …]\n\n${digest.slice(-(maxChars - head))}`
 }
 
 /**

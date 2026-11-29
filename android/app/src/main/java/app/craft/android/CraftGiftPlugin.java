@@ -15,8 +15,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
  * Source control + storage bridge for Craft gifts: workspaces, immutable source
- * snapshots, immutable builds, draft/release pointers, conversation events, model context,
- * general memory and agent configuration.
+ * snapshots, immutable builds, draft/release pointers, assistant conversation events and model
+ * context, per-Gift model context, general memory and agent configuration.
  */
 @CapacitorPlugin(name = "CraftGift")
 public class CraftGiftPlugin extends Plugin {
@@ -187,8 +187,13 @@ public class CraftGiftPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void deleteConversation(PluginCall call) {
-        SessionBridge.deleteConversation(store, call);
+    public void getGiftModelContext(PluginCall call) {
+        SessionBridge.getGiftModelContext(store, call);
+    }
+
+    @PluginMethod
+    public void saveGiftModelContext(PluginCall call) {
+        SessionBridge.saveGiftModelContext(store, call);
     }
 
     @PluginMethod

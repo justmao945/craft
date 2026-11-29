@@ -3,8 +3,10 @@ import { STOP_MESSAGE } from './agent/modelClient'
 import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/hooks'
 import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
+import { assistantContextStore, giftContextStore } from './agent/contextStore'
+import type { ModelContextStore } from './agent/contextStore'
 import { appActive, onAppActiveChange } from './foreground'
-import { conversationStore, runtime } from './native/craft'
+import { generalStore, runtime } from './native/craft'
 import type { ChatMessage, Gift } from './types'
 
 export const GENERAL_KEY = '__general__'
@@ -52,7 +54,7 @@ export class Conversation {
   private firstSeq: number | undefined
   private deltaFrame: number | undefined
   private writeQueue: Promise<void> = Promise.resolve()
-  private readonly pendingEvents: AgentEvent[] = []
+  private contextStore: ModelContextStore | undefined
   private runtime: AgentRuntime | undefined
   private runtimeReady: Promise<AgentRuntime> | undefined
   private stopRequested = false
@@ -76,11 +78,8 @@ export class Conversation {
     },
     onGiftSelected: (gift) => {
       this.gift = gift
+      this.contextStore = giftContextStore(gift.id)
       this.owner.bound(this, gift)
-      const pending = this.pendingEvents.splice(0)
-      // Enqueue synchronously so every later tool/final event follows the binding events.
-      const flushing = pending.map((event) => this.persistEvent(event))
-      void Promise.all(flushing).catch((error: unknown) => console.error('Could not persist initial Gift events', error))
       this.owner.general().showWork(gift)
       this.emit()
     },
@@ -88,7 +87,7 @@ export class Conversation {
       ? this.requestConfirmation(action, kind)
       : this.owner.general().requestConfirmation(action, kind),
     onContext: async (jsonl, lastSeq) => {
-      if (this.gift || this.isGeneral) await conversationStore(this.gift?.id).saveModelContext(lastSeq, jsonl)
+      await this.contextStore?.save(jsonl, lastSeq)
     },
     beforePreview: () => this.awaitPreviewable(),
     onWork: (action, brief, gift) => this.owner.work(action, brief, gift),
@@ -103,6 +102,7 @@ export class Conversation {
     private readonly owner: Conversations,
   ) {
     this.gift = gift
+    this.contextStore = gift ? giftContextStore(gift.id) : unboundKey === GENERAL_KEY ? assistantContextStore : undefined
   }
 
   get key(): string {
@@ -117,11 +117,11 @@ export class Conversation {
     return !this.gift && this.unboundKey === NEW_GIFT_KEY
   }
 
-  /** Reads only the newest window; older UI events stay in SQLite until requested. */
+  /** Only the assistant has persisted UI messages; Gift work reports live in the assistant chat. */
   load(): Promise<void> {
     this.history ??= (async () => {
-      if (!this.gift && !this.isGeneral) return
-      const page = await conversationStore(this.gift?.id).page(undefined, 50)
+      if (!this.isGeneral) return
+      const page = await generalStore.page(undefined, 50)
       this.messages = page.messages
       this.hasOlder = page.hasOlder
       this.firstSeq = page.firstSeq
@@ -139,7 +139,7 @@ export class Conversation {
     this.loadingOlder = true
     this.emit()
     try {
-      const page = await conversationStore(this.gift?.id).page(this.firstSeq, 50)
+      const page = await generalStore.page(this.firstSeq, 50)
       this.messages = [...page.messages, ...this.messages]
       this.firstSeq = page.firstSeq ?? this.firstSeq
       this.hasOlder = page.hasOlder
@@ -259,17 +259,13 @@ export class Conversation {
   }
 
   private persistEvent(event: AgentEvent, message?: ChatMessage): Promise<number> {
-    if (this.isNew) {
-      this.pendingEvents.push(event)
-      return Promise.resolve(0)
-    }
-    if (!this.gift && !this.isGeneral) return Promise.resolve(0)
-    const store = conversationStore(this.gift?.id)
-    const memory = this.isGeneral && event.models?.length ? memoryForModels(event.models) : undefined
+    // Gift work has ephemeral UI state only; its model working set is checkpointed as JSONL.
+    if (!this.isGeneral) return Promise.resolve(0)
+    const memory = event.models?.length ? memoryForModels(event.models) : undefined
     let seq = 0
     const operation = this.writeQueue.then(async () => {
       const ui = event.ui ? message ?? { id: event.id, ...event.ui, createdAt: Date.now() } : undefined
-      seq = await store.appendEvent({
+      seq = await generalStore.appendEvent({
         id: event.id,
         createdAt: ui?.createdAt ?? Date.now(),
         ui,
@@ -314,9 +310,9 @@ export class Conversation {
     this.runtimeReady ??= (async () => {
       await this.load()
       const runtime = new AgentRuntime(this.hooks, this.gift, this.gift || this.isNew ? 'gift' : 'general')
-      if (this.gift || this.isGeneral) {
-        const context = await conversationStore(this.gift?.id).getModelContext()
-        runtime.restoreContext(context.snapshot, context.lastSeq, context.tail)
+      if (this.contextStore) {
+        const context = await this.contextStore.load()
+        runtime.restoreContext(context.jsonl, context.lastSeq, context.tail)
       }
       this.runtime = runtime
       return runtime

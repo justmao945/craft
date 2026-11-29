@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Bundle;
 import android.util.Base64;
+import android.util.Base64OutputStream;
 import android.util.TypedValue;
 import android.view.View;
 import android.webkit.ConsoleMessage;
@@ -23,7 +24,10 @@ import androidx.core.widget.ImageViewCompat;
 import androidx.webkit.WebSettingsCompat;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -48,6 +52,9 @@ public class PreviewActivity extends Activity {
 
     private static final String BASE_URL = "https://craft.local/";
     private static final int MAX_LOGS = 500;
+    /** Longest edge of an encoded screenshot; smaller captures keep their size. */
+    private static final int SCREENSHOT_MAX_EDGE = 1280;
+    private static final int SCREENSHOT_JPEG_QUALITY = 82;
 
     private static WeakReference<PreviewActivity> currentRef;
 
@@ -194,13 +201,57 @@ public class PreviewActivity extends Activity {
             callback.onResult(null);
             return;
         }
-        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        webView.draw(canvas);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, bos);
-        bitmap.recycle();
-        callback.onResult("data:image/png;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+        Bitmap rendered = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Bitmap scaled = null;
+        try {
+            Canvas canvas = new Canvas(rendered);
+            webView.draw(canvas);
+            scaled = scaleForScreenshot(rendered);
+            if (scaled != rendered) {
+                // Free the full-size frame before encoding the smaller copy.
+                rendered.recycle();
+            }
+            callback.onResult("data:image/jpeg;base64," + encodeJpegBase64(scaled));
+        } finally {
+            if (scaled != null && scaled != rendered) {
+                scaled.recycle();
+            }
+            rendered.recycle();
+        }
+    }
+
+    /** Downscales once to fit the longest-edge cap; the source itself is returned when it fits. */
+    private static Bitmap scaleForScreenshot(Bitmap source) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        int longest = Math.max(width, height);
+        if (longest <= SCREENSHOT_MAX_EDGE) {
+            return source;
+        }
+        float scale = SCREENSHOT_MAX_EDGE / (float) longest;
+        int scaledWidth = Math.max(1, Math.round(width * scale));
+        int scaledHeight = Math.max(1, Math.round(height * scale));
+        return Bitmap.createScaledBitmap(source, scaledWidth, scaledHeight, true);
+    }
+
+    /** Encodes JPEG straight into base64; only the ASCII result is copied into a string. */
+    private static String encodeJpegBase64(Bitmap bitmap) {
+        ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+        Base64OutputStream base64 = new Base64OutputStream(encoded, Base64.NO_WRAP);
+        try {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, SCREENSHOT_JPEG_QUALITY, base64);
+        } finally {
+            try {
+                base64.close(); // flush the final base64 quantum into the byte stream
+            } catch (IOException ignored) {
+                // A ByteArrayOutputStream close cannot fail; the bytes already live in memory.
+            }
+        }
+        try {
+            return encoded.toString(StandardCharsets.US_ASCII.name());
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException("US-ASCII is always supported", e);
+        }
     }
 
     /** Must be called on the UI thread. Resolves with the raw JSON result text. */

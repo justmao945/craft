@@ -7,12 +7,32 @@ import java.security.GeneralSecurityException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** UI session and agent configuration, stored as JSON files in the Craft root. */
+/**
+ * UI session, agent configuration and per-Gift model context, stored as JSON files in the Craft
+ * root. Gift model context lives at {@code <giftId>/context.jsonl} and never enters craft.db.
+ */
 final class GiftSessions {
     private final CraftStore store;
 
     GiftSessions(CraftStore store) {
         this.store = store;
+    }
+
+    /** A registered Gift's development model context; a missing file reads as empty. */
+    public String readGiftContext(String giftId) throws IOException {
+        File file = giftContextFile(giftId);
+        return file.isFile() ? StoreIo.readString(file) : "";
+    }
+
+    /** Atomically replaces a registered Gift's development model context. */
+    public void writeGiftContext(String giftId, String jsonl) throws IOException {
+        StoreIo.atomicWriteString(giftContextFile(giftId), jsonl);
+    }
+
+    /** Validates the id and registration before resolving a path under the Gift directory. */
+    private File giftContextFile(String giftId) throws IOException {
+        store.requireGift(giftId);
+        return new File(store.giftDir(giftId), CraftStore.MODEL_CONTEXT_FILE);
     }
 
     public String readSession() throws IOException {

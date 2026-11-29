@@ -7,9 +7,10 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * The single structured store, {@code Documents/Craft/craft.db}: conversation events, model
- * context snapshots and the general memory FTS index. Opened lazily; WAL, foreign keys and the
- * schema are applied once per process.
+ * The single structured store, {@code Documents/Craft/craft.db}: assistant conversation events,
+ * the single assistant model-context snapshot and the general memory FTS index. Gift development
+ * conversations live outside craft.db, in {@code <giftId>/context.jsonl}. Opened lazily; WAL,
+ * foreign keys and the schema are applied once per process.
  */
 final class CraftDatabase {
     static final String DB_FILE = "craft.db";
@@ -17,17 +18,15 @@ final class CraftDatabase {
     private static final String CREATE_EVENTS =
             "CREATE TABLE IF NOT EXISTS events ("
                     + "seq INTEGER PRIMARY KEY AUTOINCREMENT, "
-                    + "conversation_id TEXT NOT NULL, "
                     + "event_id TEXT NOT NULL UNIQUE, "
                     + "role TEXT NOT NULL, "
                     + "created_at INTEGER NOT NULL, "
                     + "ui_json TEXT, "
                     + "model_json TEXT)";
-    private static final String CREATE_EVENTS_INDEX =
-            "CREATE INDEX IF NOT EXISTS events_conversation_seq ON events(conversation_id, seq)";
+    /** One assistant state row; the fixed id keeps a single snapshot per database. */
     private static final String CREATE_SNAPSHOTS =
             "CREATE TABLE IF NOT EXISTS context_snapshots ("
-                    + "conversation_id TEXT PRIMARY KEY, "
+                    + "id INTEGER PRIMARY KEY CHECK (id = 1), "
                     + "last_seq INTEGER NOT NULL, "
                     + "payload TEXT NOT NULL)";
     /** Only terms is indexed; the other columns are returned for the rows that match. */
@@ -59,7 +58,6 @@ final class CraftDatabase {
             // Applied to every pooled connection, not just the one that ran a pragma.
             opened.setForeignKeyConstraintsEnabled(true);
             opened.execSQL(CREATE_EVENTS);
-            opened.execSQL(CREATE_EVENTS_INDEX);
             opened.execSQL(CREATE_SNAPSHOTS);
             opened.execSQL(CREATE_MEMORY);
         } catch (RuntimeException e) {

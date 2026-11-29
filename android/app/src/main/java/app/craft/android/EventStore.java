@@ -14,38 +14,34 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Conversation events and model-context snapshots in craft.db.
+ * Assistant conversation events and the derived model-context snapshot in craft.db.
  *
- * <p>One event carries an optional complete UI message, an optional {@code ModelMessage[]} JSON
- * string, or both. The general conversation uses {@link #GENERAL_CONVERSATION}; gift events never
- * enter the long-term memory index. Events are append-only and ordered by seq.
+ * <p>Only assistant events are stored here; a Gift's model working context lives in
+ * {@code <giftId>/context.jsonl} and never enters craft.db. One event carries an optional complete
+ * UI message, an optional {@code ModelMessage[]} JSON string, or both. Every event that supplies
+ * memory is indexed for long-term search in the same transaction. Events are append-only and
+ * ordered by seq.
  */
 final class EventStore {
-    /** Internal id of the general conversation; the public API omits giftId instead. */
-    static final String GENERAL_CONVERSATION = "__general__";
-
     private static final String INSERT_EVENT =
-            "INSERT INTO events(conversation_id, event_id, role, created_at, ui_json, model_json) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)";
+            "INSERT INTO events(event_id, role, created_at, ui_json, model_json) "
+                    + "VALUES (?, ?, ?, ?, ?)";
     private static final String FIND_EVENT = "SELECT seq FROM events WHERE event_id = ? LIMIT 1";
     private static final String UI_PAGE_HEAD =
-            "SELECT seq, ui_json FROM events WHERE conversation_id = ? AND ui_json IS NOT NULL";
+            "SELECT seq, ui_json FROM events WHERE ui_json IS NOT NULL";
     private static final String UI_PAGE_TAIL = " ORDER BY seq DESC LIMIT ?";
     private static final String HAS_OLDER =
-            "SELECT 1 FROM events WHERE conversation_id = ? AND ui_json IS NOT NULL AND seq < ? LIMIT 1";
+            "SELECT 1 FROM events WHERE ui_json IS NOT NULL AND seq < ? LIMIT 1";
     private static final String READ_SNAPSHOT =
-            "SELECT last_seq, payload FROM context_snapshots WHERE conversation_id = ? LIMIT 1";
+            "SELECT last_seq, payload FROM context_snapshots WHERE id = 1 LIMIT 1";
     private static final String UPSERT_SNAPSHOT =
-            "INSERT OR REPLACE INTO context_snapshots(conversation_id, last_seq, payload) VALUES (?, ?, ?)";
+            "INSERT OR REPLACE INTO context_snapshots(id, last_seq, payload) VALUES (1, ?, ?)";
     private static final String READ_TAIL =
-            "SELECT model_json FROM events WHERE conversation_id = ? AND seq > ? "
+            "SELECT model_json FROM events WHERE seq > ? "
                     + "AND model_json IS NOT NULL AND model_json <> '' ORDER BY seq ASC";
-    private static final String DELETE_EVENTS = "DELETE FROM events WHERE conversation_id = ?";
-    private static final String DELETE_SNAPSHOT = "DELETE FROM context_snapshots WHERE conversation_id = ?";
-    private static final String CONVERSATION_SEQS = "SELECT seq FROM events WHERE conversation_id = ?";
     private static final String READ_MEMORY_WINDOW =
             "SELECT seq, event_id, role, model_json, ui_json FROM events "
-                    + "WHERE conversation_id = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC";
+                    + "WHERE seq BETWEEN ? AND ? ORDER BY seq ASC";
 
     private final CraftStore store;
 
@@ -79,7 +75,7 @@ final class EventStore {
         }
     }
 
-    /** One raw general event around a memory hit. */
+    /** One raw assistant event around a memory hit. */
     static final class Record {
         final long seq;
         final String id;
@@ -97,9 +93,8 @@ final class EventStore {
     }
 
     /** Appends one event; replaying the same event id returns its existing seq. */
-    synchronized long append(String giftId, String eventId, long createdAt, JSONObject ui, String model,
+    synchronized long append(String eventId, long createdAt, JSONObject ui, String model,
                              AssistantMemory.Entry memory) throws IOException, JSONException {
-        String conversationId = conversationOf(giftId);
         String role = roleOf(ui, model, memory);
         String uiJson = ui == null ? null : ui.toString();
         SQLiteDatabase db = store.database.database();
@@ -113,25 +108,24 @@ final class EventStore {
             SQLiteStatement insert = db.compileStatement(INSERT_EVENT);
             long seq;
             try {
-                insert.bindString(1, conversationId);
-                insert.bindString(2, eventId);
-                insert.bindString(3, role);
-                insert.bindLong(4, createdAt);
+                insert.bindString(1, eventId);
+                insert.bindString(2, role);
+                insert.bindLong(3, createdAt);
                 if (uiJson == null) {
-                    insert.bindNull(5);
+                    insert.bindNull(4);
                 } else {
-                    insert.bindString(5, uiJson);
+                    insert.bindString(4, uiJson);
                 }
                 if (model == null) {
-                    insert.bindNull(6);
+                    insert.bindNull(5);
                 } else {
-                    insert.bindString(6, model);
+                    insert.bindString(5, model);
                 }
                 seq = insert.executeInsert();
             } finally {
                 insert.close();
             }
-            if (memory != null && GENERAL_CONVERSATION.equals(conversationId)) {
+            if (memory != null) {
                 store.memory.insertEventMemory(db, seq, memory);
             }
             db.setTransactionSuccessful();
@@ -142,16 +136,15 @@ final class EventStore {
     }
 
     /** UI messages only, newest seq first in the database and oldest first in the result. */
-    synchronized Page page(String giftId, Long beforeSeq, int limit) throws IOException, JSONException {
-        String conversationId = conversationOf(giftId);
+    synchronized Page page(Long beforeSeq, int limit) throws IOException, JSONException {
         SQLiteDatabase db = store.database.database();
         boolean bounded = beforeSeq != null;
         String sql = UI_PAGE_HEAD + (bounded ? " AND seq < ?" : "") + UI_PAGE_TAIL;
         List<JSONObject> messages = new ArrayList<>();
         List<Long> seqs = new ArrayList<>();
         try (Cursor cursor = bounded
-                ? db.rawQuery(sql, new String[]{conversationId, Long.toString(beforeSeq), Integer.toString(limit)})
-                : db.rawQuery(sql, new String[]{conversationId, Integer.toString(limit)})) {
+                ? db.rawQuery(sql, new String[]{Long.toString(beforeSeq), Integer.toString(limit)})
+                : db.rawQuery(sql, new String[]{Integer.toString(limit)})) {
             while (cursor.moveToNext()) {
                 seqs.add(cursor.getLong(0));
                 messages.add(new JSONObject(cursor.getString(1)));
@@ -160,23 +153,22 @@ final class EventStore {
         Collections.reverse(seqs);
         Collections.reverse(messages);
         Long firstSeq = seqs.isEmpty() ? null : seqs.get(0);
-        boolean hasOlder = firstSeq != null && hasOlder(db, conversationId, firstSeq);
+        boolean hasOlder = firstSeq != null && hasOlder(db, firstSeq);
         return new Page(messages, hasOlder, firstSeq);
     }
 
-    synchronized Context context(String giftId) throws IOException {
-        String conversationId = conversationOf(giftId);
+    synchronized Context context() throws IOException {
         SQLiteDatabase db = store.database.database();
         String snapshot = "";
         long lastSeq = 0;
-        try (Cursor cursor = db.rawQuery(READ_SNAPSHOT, new String[]{conversationId})) {
+        try (Cursor cursor = db.rawQuery(READ_SNAPSHOT, null)) {
             if (cursor.moveToFirst()) {
                 lastSeq = cursor.getLong(0);
                 snapshot = cursor.getString(1);
             }
         }
         List<String> tail = new ArrayList<>();
-        try (Cursor cursor = db.rawQuery(READ_TAIL, new String[]{conversationId, Long.toString(lastSeq)})) {
+        try (Cursor cursor = db.rawQuery(READ_TAIL, new String[]{Long.toString(lastSeq)})) {
             while (cursor.moveToNext()) {
                 tail.add(cursor.getString(0));
             }
@@ -184,57 +176,19 @@ final class EventStore {
         return new Context(snapshot, lastSeq, tail);
     }
 
-    synchronized void saveContext(String giftId, long lastSeq, String jsonl) throws IOException {
-        String conversationId = conversationOf(giftId);
+    synchronized void saveContext(long lastSeq, String jsonl) throws IOException {
         SQLiteDatabase db = store.database.database();
         SQLiteStatement upsert = db.compileStatement(UPSERT_SNAPSHOT);
         try {
-            upsert.bindString(1, conversationId);
-            upsert.bindLong(2, lastSeq);
-            upsert.bindString(3, jsonl);
+            upsert.bindLong(1, lastSeq);
+            upsert.bindString(2, jsonl);
             upsert.executeInsert();
         } finally {
             upsert.close();
         }
     }
 
-    /** Removes a conversation's events, snapshot and every memory row indexed from its events. */
-    synchronized boolean delete(String giftId) throws IOException {
-        String conversationId = conversationOf(giftId);
-        SQLiteDatabase db = store.database.database();
-        db.beginTransaction();
-        try {
-            List<Long> seqs = new ArrayList<>();
-            try (Cursor cursor = db.rawQuery(CONVERSATION_SEQS, new String[]{conversationId})) {
-                while (cursor.moveToNext()) {
-                    seqs.add(cursor.getLong(0));
-                }
-            }
-            if (GENERAL_CONVERSATION.equals(conversationId) && !seqs.isEmpty()) {
-                store.memory.deleteEventMemories(db, seqs);
-            }
-            SQLiteStatement events = db.compileStatement(DELETE_EVENTS);
-            try {
-                events.bindString(1, conversationId);
-                events.executeUpdateDelete();
-            } finally {
-                events.close();
-            }
-            SQLiteStatement snapshot = db.compileStatement(DELETE_SNAPSHOT);
-            try {
-                snapshot.bindString(1, conversationId);
-                snapshot.executeUpdateDelete();
-            } finally {
-                snapshot.close();
-            }
-            db.setTransactionSuccessful();
-            return true;
-        } finally {
-            db.endTransaction();
-        }
-    }
-
-    /** Raw general events in a window of {@code limit} events around {@code seq}, oldest first. */
+    /** Raw assistant events in a window of {@code limit} events around {@code seq}, oldest first. */
     synchronized List<Record> readMemoryWindow(long seq, int limit) throws IOException, JSONException {
         long before = (limit - 1) / 2;
         long start = Math.max(1, seq - before);
@@ -245,7 +199,7 @@ final class EventStore {
         List<Record> records = new ArrayList<>();
         SQLiteDatabase db = store.database.database();
         try (Cursor cursor = db.rawQuery(READ_MEMORY_WINDOW, new String[]{
-                GENERAL_CONVERSATION, Long.toString(start), Long.toString(end)})) {
+                Long.toString(start), Long.toString(end)})) {
             while (cursor.moveToNext()) {
                 String uiJson = cursor.getString(4);
                 records.add(new Record(
@@ -259,21 +213,14 @@ final class EventStore {
         return records;
     }
 
-    static String conversationOf(String giftId) {
-        if (giftId == null || giftId.isEmpty() || GENERAL_CONVERSATION.equals(giftId)) {
-            return GENERAL_CONVERSATION;
-        }
-        return giftId;
-    }
-
     private static Long findEvent(SQLiteDatabase db, String eventId) {
         try (Cursor cursor = db.rawQuery(FIND_EVENT, new String[]{eventId})) {
             return cursor.moveToFirst() ? cursor.getLong(0) : null;
         }
     }
 
-    private static boolean hasOlder(SQLiteDatabase db, String conversationId, long firstSeq) {
-        try (Cursor cursor = db.rawQuery(HAS_OLDER, new String[]{conversationId, Long.toString(firstSeq)})) {
+    private static boolean hasOlder(SQLiteDatabase db, long firstSeq) {
+        try (Cursor cursor = db.rawQuery(HAS_OLDER, new String[]{Long.toString(firstSeq)})) {
             return cursor.moveToFirst();
         }
     }

@@ -10,7 +10,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Agent configuration, conversation events, model context, memory and session plugin methods. */
+/** Assistant conversation, model context and memory, Gift model context and session plugin methods. */
 final class SessionBridge {
     private SessionBridge() {
     }
@@ -52,7 +52,6 @@ final class SessionBridge {
 
     static void appendConversationEvent(CraftStore store, PluginCall call) {
         try {
-            String giftId = giftId(call);
             String id = nonBlankString(call, "id", "id");
             Long createdAt = optionalLong(call, "createdAt", "createdAt", 1);
             if (createdAt == null) {
@@ -64,7 +63,7 @@ final class SessionBridge {
                 throw new IllegalArgumentException("ui or model is required");
             }
             AssistantMemory.Entry memory = memory(call);
-            long seq = store.appendConversationEvent(giftId, id, createdAt, ui, model, memory);
+            long seq = store.appendConversationEvent(id, createdAt, ui, model, memory);
             call.resolve(new JSObject().put("seq", seq));
         } catch (IllegalArgumentException e) {
             call.reject(e.getMessage());
@@ -75,10 +74,9 @@ final class SessionBridge {
 
     static void getConversationPage(CraftStore store, PluginCall call) {
         try {
-            String giftId = giftId(call);
             Long beforeSeq = optionalLong(call, "beforeSeq", "beforeSeq", 1);
             int limit = limit(call);
-            EventStore.Page page = store.getConversationPage(giftId, beforeSeq, limit);
+            EventStore.Page page = store.getConversationPage(beforeSeq, limit);
             JSONArray messages = new JSONArray();
             for (JSONObject message : page.messages) {
                 messages.put(message);
@@ -99,7 +97,7 @@ final class SessionBridge {
 
     static void getModelContext(CraftStore store, PluginCall call) {
         try {
-            EventStore.Context context = store.getModelContext(giftId(call));
+            EventStore.Context context = store.getModelContext();
             JSONArray tail = new JSONArray();
             for (String line : context.tail) {
                 tail.put(line);
@@ -108,8 +106,6 @@ final class SessionBridge {
                     .put("snapshot", context.snapshot)
                     .put("lastSeq", context.lastSeq)
                     .put("tail", tail));
-        } catch (IllegalArgumentException e) {
-            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not read model context: " + e.getMessage(), e);
         }
@@ -117,7 +113,6 @@ final class SessionBridge {
 
     static void saveModelContext(CraftStore store, PluginCall call) {
         try {
-            String giftId = giftId(call);
             Long lastSeq = optionalLong(call, "lastSeq", "lastSeq", 0);
             if (lastSeq == null) {
                 throw new IllegalArgumentException("lastSeq is required");
@@ -126,7 +121,7 @@ final class SessionBridge {
             if (jsonl == null) {
                 throw new IllegalArgumentException("jsonl is required");
             }
-            store.saveModelContext(giftId, lastSeq, jsonl);
+            store.saveModelContext(lastSeq, jsonl);
             call.resolve(new JSObject().put("ok", true));
         } catch (IllegalArgumentException e) {
             call.reject(e.getMessage());
@@ -135,17 +130,30 @@ final class SessionBridge {
         }
     }
 
-    static void deleteConversation(CraftStore store, PluginCall call) {
+    static void getGiftModelContext(CraftStore store, PluginCall call) {
         try {
             String giftId = giftId(call);
-            if (giftId == null) {
-                throw new IllegalArgumentException("giftId is required");
-            }
-            call.resolve(new JSObject().put("ok", store.deleteConversation(giftId)));
+            call.resolve(new JSObject().put("jsonl", store.getGiftModelContext(giftId)));
         } catch (IllegalArgumentException e) {
             call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not delete conversation: " + e.getMessage(), e);
+            call.reject("Could not read Gift model context: " + e.getMessage(), e);
+        }
+    }
+
+    static void saveGiftModelContext(CraftStore store, PluginCall call) {
+        try {
+            String giftId = giftId(call);
+            String jsonl = optionalString(call, "jsonl", "jsonl");
+            if (jsonl == null) {
+                throw new IllegalArgumentException("jsonl is required");
+            }
+            store.saveGiftModelContext(giftId, jsonl);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        } catch (Exception e) {
+            call.reject("Could not save Gift model context: " + e.getMessage(), e);
         }
     }
 
@@ -271,17 +279,10 @@ final class SessionBridge {
         }
     }
 
-    /** Null means the general conversation; an explicit __general__ is the same target. */
+    /** A required Gift id for Gift-scoped methods; registration is validated by the store. */
     private static String giftId(PluginCall call) {
-        String giftId = optionalString(call, "giftId", "giftId");
-        if (giftId == null) {
-            return null;
-        }
-        giftId = giftId.trim();
-        if (giftId.isEmpty()) {
-            throw new IllegalArgumentException("giftId must not be empty");
-        }
-        if (!giftId.equals(EventStore.GENERAL_CONVERSATION) && !giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
+        String giftId = nonBlankString(call, "giftId", "giftId").trim();
+        if (!giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
             throw new IllegalArgumentException("giftId is invalid: " + giftId);
         }
         return giftId;

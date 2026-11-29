@@ -61,7 +61,7 @@ export interface ChatMessage {
   /** `work`: a Gift the home chat opened, shown as a card and never sent to the model. */
   role: 'user' | 'assistant' | 'status' | 'work'
   text: string
-  /** An image the user attached, as a data URL; also sent to the model as an image_url part. */
+  /** Local UI preview; uploaded to DeepSeek Files API before entering model context. */
   image?: string
   createdAt: number
   /** End-to-end generation time of an assistant reply, in milliseconds. */

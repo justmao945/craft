@@ -122,20 +122,6 @@ final class AssistantMemory {
         insert(database, EVENT_PREFIX + seq, entry.role, entry.text, entry.terms);
     }
 
-    /** Drops the event rows of a deleted conversation inside the caller's transaction. */
-    synchronized void deleteEventMemories(SQLiteDatabase database, List<Long> seqs) {
-        SQLiteStatement delete = database.compileStatement(DELETE_MEMORY);
-        try {
-            for (Long seq : seqs) {
-                delete.clearBindings();
-                delete.bindString(1, EVENT_PREFIX + seq);
-                delete.executeUpdateDelete();
-            }
-        } finally {
-            delete.close();
-        }
-    }
-
     /**
      * Stores one note as a single indexed row {@code note:<id>}. A missing id mints one; an id that
      * is already indexed has its old row replaced in the same transaction.

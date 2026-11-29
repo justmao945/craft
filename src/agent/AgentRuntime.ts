@@ -3,9 +3,10 @@ import { generalStore, giftStore, runtime } from '../native/craft'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, removeMemory, searchMemory, writeMemory } from './memory'
+import { uploadImage } from './imageClient'
 import type { AgentConfig, Gift, BuildArtifact } from '../types'
 import { COMPACTION_STATUS } from './context'
-import type { AssistantMessage, ModelMessage } from './context'
+import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
   applyFileEdit, contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, sliceFileLines, summarizeContext,
 } from './context'
@@ -34,8 +35,8 @@ function isContextOverflow(error: unknown): boolean {
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
 const DEFAULT_COMPACTION_PERCENT = 30
 const RECENT_CHAR_LIMIT = 20_000
-/** Minimum archivable size; below this a threshold pass reclaims too little and would churn archives. */
-const MIN_ARCHIVE_CHARS = 20_000
+/** Minimum compactable size; smaller threshold passes reclaim too little and would churn digests. */
+const MIN_COMPACTION_CHARS = 20_000
 
 /** Where a file tool reads and writes: a Gift's sources, or the assistant's general workspace. */
 interface FileTarget {
@@ -104,18 +105,18 @@ export class AgentRuntime {
   async run(prompt: string, image?: string): Promise<void> {
     if (this.running) throw new Error('Craft is already working')
     this.running = true
-    // DeepSeek vision: the image rides the user message as an image_url part, next to the text.
-    const content = image
-      ? [{ type: 'text' as const, text: prompt }, { type: 'image_url' as const, image_url: { url: image } }]
-      : prompt
-    const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
-    this.messages.push(...userModels)
     try {
-      this.lastSeq = await this.hooks.onEvent({
-        id: crypto.randomUUID(), models: userModels, ui: { role: 'user', text: prompt, image },
-      })
+      // Keep the visible request durable even when configuration or upload fails.
+      this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
       const config = await giftStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
+      const imagePart = image ? await uploadImage(config, image) : undefined
+      const content: string | ContentPart[] = imagePart
+        ? [{ type: 'text', text: prompt }, imagePart]
+        : prompt
+      const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
+      this.messages.push(...userModels)
+      this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: userModels })
       const assistant = await this.runLoop(config, this.messages, () => this.tools(), '', async (newModels) => {
         if (newModels.length) {
           this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels })
@@ -146,7 +147,7 @@ export class AgentRuntime {
       ? config.compactionPercent
       : DEFAULT_COMPACTION_PERCENT
     const triggerTokens = Math.floor(contextWindow * percent / 100)
-    let pendingScreenshot: string | undefined
+    let pendingScreenshot: ContentPart | undefined
     let screenshotMessage: ModelMessage | undefined
     let round = 0
     for (;;) {
@@ -156,7 +157,7 @@ export class AgentRuntime {
       round += 1
       const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens)
       if (screenshotMessage) {
-        // Only the newest screenshot stays in the derived working set; the original event is retained.
+        // Both modes keep only the newest image; assistant raw events remain in SQLite.
         const index = messages.indexOf(screenshotMessage)
         if (index >= 0) messages[index] = { role: 'user', content: '[Previous preview screenshot omitted]' }
         screenshotMessage = undefined
@@ -172,8 +173,8 @@ export class AgentRuntime {
           const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
           output = await this.executeTool(call.function.name, toolArgs, config)
           if (call.function.name === 'preview' && toolArgs.action === 'screenshot' && typeof output === 'string') {
+            pendingScreenshot = await uploadImage(config, output)
             screenshotResult = true
-            pendingScreenshot = output
           }
         } catch (error) {
           output = { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -190,7 +191,7 @@ export class AgentRuntime {
           role: 'user',
           content: [
             { type: 'text', text: 'Latest real Craft preview screenshot. Use it to verify layout, then continue testing.' },
-            { type: 'image_url', image_url: { url: pendingScreenshot } },
+            pendingScreenshot,
           ],
         }
         messages.push(message)
@@ -227,22 +228,22 @@ export class AgentRuntime {
     }
   }
 
-  /** Keep a bounded textual digest; exact events remain durable and searchable in SQLite. */
+  /** Shared assistant/Gift compaction; only the persistence and recall guarantees differ. */
   private async compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force = false): Promise<boolean> {
     if (!force && usage.promptTokens < triggerTokens) return false
     const cut = findCompactionCut(messages, RECENT_CHAR_LIMIT)
-    const archived = messages.slice(1, cut)
-    if (!archived.length) return false
-    if (!force && contextChars(archived) < MIN_ARCHIVE_CHARS) return false
+    const earlier = messages.slice(1, cut)
+    if (!earlier.length) return false
+    if (!force && contextChars(earlier) < MIN_COMPACTION_CHARS) return false
     usage.promptTokens = 0
     this.hooks.onStatus(COMPACTION_STATUS)
     const files = this.fileOperationLines()
     const recall = this.mode === 'general'
       ? ' Earlier events remain in SQLite; use memory search/read to recall exact details.'
-      : ' Earlier events remain in this work session database.'
-    const note = `[Context compacted] ${archived.length} earlier messages are summarized below.${recall}`
+      : ' Earlier model messages are represented by this digest; current sources and snapshots remain on disk.'
+    const note = `[Context compacted] ${earlier.length} earlier messages are summarized below.${recall}`
       + (files.length ? `\n\n<files>\n${files.join('\n')}\n</files>` : '')
-      + `\n\n<archive-digest>\n${summarizeContext(archived)}\n</archive-digest>`
+      + `\n\n<context-digest>\n${summarizeContext(earlier)}\n</context-digest>`
     messages.splice(1, cut - 1, { role: 'user', content: note })
     return true
   }
