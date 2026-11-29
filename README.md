@@ -19,7 +19,8 @@ The UI language and the light/dark theme both follow the system, with no separat
 - Conversations are decoupled from agents: leaving a conversation, opening the drawer or switching pages never interrupts a task, and work rows in the drawer show each agent's live status; a preview opens only while its conversation is in the foreground and the app is in front, otherwise the agent waits for the user to return
 - Model context is written to disk every round, and a new work's conversation is saved as soon as it is bound: a killed process loses at most the round in flight
 - The system back gesture / back key works on every page and overlay, closing layers top-down (confirmation overlay → version history → menus → settings / Square page → drawer → a work conversation back to home); back on home returns to the launcher
-- In-house AgentRuntime: response schema validation, 18 tools, no fixed round cap (the model stops on its own / manual stop / request failure), publishing requires user confirmation
+- In-house AgentRuntime: response schema validation, 20 tools, no fixed round cap (the model stops on its own / manual stop / request failure), publishing requires user confirmation
+- Web access everywhere: `web_search` and `read_url` call DeepSeek's Search & Fetch APIs (the conversational `deepseek_web_search`/`deepseek_read_url` server tools cannot be combined with function calling, so the agent uses the raw APIs). Each user message carries DeepSeek's `latest_reminder` metadata (date, weekday, platform, UI language)
 - Home chat dispatches works: the general agent has `list_gifts` / `open_gift` / `start_gift` — saying "open the ledger" runs it directly and leaves a work card in the conversation; saying "build an X" or "change X to Y" hands the request to that work's own conversation (created if missing) to build, without the home page doing the work twice
 - One Gift binds one main agent, which can `delegate_task` to sub-agents with independent contexts
 - `edit_file` does exact string replacement (multiple matches need `replace_all`), `read_file` pages lines by `offset/limit`
@@ -56,7 +57,7 @@ Memory only: running state, confirmation dialogs, Preview foreground state (rebu
 ## Context management (snapcompact-style image compression)
 
 - The main context is the full `ModelMessage[]`, sent in full every round; only the latest screenshot is kept, the previous round's screenshot is replaced by placeholder text
-- Triggering is based on **the model-reported `usage.prompt_tokens`** (following omp): compaction starts at "context window × trigger ratio", both configurable in the drawer's "Model settings", defaulting to a 1M window × 30% = 300k tokens
+- Triggering is based on **the model-reported `usage.prompt_tokens`** (following omp): compaction starts at "context window × trigger ratio", fixed at the model's 1M window × 30% = 300k tokens
 - Compaction keeps the most recent ~20k characters verbatim; older messages are **first archived verbatim into a new JSONL file**, then rendered into paged PNGs (1536px wide, monospace font, automatic wrapping for mixed Chinese/English); archives that are too small (< 20k characters) are skipped to avoid useless repeated compaction
 - Shrink before rendering: tool results are truncated at both ends (2000 characters, 0.6 head ratio), tool argument values are capped at 500 and whole calls at 2000 characters
 - The page budget is 8 pages, **the oldest pages are dropped beyond that**; dropped details can still be retrieved on demand with the `list_context_archives` / `read_context_archive` tools
@@ -67,9 +68,9 @@ Memory only: running state, confirmation dialogs, Preview foreground state (rebu
 - Cold start restores losslessly from `context.jsonl`; older conversations without that file degrade to a user/assistant text replay
 - The main agent writes the full context to disk at the end of every round (sub-agents do not write the main context), and a new work's existing conversation records are saved immediately when `create_gift` binds it
 
-## Agent tools (18)
+## Agent tools (20)
 
-The general conversation exposes `list_files` / `read_file` / `write_file` / `edit_file`, the two history archive tools, and the work-dispatching `list_gifts` / `open_gift` / `start_gift`; file targets are fixed to `.general/workspace/`. It cannot read or write work sources directly, nor build, preview, publish or delegate sub-agents — for those, `start_gift` hands the request to the work's own conversation.
+The general conversation exposes `list_files` / `read_file` / `write_file` / `edit_file`, the two history archive tools, the web tools `web_search` / `read_url`, and the work-dispatching `list_gifts` / `open_gift` / `start_gift`; file targets are fixed to `.general/workspace/`. It cannot read or write work sources directly, nor build, preview, publish or delegate sub-agents — for those, `start_gift` hands the request to the work's own conversation.
 
 | Tool | Purpose | Unbound | Main agent | Sub-agent |
 |---|---|---|---|---|
@@ -79,6 +80,7 @@ The general conversation exposes `list_files` / `read_file` / `write_file` / `ed
 | `inspect_preview` / `screenshot_preview` | Semantic tree / screenshot | — | ✅ | ✅ |
 | `click_preview` / `input_preview` / `preview_logs` | Preview interaction and logs | — | ✅ | ✅ |
 | `list_context_archives` / `read_context_archive` | Reading compaction archives back | — | ✅ | ✅ |
+| `web_search` / `read_url` | DeepSeek Search & Fetch: web results with summaries, one page as Markdown (page text capped) | — | ✅ | ✅ |
 | `delegate_task` | Delegate a sub-agent (no nesting) | — | ✅ | ❌ |
 | `publish_gift` | git commit + publish, requires user confirmation | — | ✅ | ❌ |
 | `list_gifts` / `open_gift` / `start_gift` | General conversation work dispatch: list, run directly, hand a request to a work conversation (new or existing) | — | — | — |
@@ -87,7 +89,7 @@ The general conversation exposes `list_files` / `read_file` / `write_file` / `ed
 
 React · TypeScript · Vite · Capacitor 7 · Java Android (JGit) · esbuild-wasm · Zod
 
-The model API defaults to DeepSeek Chat Completions (`deepseek-flash`), with the official thinking levels `none / low / high / max` (default high; the old aliases minimal→low and medium/xhigh→high are normalised when the configuration is read). `reasoning_content` is preserved between tool rounds. Replies stream over WebView fetch (`stream: true`, SSE; text and tool-call deltas are accumulated, sub-agent reports are not shown in the chat), and a fetch that cannot start falls back to CapacitorHttp, which Android network requests otherwise use.
+The model is DeepSeek Chat Completions only: `deepseek-flash` with a fixed 1M-token context window (shown after the model name in settings), the official endpoint, and the official thinking levels `none / low / high / max` (default high; the old aliases minimal→low and medium/xhigh→high are normalised when the configuration is read). The API key is the only editable connection setting; the compaction trigger is fixed at 30% of the window. `reasoning_content` is preserved between tool rounds. Replies stream over WebView fetch (`stream: true`, SSE; text and tool-call deltas are accumulated, a terminal `error` chunk fails the round, sub-agent reports are not shown in the chat), and a fetch that cannot start falls back to CapacitorHttp, which the Search & Fetch calls also use.
 
 Square works are bundled at build time by `scripts/squarePlugin.ts` using the same compiler core as the app, into `src/square/works/<id>.json` (sources + build output, loaded on demand). On first use a work is installed as a Gift: sources are written, the Release build is saved, and the first snapshot is published; from then on it is no different from an agent-developed work — it can run, be developed further, be rolled back and be deleted.
 

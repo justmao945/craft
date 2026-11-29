@@ -375,6 +375,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .settings-group-title { margin: 0 0 9px 4px; color: var(--muted); font-size: 11px; font-weight: 550; }
 .settings-fields { display: grid; gap: 14px; }
 .settings-fields label { color: var(--ink-2); font-size: 12px; font-weight: 550; }
+/* The provider is fixed: the model name carries its context window, nothing to edit. */
+.settings-fixed { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--ink-2); font-size: 12px; font-weight: 550; }
+.settings-fixed-value { color: var(--ink); font-size: 14px; font-weight: 600; }
+.settings-fixed-value small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .reasoning-setting { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 16px; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
 .reasoning-setting strong { font-size: 14px; font-weight: 600; }

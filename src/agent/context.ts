@@ -18,6 +18,8 @@ export type ModelMessage =
   | { role: 'system' | 'user'; content: string | ContentPart[] }
   | AssistantMessage
   | { role: 'tool'; content: string; tool_call_id: string }
+  /** DeepSeek user metadata marker; must sit directly before its user message. */
+  | { role: 'latest_reminder'; content: string }
 
 export function messageText(message: ModelMessage): string {
   if (message.role === 'assistant' || message.role === 'tool') return message.content ?? ''

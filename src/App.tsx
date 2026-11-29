@@ -16,7 +16,7 @@ import { Markdown } from './components/Markdown'
 import { useBackGesture } from './components/backGesture'
 import { detectLanguage, followSystemLanguage, isMessageKey, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { bridge, giftStore, runtime } from './native/craft'
+import { bridge, DEEPSEEK_MODEL, giftStore, runtime } from './native/craft'
 import type { PreviewAction } from './native/craft'
 import { squareGiftId, squareWorks } from './square/catalog'
 import type { SquareWork } from './square/catalog'
@@ -858,10 +858,7 @@ export default function App() {
             <p className="settings-group-title">{t('settings.service')}</p>
             <div className="settings-fields">
               <label>API Key<div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => setConfig({ ...config, apiKey: event.target.value })} /></div></label>
-              <label>{t('settings.baseUrl')}<div className="field"><input inputMode="url" placeholder="https://…/v1/chat/completions" value={config.baseUrl} onChange={(event) => setConfig({ ...config, baseUrl: event.target.value })} /></div></label>
-              <label>{t('settings.model')}<div className="field"><input placeholder={t('settings.modelPlaceholder')} value={config.model} onChange={(event) => setConfig({ ...config, model: event.target.value })} /></div></label>
-              <label>{t('settings.contextWindow')}<div className="field"><input type="number" inputMode="numeric" min="8000" step="1000" placeholder="1000000" value={config.contextWindow ?? ''} onChange={(event) => { const raw = event.target.value; const parsed = Number(raw); setConfig({ ...config, contextWindow: raw === '' || !Number.isFinite(parsed) ? undefined : Math.floor(parsed) }) }} /></div></label>
-              <label>{t('settings.compactionPercent')}<div className="field"><input type="number" inputMode="numeric" min="5" max="95" step="5" placeholder="30" value={config.compactionPercent ?? ''} onChange={(event) => { const raw = event.target.value; const parsed = Number(raw); setConfig({ ...config, compactionPercent: raw === '' || !Number.isFinite(parsed) ? undefined : Math.floor(parsed) }) }} /></div></label>
+              <div className="settings-fixed"><span>{t('settings.model')}</span><span className="settings-fixed-value">{DEEPSEEK_MODEL}<small> · {t('settings.contextWindowShort')}</small></span></div>
             </div>
           </section>
           <section className="settings-group" aria-label={t('settings.generation')}>

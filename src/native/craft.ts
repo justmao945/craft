@@ -82,22 +82,13 @@ export function giftManifest(gift: Gift): string {
   return JSON.stringify({ id: gift.id, name: gift.name, runtimeVersion: 1, entry: 'src/main.tsx', permissions: ['storage'] }, null, 2)
 }
 
-const defaultConfig: AgentConfig = {
-  apiKey: '',
-  baseUrl: 'https://api.deepseek.com/chat/completions',
-  model: 'deepseek-flash',
-  reasoningEffort: 'high',
-  contextWindow: 1_000_000,
-  compactionPercent: 30,
-}
-
-function normalizeContextWindow(window: number | undefined): number {
-  return Number.isFinite(window) && window! > 0 ? Math.floor(window!) : 1_000_000
-}
-
-function normalizeCompactionPercent(percent: number | undefined): number {
-  return Number.isFinite(percent) && percent! > 0 && percent! <= 100 ? Math.floor(percent) : 30
-}
+/** DeepSeek is the only provider: the endpoint, model and context window are fixed, not settings. */
+export const DEEPSEEK_API_ORIGIN = 'https://api.deepseek.com'
+export const DEEPSEEK_BASE_URL = `${DEEPSEEK_API_ORIGIN}/chat/completions`
+export const DEEPSEEK_MODEL = 'deepseek-flash'
+export const DEEPSEEK_CONTEXT_WINDOW = 1_000_000
+/** Compaction trigger as a percent of the fixed window (300k tokens). */
+const COMPACTION_PERCENT = 30
 
 /** DeepSeek compatibility aliases: minimal->low, medium/xhigh->high. */
 function normalizeEffort(effort: string): AgentConfig['reasoningEffort'] {
@@ -232,11 +223,14 @@ export const giftStore = {
 
   async getAgentConfig(): Promise<AgentConfig> {
     const config = await bridge.gift.getAgentConfig()
+    // Only the key and the thinking level are user choices; everything else follows DeepSeek.
     return {
-      ...defaultConfig, ...config,
+      apiKey: config.apiKey ?? '',
       reasoningEffort: normalizeEffort(config.reasoningEffort),
-      contextWindow: normalizeContextWindow(config.contextWindow),
-      compactionPercent: normalizeCompactionPercent(config.compactionPercent),
+      baseUrl: DEEPSEEK_BASE_URL,
+      model: DEEPSEEK_MODEL,
+      contextWindow: DEEPSEEK_CONTEXT_WINDOW,
+      compactionPercent: COMPACTION_PERCENT,
     }
   },
 

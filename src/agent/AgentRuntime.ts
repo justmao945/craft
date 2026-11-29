@@ -1,7 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import { compileProject } from '../compiler/compiler'
-import { generalStore, giftManifest, giftStore, runtime } from '../native/craft'
+import { DEEPSEEK_API_ORIGIN, generalStore, giftManifest, giftStore, runtime } from '../native/craft'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
@@ -52,8 +52,39 @@ const StreamChunkSchema = z.object({
   })).optional(),
   // Null on every chunk but the last one when stream_options.include_usage is set.
   usage: z.object({ prompt_tokens: z.number() }).nullish(),
+  // A generation failure ends the stream with this field and empty choices, without [DONE].
+  error: z.object({ message: z.string() }).optional(),
 })
 const ToolArgumentsSchema = z.record(z.string(), z.unknown())
+
+/** DeepSeek user metadata marker (latest_reminder): date, weekday, platform and UI language.
+ *  Location stays empty; one is pushed with each user message and replayed with the history. */
+function latestReminder(): string {
+  const chinese = navigator.language.toLowerCase().startsWith('zh')
+  const now = new Date()
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const weekday = now.toLocaleDateString(chinese ? 'zh-CN' : 'en-US', { weekday: 'long' })
+  return `${date},${weekday},,App,${chinese ? '中文' : 'English'}`
+}
+
+/** Web search / page fetch response shapes of the DeepSeek Search & Fetch APIs. */
+const SearchResponseSchema = z.object({
+  results: z.array(z.object({
+    title: z.string().default(''),
+    url: z.string(),
+    snippet: z.string().default(''),
+    summary: z.string().default(''),
+    content: z.string().default(''),
+    site_name: z.string().nullish(),
+    date: z.string().nullish(),
+  })),
+})
+const FetchResponseSchema = z.object({ title: z.string().default(''), content: z.string().default('') })
+
+/** Bounds one page of text handed to the model; the rest is named as truncated. */
+function capText(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}\n…[truncated ${text.length - limit} characters]` : text
+}
 
 export const STOP_MESSAGE = 'Craft was stopped by the user'
 
@@ -125,6 +156,7 @@ const giftSystemPrompt = `You are Craft, a self-developed mobile coding agent ru
 Craft is a host app made of Gifts: self-contained feature modules (tools, utilities, games) living inside Craft, never standalone APKs.
 Each Gift conversation belongs to exactly one Gift. If none is bound yet, call create_gift once with a short name derived from the user's request; the conversation then stays bound to that Gift. Never create additional Gifts in a bound conversation.
 Use tools to create and modify real modules. Never substitute printed code for tool execution.
+web_search and read_url are available when outside references or documentation are needed.
 The module entry is src/main.tsx. Available imports: react, react-dom/client, react/jsx-runtime, @craft/sdk.
 Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
 @craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name), namespaced per Gift.
@@ -138,6 +170,7 @@ Keep responses concise and in the user's language.`
 
 const generalSystemPrompt = `You are Craft, the user's assistant inside the Craft app, in one persistent general conversation.
 Answer questions, brainstorm, explain, write and reason normally. Keep responses concise and in the user's language.
+Use web_search for current facts, news and references, and read_url to read a page the user links or a search result; cite the sources you used with their URLs.
 The user's Gifts (tools, modules and games built in Craft) are yours to run: list_gifts shows them with ids and status; open_gift opens one for the user. When the user wants to use a tool ("open the ledger"), open it rather than describing it.
 To build a new tool, or to change an existing one, call start_gift with a self-contained brief in the user's language and the Gift named in gift when it exists. The Gift's own conversation then opens and does the work there; a started request is not repeated here.
 This conversation has a fixed private workspace for drafts, notes and other files, independent from every Gift. Use list_files, read_file, write_file and edit_file when file work is useful; paths are relative to that workspace. Never access or claim access to a Gift workspace from this mode.
@@ -181,20 +214,23 @@ const toolDefinitions = [
   { name: 'list_gifts', description: "List the user's Gifts (tools built in Craft) with id, name and build status", parameters: { type: 'object', properties: {} } },
   { name: 'open_gift', description: 'Open a Gift for the user: its published build, else the draft. gift is the id or the exact name from list_gifts.', parameters: { type: 'object', properties: { gift: { type: 'string' } }, required: ['gift'] } },
   { name: 'start_gift', description: 'Hand a request to a Gift that builds or changes it in its own conversation, which opens for the user: a new Gift, or the one named in gift. brief is a self-contained brief in the user\'s language.', parameters: { type: 'object', properties: { brief: { type: 'string' }, gift: { type: 'string' } }, required: ['brief'] } },
+  { name: 'web_search', description: 'Search the web (DeepSeek Search API) for current facts, news or references. Returns titles, urls, snippets and model-oriented summaries; need_content also returns capped page text.', parameters: { type: 'object', properties: { query: { type: 'string' }, count: { type: 'integer', minimum: 1, maximum: 10 }, need_content: { type: 'boolean' } }, required: ['query'] } },
+  { name: 'read_url', description: 'Read one web page as Markdown (DeepSeek Fetch API): a URL the user sent, or a search result that needs its full text.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
 ] as const
 const tools = toolDefinitions.map((definition) => ({ type: 'function', function: definition }))
 
 const PREVIEW_TOOL_NAMES = ['list_files', 'read_file', 'write_file', 'edit_file', 'build_gift', 'inspect_preview', 'screenshot_preview', 'click_preview', 'input_preview', 'preview_logs']
 const ARCHIVE_TOOL_NAMES = ['list_context_archives', 'read_context_archive']
-const PROJECT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift']
-const SUBAGENT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES]
+const WEB_TOOL_NAMES = ['web_search', 'read_url']
+const PROJECT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift', ...WEB_TOOL_NAMES]
+const SUBAGENT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
 
 function toolsNamed(names: readonly string[]) {
   return tools.filter((tool) => names.includes(tool.function.name))
 }
 
 const unboundTools = toolsNamed(['create_gift'])
-const GENERAL_TOOL_NAMES = ['list_gifts', 'open_gift', 'start_gift', 'list_files', 'read_file', 'write_file', 'edit_file', ...ARCHIVE_TOOL_NAMES]
+const GENERAL_TOOL_NAMES = ['list_gifts', 'open_gift', 'start_gift', 'list_files', 'read_file', 'write_file', 'edit_file', ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
 const generalTools = toolsNamed(GENERAL_TOOL_NAMES)
 const projectTools = toolsNamed(PROJECT_TOOL_NAMES)
 const subagentTools = toolsNamed(SUBAGENT_TOOL_NAMES)
@@ -261,7 +297,7 @@ export class AgentRuntime {
     const config = await giftStore.getAgentConfig()
     if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
     this.running = true
-    this.messages.push({ role: 'user', content: prompt })
+    this.messages.push({ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content: prompt })
     try {
       const text = await this.runLoop(config, this.messages, () => this.tools(), '', async () => {
         // Checkpoint every round: a process death mid-run loses at most the in-flight round.
@@ -483,6 +519,7 @@ export class AgentRuntime {
           const payload = data.slice(5).trim()
           if (payload === '[DONE]') continue
           const chunk = StreamChunkSchema.parse(JSON.parse(payload))
+          if (chunk.error) throw new Error(chunk.error.message)
           if (chunk.usage) usage.promptTokens = chunk.usage.prompt_tokens
           for (const choice of chunk.choices ?? []) {
             if (choice.finish_reason) finishReason = choice.finish_reason
@@ -554,6 +591,20 @@ export class AgentRuntime {
     return parsed.choices[0].message
   }
 
+  /** DeepSeek Search / Fetch API call: bearer JSON POST on the native stack, as the buffered chat. */
+  private async deepseekTool(config: AgentConfig, path: string, data: Record<string, unknown>): Promise<unknown> {
+    const response = await CapacitorHttp.post({
+      url: `${DEEPSEEK_API_ORIGIN}${path}`,
+      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+      data,
+    })
+    if (response.status < 200 || response.status >= 300) {
+      const apiError = ModelErrorSchema.safeParse(response.data)
+      throw new Error(apiError.success ? apiError.data.error.message : `DeepSeek tool request failed (${response.status})`)
+    }
+    return response.data
+  }
+
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
     if (this.mode === 'general' && !GENERAL_TOOL_NAMES.includes(name)) {
       throw new Error(`Tool is not available in the general conversation: ${name}`)
@@ -576,6 +627,23 @@ export class AgentRuntime {
         const named = args.gift === undefined ? undefined : await resolveGift(stringArgument(args, 'gift'))
         const started = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
         return { started, gift: named?.name }
+      }
+      case 'web_search': {
+        const query = stringArgument(args, 'query')
+        const count = Math.min(10, optionalNumber(args, 'count') ?? 5)
+        const needContent = args.need_content === true
+        const payload = SearchResponseSchema.parse(await this.deepseekTool(config, '/v1/tools/search', { query, count, need_content: needContent }))
+        return {
+          results: payload.results.map((result) => ({
+            title: result.title, url: result.url, snippet: result.snippet, summary: result.summary,
+            siteName: result.site_name ?? undefined, date: result.date ?? undefined,
+            ...(needContent ? { content: capText(result.content, 4000) } : {}),
+          })),
+        }
+      }
+      case 'read_url': {
+        const page = FetchResponseSchema.parse(await this.deepseekTool(config, '/v1/tools/fetch', { url: stringArgument(args, 'url') }))
+        return { title: page.title, content: capText(page.content, 8000) }
       }
       case 'create_gift': {
         if (this.mode !== 'gift' || this.currentGiftId) throw new Error('This conversation cannot create a Gift')
