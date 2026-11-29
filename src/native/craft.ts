@@ -63,11 +63,11 @@ export interface CraftRuntimePlugin {
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
   logs(options?: Record<string, never>): Promise<{ logs: string[] }>
-  /** Choices made in the preview window's menu for the Gift `giftId`: develop, quick access, or uninstall. */
+  /** Choices made in the preview window's menu for the Gift `giftId`: quick access or uninstall. */
   addListener(eventName: 'previewAction', listener: (action: PreviewAction) => void): Promise<PluginListenerHandle>
 }
 
-export type PreviewAction = { action: 'develop' | 'pin' | 'unpin' | 'uninstall'; giftId: string }
+export type PreviewAction = { action: 'pin' | 'unpin' | 'uninstall'; giftId: string }
 
 /** The two native plugins. */
 export const bridge = {

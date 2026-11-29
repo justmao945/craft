@@ -10,20 +10,22 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
   return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
 }
 
-/** One Gift in the drawer: a tap runs it (or opens its chat before it has a build); a hold opens
- *  the sheet that manages the installed release and the development project independently. */
-export function WorkRow({ icon: Icon, tone, name, status, working, onOpen, onManage }: {
+/** One Gift in the drawer: a tap runs an available Gift; a hold opens the sheet that manages the
+ *  installed release and the development project independently. A Gift still under development is
+ *  disabled for direct entry, while its management sheet stays available. */
+export function WorkRow({ icon: Icon, tone, name, status, working, disabled, onOpen, onManage }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
   working?: { text: string; waiting: boolean }
+  disabled?: boolean
   onOpen: () => void
   onManage?: () => void
 }) {
-  return <div className="drawer-row"
+  return <div className={`drawer-row${disabled ? ' disabled' : ''}`}
     onContextMenu={onManage ? (event) => { event.preventDefault(); onManage() } : undefined}>
-    <button className="drawer-row-main" onClick={onOpen}>
+    <button className="drawer-row-main" onClick={onOpen} disabled={disabled}>
       <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
       <span className="drawer-row-copy">
         <strong>{name}</strong>
@@ -48,21 +50,17 @@ export function QuickGrid({ entries, onPick }: { entries: QuickEntry[]; onPick: 
 }
 
 /** A Gift the home chat opened for the user, kept in the conversation as a card. */
-export function WorkCard({ icon: Icon, tone, name, status, onOpen, onChat, openLabel, chatLabel }: {
+export function WorkCard({ icon: Icon, tone, name, status, onOpen, openLabel }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
   onOpen: () => void
-  /** Development conversation; absent for an installed Gift whose project was deleted. */
-  onChat?: () => void
   openLabel: string
-  chatLabel: string
 }) {
   return <div className="work-card">
     <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
     <span className="work-card-copy"><strong>{name}</strong><small>{status}</small></span>
-    {onChat && <button className="work-card-chat" onClick={onChat}>{chatLabel}</button>}
     <button className="work-card-open" onClick={onOpen}><Play size={12} fill="currentColor" />{openLabel}</button>
   </div>
 }

@@ -219,9 +219,8 @@ public class CraftRuntimePlugin extends Plugin {
 
     /**
      * Sends a choice made in the preview window's menu to the app as a `previewAction` event:
-     * `develop` opens the work's conversation, `pin` and `unpin` change quick access, and
-     * `uninstall` removes the installed release (the app does the work and shows its own toast),
-     * all for the work `giftId`.
+     * `pin` and `unpin` change quick access, and `uninstall` removes the installed release
+     * (the app does the work and shows its own toast), all for the work `giftId`.
      */
     static void emitPreviewAction(String action, String giftId) {
         CraftRuntimePlugin plugin = loaded.get();

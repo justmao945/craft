@@ -72,9 +72,7 @@ export interface ChatMessage {
 
 /** App-level UI session: what to restore on cold start. */
 export interface SessionState {
-  /** Key of the conversation that was on screen: a Gift id, or a key of conversations.ts. */
-  conversation?: string
-  /** Unsent composer text, keyed by conversation: a Gift id, or a key of conversations.ts. */
+  /** Unsent assistant composer text under conversations.ts's general key. */
   drafts: Record<string, string>
   /** Gift id → when it was first opened. Set once, so the recent works keep their order. */
   opened?: Record<string, number>

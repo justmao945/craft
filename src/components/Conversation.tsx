@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, CalendarCheck2, Check, ChevronRight, Lightbulb, LoaderCircle, NotebookPen, Rocket, Sparkles, Square, Volume2 } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Lightbulb, LoaderCircle, NotebookPen, Rocket, Square, Volume2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Fragment } from 'react'
 import type { RefObject } from 'react'
@@ -9,14 +9,8 @@ import type { Gift } from '../types'
 import { Markdown } from './Markdown'
 import { CraftMark, WorkCard } from './workBits'
 
-type SuggestionKey = 'suggestion.ledger' | 'suggestion.habit' | 'suggestion.notes' | 'suggestion.think' | 'suggestion.explain' | 'suggestion.write'
+type SuggestionKey = 'suggestion.think' | 'suggestion.explain' | 'suggestion.write'
 type Suggestion = { icon: LucideIcon; key: SuggestionKey; prompt: MessageKey }
-
-const giftSuggestions: readonly Suggestion[] = [
-  { icon: BarChart3, key: 'suggestion.ledger', prompt: 'suggestion.ledger.prompt' },
-  { icon: CalendarCheck2, key: 'suggestion.habit', prompt: 'suggestion.habit.prompt' },
-  { icon: NotebookPen, key: 'suggestion.notes', prompt: 'suggestion.notes.prompt' },
-] as const
 
 const generalSuggestions: readonly Suggestion[] = [
   { icon: Lightbulb, key: 'suggestion.think', prompt: 'suggestion.think.prompt' },
@@ -49,7 +43,7 @@ function formatReplyDuration(durationMs: number): string {
 
 /** The conversation on screen: the welcome screen with its suggestions while it is empty, then the
  *  messages, work cards, live agent text and the card that asks for a destructive confirmation. */
-export function ConversationView({ active, gifts, locale, speakingId, speechBusyId, onToggleSpeech, onRunGift, onOpenGift, onNewGift, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
+export function ConversationView({ active, gifts, locale, speakingId, speechBusyId, onToggleSpeech, onRunGift, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
   active: Conversation
   gifts: Gift[]
   locale: string
@@ -57,8 +51,6 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
   speechBusyId?: string
   onToggleSpeech: (id: string, text: string) => void
   onRunGift: (gift: Gift) => void
-  onOpenGift: (gift: Gift) => void
-  onNewGift: () => void
   /** A welcome suggestion was picked; its prompt goes into the composer. */
   onSuggestion: (prompt: string) => void
   atBottom: boolean
@@ -67,20 +59,16 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
   onScroll: () => void
   t: Translator
 }) {
-  const isWelcome = !active.gift && active.messages.length === 0 && !active.status
-  const suggestions = active.isNew ? giftSuggestions : generalSuggestions
+  const isWelcome = active.messages.length === 0 && !active.status
   return <section className="conversation-wrap">
     <div ref={conversationRef} className={`conversation ${isWelcome ? 'welcome-conversation' : ''}`} onScroll={onScroll}>
       {isWelcome ? <div className="welcome">
         <CraftMark size="large" />
-        <h1>{t(active.isNew ? 'welcome.title' : 'welcome.generalTitle')}</h1>
-        <p>{t(active.isNew ? 'welcome.subtitle' : 'welcome.generalSubtitle')}</p>
-        {active.isGeneral && <button className="welcome-new" onClick={onNewGift}>
-          <span className="suggestion-icon"><Sparkles size={19} /></span><span><strong>{t('welcome.newGift')}</strong><small>{t('welcome.newGiftSubtitle')}</small></span><ChevronRight size={17} />
-        </button>}
-        <p className="suggestion-label">{t(active.isNew ? 'welcome.suggestions' : 'welcome.generalSuggestions')}</p>
+        <h1>{t('welcome.generalTitle')}</h1>
+        <p>{t('welcome.generalSubtitle')}</p>
+        <p className="suggestion-label">{t('welcome.generalSuggestions')}</p>
         <div className="suggestion-list">
-          {suggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => onSuggestion(t(prompt))}>
+          {generalSuggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => onSuggestion(t(prompt))}>
             <span className="suggestion-icon"><Icon size={19} /></span><span><strong>{t(`${key}.title`)}</strong><small>{t(`${key}.subtitle`)}</small></span><ChevronRight size={17} />
           </button>)}
         </div>
@@ -95,7 +83,7 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
             // A deleted Gift leaves no card behind.
             if (!gift) return null
             const { Icon, tone } = appearanceOf(gift, gifts)
-            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} onOpen={() => onRunGift(gift)} onChat={gift.hasWorkspace ? () => onOpenGift(gift) : undefined} openLabel={t('work.open')} chatLabel={t('work.chat')} /></Fragment>
+            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} onOpen={() => onRunGift(gift)} openLabel={t('work.open')} /></Fragment>
           }
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
             {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
@@ -113,10 +101,6 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
               </>}
           </article></Fragment>
         })}
-        {active.gift?.squareId && active.messages.length === 0 && !active.busy && <article className="message assistant">
-          <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
-          <Markdown text={t('welcome.remixSubtitle', { name: active.gift.name })} />
-        </article>}
         {active.liveText && <article className="message assistant">
           <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
           <Markdown text={active.liveText} />

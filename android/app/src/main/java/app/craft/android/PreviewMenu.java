@@ -23,8 +23,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * The preview bar's popup menu: develop the work, keep it in quick access, or uninstall its
- * release (two taps, the first arms the row for three seconds).
+ * The preview bar's popup menu: keep the work in quick access, or uninstall its release
+ * (two taps, the first arms the row for three seconds).
  */
 final class PreviewMenu {
     private static final long UNINSTALL_CONFIRM_MS = 3000;
@@ -39,7 +39,7 @@ final class PreviewMenu {
         this.activity = activity;
     }
 
-    /** The bar's menu: develop the work, keep it in quick access, or uninstall its release. */
+    /** The bar's menu: keep the work in quick access, or uninstall its release. */
     void show(View anchor) {
         if (menuPopup != null && menuPopup.isShowing()) {
             dismiss();
@@ -51,17 +51,8 @@ final class PreviewMenu {
         int padding = activity.dp(7);
         content.setPadding(padding, padding, padding, padding);
 
-        if (activity.gift != null && (activity.gift.hasWorkspace || activity.gift.squareId != null)) {
-            addRow(content, R.drawable.ic_menu_code, activity.getString(R.string.preview_develop), true, false, view -> {
-                // The conversation opens behind this window, so close it first.
-                dismiss();
-                activity.finish();
-                CraftRuntimePlugin.emitPreviewAction("develop", activity.giftId);
-            });
-        }
-
         addRow(content, R.drawable.ic_menu_pin,
-                activity.getString(pinned ? R.string.preview_unpin : R.string.preview_pin), false, false, view -> {
+                activity.getString(pinned ? R.string.preview_unpin : R.string.preview_pin), false, view -> {
                     CraftRuntimePlugin.emitPreviewAction(pinned ? "unpin" : "pin", activity.giftId);
                     Toast.makeText(activity, pinned ? R.string.preview_unpinned : R.string.preview_pinned,
                             Toast.LENGTH_SHORT).show();
@@ -96,8 +87,8 @@ final class PreviewMenu {
         menuPopup.showAtLocation(anchor, Gravity.TOP | Gravity.END, activity.dp(14), barBottom + activity.dp(6));
     }
 
-    /** A menu row: 18dp icon, label, and an optional trailing chevron. */
-    private LinearLayout addRow(LinearLayout parent, int iconRes, CharSequence label, boolean chevron,
+    /** A menu row: 18dp icon and label. */
+    private LinearLayout addRow(LinearLayout parent, int iconRes, CharSequence label,
             boolean danger, View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -124,14 +115,6 @@ final class PreviewMenu {
         text.setMaxLines(1);
         text.setEllipsize(TextUtils.TruncateAt.END);
 
-        if (chevron) {
-            ImageView arrow = new ImageView(activity);
-            row.addView(arrow, new LinearLayout.LayoutParams(activity.dp(15), activity.dp(15)));
-            arrow.setImageResource(R.drawable.ic_menu_chevron);
-            ImageViewCompat.setImageTintList(arrow,
-                    ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.preview_ink_3)));
-        }
-
         parent.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
@@ -143,7 +126,7 @@ final class PreviewMenu {
         final LinearLayout[] rowRef = new LinearLayout[1];
         final TextView[] labelRef = new TextView[1];
         rowRef[0] = addRow(parent, R.drawable.ic_menu_trash, activity.getString(R.string.preview_uninstall),
-                false, true, view -> {
+                true, view -> {
                     if (!confirming[0]) {
                         confirming[0] = true;
                         labelRef[0].setText(R.string.preview_uninstall_confirm);

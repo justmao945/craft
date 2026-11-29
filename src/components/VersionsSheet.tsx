@@ -2,7 +2,6 @@ import { Check, Clock3, X } from 'lucide-react'
 import type { VersionGroup } from '../versionGroups'
 import type { Translator } from '../i18n'
 
-
 /** A version history as a bottom sheet, newest first, with a rollback where a build exists. */
 export function VersionsSheet({ title, subtitle, groups, busy, empty, onClose, t }: {
   title: string

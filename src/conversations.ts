@@ -1,6 +1,6 @@
 import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
 import { STOP_MESSAGE } from './agent/modelClient'
-import type { AgentHooks, ConfirmationKind, GiftLayer } from './agent/hooks'
+import type { AgentHooks, ConfirmationKind, GiftRemoval, GiftSessionResult } from './agent/hooks'
 import { appActive, onAppActiveChange } from './foreground'
 import { generalStore, giftStore, runtime } from './native/craft'
 import type { ChatMessage, Gift } from './types'
@@ -18,15 +18,13 @@ export interface Confirmation {
 /** What the app does when an agent created or changed a Gift. */
 export interface ConversationHost {
   giftsChanged(): Promise<void>
-  /** The new-Gift conversation became the Gift's own: its key is now the Gift id. */
-  bound(gift: Gift): void
   /**
-   * The home chat handed a request to a Gift: the Gift's conversation (a new one when no Gift is
-   * given) opens and takes `brief`. Resolves false while that conversation's agent is busy.
+   * Hands a brief to a persistent Gift work session without leaving the assistant. Resolves with
+   * that session's final report; started is false while its agent is already busy.
    */
-  startGift(brief: string, gift: Gift | undefined): Promise<boolean>
-  /** Removes a layer of a Gift the user approved in a conversation; rejects while that Gift's conversation is still working. */
-  manageGift(gift: Gift, layer: GiftLayer): Promise<void>
+  startGift(brief: string, gift: Gift | undefined): Promise<GiftSessionResult>
+  /** Removes a layer of a Gift the user approved; rejects while that Gift's conversation is still working. */
+  manageGift(gift: Gift, layer: GiftRemoval): Promise<void>
 }
 
 /**
@@ -55,7 +53,9 @@ export class Conversation {
   private replyStartedAt: number | undefined
   private readonly hooks: AgentHooks = {
     onStatus: (text) => {
-      this.status = text
+      // A background work session reports on the assistant screen while the assistant waits for it.
+      if (this.isGeneral) this.status = text
+      else this.owner.general().showStatus(text)
       this.emit()
     },
     onDelta: (text) => {
@@ -76,16 +76,12 @@ export class Conversation {
       // The prompt that created the Gift was sent before the conversation had a storage
       // location; flush it now so a cold start never restores an empty conversation.
       void giftStore.saveConversation(gift.id, this.messages)
+      this.owner.general().showWork(gift)
       this.emit()
     },
-    confirm: (action, kind) => {
-      const { promise, resolve } = Promise.withResolvers<boolean>()
-      // The choice is in this conversation; a preview left on top would hide it.
-      void runtime.closePreview().catch(() => {})
-      this.confirmation = { action, kind, resolve }
-      this.emit()
-      return promise
-    },
+    confirm: (action, kind) => this.isGeneral
+      ? this.requestConfirmation(action, kind)
+      : this.owner.general().requestConfirmation(action, kind),
     onContext: async (jsonl) => {
       if (this.gift) await giftStore.saveModelContext(this.gift.id, jsonl)
       else if (this.isGeneral) await generalStore.saveModelContext(jsonl)
@@ -96,7 +92,7 @@ export class Conversation {
     },
     beforePreview: () => this.awaitPreviewable(),
     onStartGift: (brief, gift) => this.owner.startGift(brief, gift),
-    onWorkOpened: (gift) => this.appendWork(gift),
+    onWorkOpened: (gift) => this.owner.general().showWork(gift),
     onManageGift: (gift, layer) => this.owner.manageGift(gift, layer),
   }
 
@@ -172,14 +168,30 @@ export class Conversation {
     this.emit()
   }
 
+  /** Asks the user in this conversation to approve a destructive step. */
+  requestConfirmation(action: string, kind: ConfirmationKind): Promise<boolean> {
+    const { promise, resolve } = Promise.withResolvers<boolean>()
+    // The choice is in this conversation; a preview left on top would hide it.
+    void runtime.closePreview().catch(() => {})
+    this.confirmation = { action, kind, resolve }
+    this.emit()
+    return promise
+  }
+
   /** Adds a message of the app's own, such as the result of a rollback. */
   append(role: ChatMessage['role'], text: string, image?: string, durationMs?: number): void {
     this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, image, createdAt: Date.now(), durationMs }]
     this.store()
   }
 
-  /** Shows a Gift the agent opened as a card; the model never sees it. */
-  private appendWork(gift: Gift): void {
+  /** A status shown while this conversation is the assistant's, or relayed from a work session. */
+  showStatus(text: string): void {
+    this.status = text
+    this.emit()
+  }
+
+  /** Shows a Gift the assistant or a work session opened as a card; the model never sees it. */
+  showWork(gift: Gift): void {
     this.messages = [...this.messages, { id: crypto.randomUUID(), role: 'work', text: '', giftId: gift.id, createdAt: Date.now() }]
     this.store()
   }
@@ -228,11 +240,11 @@ export class Conversation {
   }
 
   /**
-   * A preview takes the whole screen, so it opens only while this conversation is the one on
-   * show and Craft is in front; until then the run waits here. A stop ends the wait.
+   * A preview takes the whole screen. The assistant opens one only while it is on show; a
+   * background work session may open one whenever Craft is in front. A stop ends the wait.
    */
   private async awaitPreviewable(): Promise<void> {
-    if (this.visible && appActive()) return
+    if (appActive() && (this.visible || !this.isGeneral)) return
     const previous = this.status
     const { promise, resolve } = Promise.withResolvers<void>()
     this.previewWaiters.add(resolve)
@@ -253,7 +265,7 @@ export class Conversation {
   }
 
   private resumePreview(): void {
-    if (!(this.visible && appActive())) return
+    if (!(appActive() && (this.visible || !this.isGeneral))) return
     const waiters = [...this.previewWaiters]
     this.previewWaiters.clear()
     waiters.forEach((resolve) => resolve())
@@ -315,19 +327,23 @@ export class Conversations {
       if (item === conversation) this.items.delete(current)
     }
     this.items.set(gift.id, conversation)
-    this.host?.bound(gift)
   }
 
   giftsChanged(): Promise<void> {
     return this.host?.giftsChanged() ?? Promise.resolve()
   }
 
-  startGift(brief: string, gift: Gift | undefined): Promise<boolean> {
-    return this.host?.startGift(brief, gift) ?? Promise.resolve(false)
+  startGift(brief: string, gift: Gift | undefined): Promise<GiftSessionResult> {
+    return this.host?.startGift(brief, gift) ?? Promise.resolve({ started: false })
   }
 
-  manageGift(gift: Gift, layer: GiftLayer): Promise<void> {
+  manageGift(gift: Gift, layer: GiftRemoval): Promise<void> {
     return this.host?.manageGift(gift, layer) ?? Promise.reject(new Error('Gifts cannot be managed from this conversation'))
+  }
+
+  /** Stopping the assistant also stops every work session it is supervising. */
+  stopAll(): void {
+    this.items.forEach((conversation) => conversation.stop())
   }
 
   private create(unboundKey?: string, gift?: Gift): Conversation {

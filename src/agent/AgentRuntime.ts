@@ -1,5 +1,6 @@
 import { compileProject } from '../compiler/compiler'
 import { generalStore, giftManifest, giftStore, runtime } from '../native/craft'
+import { executeSquareTool, isSquareTool } from './squareTools'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
@@ -19,7 +20,7 @@ import type { AgentHooks, GiftLayer } from './hooks'
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
-/** Status of a run waiting for its conversation to come back on screen before it may open a preview. */
+/** Status of a run waiting for Craft to come back before it may open a preview. */
 export const AWAITING_PREVIEW_STATUS = 'awaiting_preview'
 
 /** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
@@ -284,6 +285,7 @@ export class AgentRuntime {
   }
 
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
+    if (isSquareTool(name)) return executeSquareTool(name, args, this.hooks)
     switch (name) {
       case 'create_gift': {
         if (this.mode === 'gift' && this.currentGiftId) throw new Error('This conversation cannot create a second Gift')
@@ -297,7 +299,7 @@ export class AgentRuntime {
       }
       case 'list_gifts': {
         const gifts = await giftStore.listGifts()
-        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, project: gift.hasWorkspace, status: buildStatus(gift) })) }
+        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, squareId: gift.squareId, project: gift.hasWorkspace, status: buildStatus(gift) })) }
       }
       case 'open_gift': {
         const gift = await this.projectGift(args)
@@ -310,8 +312,8 @@ export class AgentRuntime {
       case 'start_gift': {
         if (!this.hooks.onStartGift) throw new Error('Gifts cannot be started from this conversation')
         const named = args.gift === undefined ? undefined : await resolveGift(stringArgument(args, 'gift'))
-        const started = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
-        return { started, gift: named?.name }
+        const result = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
+        return { ...result, gift: named?.name }
       }
       case 'uninstall_gift':
       case 'delete_gift_project': {
@@ -414,6 +416,7 @@ export class AgentRuntime {
     if (this.mode === 'general') return generalTools
     return this.currentGiftId ? projectTools : unboundTools
   }
+
 
   /** The workspace a file tool acts on: the subagent's Gift, the bound Gift, or in the assistant conversation the Gift `gift` names, else the general workspace. */
   private async fileTarget(args: ToolArguments): Promise<FileTarget> {
