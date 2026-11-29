@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { Check, ShieldCheck } from 'lucide-react'
+import { Check, ChevronDown, ShieldCheck } from 'lucide-react'
 import { PageBack, PageHeader } from '../components/PageHeader'
 import type { Translator } from '../i18n'
 import { DEEPSEEK_MODEL } from '../native/craft'
@@ -22,9 +22,12 @@ export function SettingsPage({ config, onConfig, onSave, onBack, t }: {
           <div className="settings-card">
             <div className="settings-fields">
               <label className="settings-field"><span>API Key</span><div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
-              <div className="settings-fixed"><span>{t('settings.model')}</span><span className="settings-fixed-value"><strong>{DEEPSEEK_MODEL}</strong><small>{t('settings.contextWindowShort')}</small></span></div>
+              <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
+              <label className="settings-field model-setting"><span>{t('settings.model')}</span>
+                <div className="model-select-wrap"><select className="model-select" defaultValue={DEEPSEEK_MODEL}><option value={DEEPSEEK_MODEL}>{DEEPSEEK_MODEL}</option></select><ChevronDown size={18} /></div>
+                <small className="model-context">{t('settings.contextWindowShort')}</small>
+              </label>
             </div>
-            <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
           </div>
         </section>
         <section className="settings-group" aria-label={t('settings.generation')}>

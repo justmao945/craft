@@ -251,7 +251,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .send-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: 0 4px 10px rgba(91, 85, 231, .2); }
 .send-button:active:not(:disabled) { background: var(--accent-pressed); transform: scale(.95); }
 .send-button:disabled { background: var(--idle); color: var(--idle-ink); box-shadow: none; opacity: 1; }
-.send-button.mic { background: var(--idle); color: var(--idle-ink); box-shadow: none; }
+.send-button.mic { background: var(--accent); color: var(--on-accent); }
 .send-button.stop { background: var(--stop-bg); color: var(--stop-ink); }
 .send-button.recording { background: var(--danger); color: var(--on-accent); animation: voice-pulse 1.2s ease-in-out infinite; }
 /* Plus: the one button left of the composer opens a panel above it with image and camera actions
@@ -411,11 +411,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .settings-card { overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 16px; }
 .settings-fields { display: grid; }
 .settings-field { display: grid; gap: 8px; color: var(--ink-2); font-size: 12px; font-weight: 600; }
-/* The provider is fixed: the model name and context window form one read-only settings row. */
-.settings-fixed { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; color: var(--ink-2); font-size: 12px; font-weight: 600; }
-.settings-fixed-value { display: grid; justify-items: end; gap: 4px; text-align: right; }
-.settings-fixed-value strong { color: var(--ink); font-size: 14px; font-weight: 650; }
-.settings-fixed-value small { color: var(--muted); font-size: 11px; font-weight: 400; }
+/* The provider is fixed; the model is a select with one available option. */
+.model-setting { margin-top: 16px; }
+.model-select-wrap { position: relative; }
+.model-select { width: 100%; height: 46px; appearance: none; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 0 40px 0 13px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.model-select:focus-visible { border-color: var(--focus); outline: 0; }
+.model-select-wrap:focus-within { border-radius: 12px; box-shadow: 0 0 0 3px var(--accent-soft); }
+.model-select-wrap svg { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.model-context { color: var(--muted); font-size: 11px; font-weight: 400; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
 .reasoning-setting strong { font-size: 14px; font-weight: 650; }
 .reasoning-setting small { color: var(--muted); font-size: 11px; line-height: 1.55; }
