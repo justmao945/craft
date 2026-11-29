@@ -1,4 +1,5 @@
-import { AgentRuntime, AWAITING_PREVIEW_STATUS, STOP_MESSAGE } from './agent/AgentRuntime'
+import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
+import { STOP_MESSAGE } from './agent/modelClient'
 import type { AgentHooks } from './agent/AgentRuntime'
 import { appActive, onAppActiveChange } from './foreground'
 import { generalStore, giftStore, runtime } from './native/craft'
@@ -127,7 +128,7 @@ export class Conversation {
     return this.history
   }
 
-  async send(prompt: string): Promise<void> {
+  async send(prompt: string, image?: string): Promise<void> {
     if (this.busy) return
     this.busy = true
     this.stopRequested = false
@@ -136,10 +137,10 @@ export class Conversation {
       // The history is read before anything is appended, so a message sent the moment the
       // conversation opens is not overwritten by it.
       await this.load()
-      this.append('user', prompt)
+      this.append('user', prompt, image)
       const runtime = await this.agent()
       if (this.stopRequested) runtime.abort()
-      await runtime.run(prompt)
+      await runtime.run(prompt, image)
     } catch (error) {
       this.liveText = ''
       this.append('assistant', error instanceof Error ? error.message : String(error))
@@ -164,8 +165,8 @@ export class Conversation {
   }
 
   /** Adds a message of the app's own, such as the result of a rollback. */
-  append(role: ChatMessage['role'], text: string): void {
-    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, createdAt: Date.now() }]
+  append(role: ChatMessage['role'], text: string, image?: string): void {
+    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, image, createdAt: Date.now() }]
     this.store()
   }
 

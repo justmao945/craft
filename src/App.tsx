@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight, Clock3, Compass,
-  FolderGit2, LayoutGrid, Lightbulb, LoaderCircle, Menu, MessageCircle, MoreHorizontal, NotebookPen, Play, Plus,
-  Rocket, Search, ShieldCheck, Sparkles, Square, Trash2, X,
+  ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight,
+  FolderGit2, ImagePlus, LayoutGrid, Lightbulb, LoaderCircle, Menu, MoreHorizontal, NotebookPen, Play,
+  Rocket, Sparkles, Square, Trash2, Volume2, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { SplashScreen } from '@capacitor/splash-screen'
@@ -11,15 +11,23 @@ import { AGENT_ROUND_STATUS_PREFIX, AWAITING_PREVIEW_STATUS, SUBAGENT_STATUS_PRE
 import { COMPACTION_STATUS } from './agent/context'
 import { Conversations, GENERAL_KEY, NEW_GIFT_KEY } from './conversations'
 import type { Conversation } from './conversations'
-import { PageBack, PageHeader } from './components/PageHeader'
+import { PageHeader } from './components/PageHeader'
 import { Markdown } from './components/Markdown'
 import { useBackGesture } from './components/backGesture'
+import { CraftMark, QuickGrid, WorkCard } from './components/workBits'
+import type { QuickEntry } from './components/workBits'
+import { Drawer } from './components/Drawer'
+import { ManageSheet } from './components/ManageSheet'
+import { VersionsSheet } from './components/VersionsSheet'
+import { SquarePage } from './pages/SquarePage'
+import { SettingsPage } from './pages/SettingsPage'
 import { detectLanguage, followSystemLanguage, isMessageKey, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { bridge, DEEPSEEK_MODEL, giftStore, runtime } from './native/craft'
+import { bridge, giftStore, runtime } from './native/craft'
 import type { PreviewAction } from './native/craft'
 import { squareGiftId, squareWorks } from './square/catalog'
 import type { SquareWork } from './square/catalog'
+import { fetchSpeech } from './tts'
 import type { AgentConfig, Gift, SessionState, Snapshot, StorageStatus } from './types'
 import './styles.css'
 
@@ -41,71 +49,6 @@ const generalSuggestions: readonly Suggestion[] = [
   { icon: BookOpen, key: 'suggestion.explain', prompt: 'suggestion.explain.prompt' },
   { icon: NotebookPen, key: 'suggestion.write', prompt: 'suggestion.write.prompt' },
 ] as const
-
-function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' }) {
-  return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>
-}
-
-/** State of a conversation whose agent is still working; `waiting` when only the user can move it on. */
-function Working({ text, waiting }: { text: string; waiting: boolean }) {
-  return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
-}
-
-/** One Gift in the drawer: a tap runs it (or opens its chat before it has a build); a hold opens
- *  the sheet that manages the installed release and the development project independently. */
-function WorkRow({ icon: Icon, tone, name, status, working, onOpen, onManage }: {
-  icon: LucideIcon
-  tone: string
-  name: string
-  status: string
-  working?: { text: string; waiting: boolean }
-  onOpen: () => void
-  onManage?: () => void
-}) {
-  return <div className="drawer-row"
-    onContextMenu={onManage ? (event) => { event.preventDefault(); onManage() } : undefined}>
-    <button className="drawer-row-main" onClick={onOpen}>
-      <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
-      <span className="drawer-row-copy">
-        <strong>{name}</strong>
-        {working ? <Working {...working} /> : <small>{status}</small>}
-      </span>
-    </button>
-  </div>
-}
-
-/** A work quick access can open: a Gift's newest build, or a Square work run as it is. */
-type QuickEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void }
-
-/** Icons of a quick access group, four to a row. */
-function QuickGrid({ entries, onPick }: { entries: QuickEntry[]; onPick: () => void }) {
-  return <div className="quick-grid">
-    {entries.map(({ key, Icon, tone, name, run }) => <button className="quick-item" key={key} onClick={() => { onPick(); run() }}>
-      <span className={`quick-item-icon tone-${tone}`}><Icon size={24} /></span>
-      <span>{name}</span>
-    </button>)}
-  </div>
-}
-
-/** A Gift the home chat opened for the user, kept in the conversation as a card. */
-function WorkCard({ icon: Icon, tone, name, status, onOpen, onChat, openLabel, chatLabel }: {
-  icon: LucideIcon
-  tone: string
-  name: string
-  status: string
-  onOpen: () => void
-  /** Development conversation; absent for an installed Gift whose project was deleted. */
-  onChat?: () => void
-  openLabel: string
-  chatLabel: string
-}) {
-  return <div className="work-card">
-    <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
-    <span className="work-card-copy"><strong>{name}</strong><small>{status}</small></span>
-    {onChat && <button className="work-card-chat" onClick={onChat}>{chatLabel}</button>}
-    <button className="work-card-open" onClick={onOpen}><Play size={12} fill="currentColor" />{openLabel}</button>
-  </div>
-}
 
 export default function App() {
   const [gifts, setGifts] = useState<Gift[]>([])
@@ -140,6 +83,13 @@ export default function App() {
   const [rollingBack, setRollingBack] = useState(false)
   const [squareBusy, setSquareBusy] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
+  /** The image attached to the next message, as a data URL. */
+  const [pendingImage, setPendingImage] = useState<string>()
+  /** Assistant message being read aloud, and the one whose speech is being synthesized. */
+  const [speakingId, setSpeakingId] = useState<string>()
+  const [speechBusyId, setSpeechBusyId] = useState<string>()
+  const audioRef = useRef<HTMLAudioElement | undefined>(undefined)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const conversationRef = useRef<HTMLDivElement>(null)
   const pinnedToBottom = useRef(true)
   const installLock = useRef(false)
@@ -333,6 +283,7 @@ export default function App() {
   const showConversation = useCallback(async (conversation: Conversation) => {
     setActive(conversation)
     setInput(sessionRef.current.drafts[conversation.key] ?? '')
+    setPendingImage(undefined)
     setToolsOpen(false)
     setDrawerOpen(false)
     setSquareOpen(false)
@@ -388,11 +339,44 @@ export default function App() {
 
   const send = (event: FormEvent) => {
     event.preventDefault()
-    const prompt = input.trim()
-    if (!prompt || !active || active.busy) return
+    const prompt = input.trim() || (pendingImage ? t('composer.imagePrompt') : '')
+    if ((!input.trim() && !pendingImage) || !active || active.busy) return
+    const image = pendingImage
     setInput('')
+    setPendingImage(undefined)
     pinToBottom()
-    void active.send(prompt)
+    void active.send(prompt, image)
+  }
+
+  /** Reads an assistant reply aloud with DeepSeek TTS; a second tap stops the playback. */
+  const toggleSpeech = async (id: string, text: string) => {
+    audioRef.current?.pause()
+    audioRef.current = undefined
+    setSpeakingId(undefined)
+    if (speakingId === id || speechBusyId) return
+    setSpeechBusyId(id)
+    try {
+      const url = await fetchSpeech(text, config.apiKey)
+      const audio = new Audio(url)
+      audioRef.current = audio
+      audio.onended = () => { setSpeakingId(undefined); audioRef.current = undefined; URL.revokeObjectURL(url) }
+      setSpeakingId(id)
+      await audio.play()
+    } catch (error) {
+      setSpeakingId(undefined)
+      showError(error)
+    } finally {
+      setSpeechBusyId(undefined)
+    }
+  }
+
+  /** The gallery's chosen image becomes the next message's attachment; re-picking replaces it. */
+  const pickImage = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => setPendingImage(String(reader.result))
+    reader.onerror = () => setNotice(t('notice.imageFailed'))
+    reader.readAsDataURL(file)
   }
 
   /** Stops the open conversation's agent; the run then ends with a stopped message. */
@@ -587,9 +571,6 @@ export default function App() {
     const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
     return { Icon: work?.icon ?? Blocks, tone: work?.tone ?? tones[gifts.indexOf(gift) % tones.length] }
   }
-  /** Square cards install a work once, then the same button opens its development conversation. */
-  const installLabel = (work: SquareWork) => gifts.some((gift) => gift.squareId === work.id) ? t('square.develop') : t('square.install')
-
   const statusText = (status: string) => {
     const subagent = status.startsWith(SUBAGENT_STATUS_PREFIX)
     const base = subagent ? status.slice(SUBAGENT_STATUS_PREFIX.length) : status
@@ -717,8 +698,14 @@ export default function App() {
                 return <WorkCard key={message.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} onOpen={() => void runGift(gift)} onChat={gift.hasWorkspace ? () => openGift(gift) : undefined} openLabel={t('work.open')} chatLabel={t('work.chat')} />
               }
               return <article className={`message ${message.role}`} key={message.id}>
-                {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
-                {message.role === 'user' ? <div className="message-content">{message.text}</div> : <Markdown text={message.text} />}
+                {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong>
+                  <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
+                    onClick={() => void toggleSpeech(message.id, message.text)}>
+                    {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
+                  </button></div>}
+                {message.role === 'user'
+                  ? <div className="message-content">{message.image && <img className="message-image" src={message.image} alt={t('composer.attachment')} />}{message.text}</div>
+                  : <Markdown text={message.text} />}
               </article>
             })}
             {active.gift?.squareId && active.messages.length === 0 && !busy && <article className="message assistant">
@@ -758,9 +745,17 @@ export default function App() {
             {recentEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.recent')}</p><QuickGrid entries={recentEntries} onPick={() => setQuickOpen(false)} /></div>}
           </section>
         </>}
+        {pendingImage && <div className="attachment">
+          <img src={pendingImage} alt={t('composer.attachment')} />
+          <button aria-label={t('composer.removeAttachment')} onClick={() => setPendingImage(undefined)}><X size={14} /></button>
+        </div>}
         <form className="composer" onSubmit={send}>
           <button type="button" className={`quick-toggle ${quickOpen ? 'active' : ''}`} aria-label={t('quick.title')} aria-expanded={quickOpen}
             onPointerDown={(event) => event.preventDefault()} onClick={() => setQuickOpen(!quickOpen)}><LayoutGrid size={20} /></button>
+          <button type="button" className="attach-button" aria-label={t('composer.attach')}
+            onPointerDown={(event) => event.preventDefault()} onClick={() => imageInputRef.current?.click()}><ImagePlus size={20} /></button>
+          <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
+            onChange={(event) => { pickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />
           <textarea ref={composerRef} aria-label={composerPlaceholder} value={input} rows={1}
             onChange={(event) => { setInput(event.target.value); setQuickOpen(false) }}
             onKeyDown={(event) => {
@@ -772,71 +767,50 @@ export default function App() {
             placeholder={composerPlaceholder} />
           {busy
             ? <button className="send-button stop" aria-label={t('chat.stop')} type="button" onClick={stopAgent}><Square size={17} /></button>
-            : <button className="send-button" aria-label={t('composer.send')} disabled={!input.trim()} type="submit"><ArrowUp size={20} /></button>}
+            : <button className="send-button" aria-label={t('composer.send')} disabled={!input.trim() && !pendingImage} type="submit"><ArrowUp size={20} /></button>}
         </form>
       </div>
     </main>}
 
-    {squareOpen && <main className="screen square-page">
-      <PageHeader title={t('discover.title')} subtitle={t('discover.subtitle')} leading={<PageBack label={t('page.back')} onClick={() => setSquareOpen(false)} />} />
-      <section className="square-scroll" aria-label={t('discover.title')}>
-        {squareWorks.slice(0, 1).map((work) => {
-          const Icon = work.icon
-          return <article className="square-feature" key={work.id}>
-            <span className={`template-icon tone-${work.tone}`}><Icon size={42} /></span>
-            <h2>{t(`square.${work.id}.name`)}</h2>
-            <p>{t(`square.${work.id}.description`)}</p>
-            <div className="square-feature-actions">
-              <button className="square-run" disabled={squareBusy} onClick={() => void runWork(work)}>
-                {squareBusy ? <LoaderCircle className="spin" size={17} /> : <Play size={15} fill="currentColor" />}{t('square.run')}
-              </button>
-              <button className="square-install" disabled={squareBusy} onClick={() => void developWork(work)}>{installLabel(work)}</button>
-            </div>
-          </article>
-        })}
-        <div className="square-list">
-          {squareWorks.slice(1).map((work) => {
-            const Icon = work.icon
-            return <article className="square-card" key={work.id}>
-              <button className="square-card-main" disabled={squareBusy} onClick={() => void runWork(work)}>
-                <span className={`template-icon tone-${work.tone}`}><Icon size={24} /></span>
-                <span className="square-card-copy"><strong>{t(`square.${work.id}.name`)}</strong><small>{t(`square.${work.id}.description`)}</small></span>
-              </button>
-              <button className="square-install" disabled={squareBusy} onClick={() => void developWork(work)}>{installLabel(work)}</button>
-            </article>
-          })}
-        </div>
-      </section>
-    </main>}
+    {squareOpen && <SquarePage
+      busy={squareBusy}
+      onBack={() => setSquareOpen(false)}
+      onRun={(work) => void runWork(work)}
+      onDevelop={(work) => void developWork(work)}
+      isInstalled={(work) => gifts.some((gift) => gift.squareId === work.id)}
+      t={t} />}
 
-    {drawerOpen && <>
-      <button className="drawer-dismiss" aria-label={t('menu.close')} onClick={() => setDrawerOpen(false)} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')}>
-        <header className="drawer-head"><CraftMark /><strong>Craft</strong></header>
-        <button className="drawer-new" onClick={newGift}><Plus size={18} /><span>{t('workspace.newGift')}</span></button>
-        <button className={`drawer-link ${isHome ? 'active' : ''}`} onClick={openGeneral}><MessageCircle size={20} /><span>{t('workspace.general')}</span></button>
-        <p className="drawer-label">{t('drawer.works')}</p>
-        <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={drawerQuery} onChange={(event) => setDrawerQuery(event.target.value)} /></label>
-        <div className="drawer-works">
-          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} working={newGiftWorking}
-            onOpen={() => void showConversation(newGiftWork).catch(showError)} />}
-          {drawerGifts.map((gift) => {
-            const { Icon, tone } = appearanceOf(gift)
-            const live = conversations.peek(gift.id)
-            const working = live && workingLabel(live)
-            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} working={working}
-              onOpen={() => (runnable(gift) ? void runGift(gift) : openGift(gift))}
-              onManage={() => { setManageTarget(gift); setConfirmAction(undefined) }} />
-          })}
-          {drawerGifts.length === 0 && <p className="drawer-empty">{t(needle ? 'drawer.noResults' : 'drawer.empty')}</p>}
-        </div>
-        <nav className="drawer-foot">
-          <button onClick={() => { setDrawerOpen(false); setSquareOpen(true) }}><Compass size={20} /><span>{t('discover.title')}</span><ChevronRight size={16} /></button>
-          <button onClick={() => { setDrawerOpen(false); setSettingsOpen(true) }}><Sparkles size={20} /><span>{t('profile.model')}</span><small>{config.model || t('profile.modelHint')}</small></button>
-        </nav>
-        <p className="drawer-about">{t('profile.dataLocal')} · {t('profile.version')}</p>
-      </aside>
-    </>}
+    {drawerOpen && <Drawer
+      homeActive={isHome}
+      query={drawerQuery}
+      rows={drawerGifts.map((gift) => {
+        const { Icon, tone } = appearanceOf(gift)
+        const live = conversations.peek(gift.id)
+        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift), working: live && workingLabel(live) }
+      })}
+      newGiftRow={newGiftStarted ? { status: t('workspace.newGiftHint'), working: newGiftWorking } : undefined}
+      onQuery={setDrawerQuery}
+      onOpenGift={(id) => {
+        const gift = gifts.find((candidate) => candidate.id === id)
+        if (!gift) return
+        if (runnable(gift)) void runGift(gift)
+        else openGift(gift)
+      }}
+      onManageGift={(id) => {
+        const gift = gifts.find((candidate) => candidate.id === id)
+        if (!gift) return
+        setManageTarget(gift)
+        setConfirmAction(undefined)
+      }}
+      onNewGift={newGift}
+      onOpenNewGift={() => { if (newGiftWork) void showConversation(newGiftWork).catch(showError) }}
+      onOpenGeneral={openGeneral}
+      onOpenSquare={() => { setDrawerOpen(false); setSquareOpen(true) }}
+      onOpenSettings={() => { setDrawerOpen(false); setSettingsOpen(true) }}
+      onClose={() => setDrawerOpen(false)}
+      modelLabel={config.model || t('profile.modelHint')}
+      emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
+      t={t} />}
 
     {toolsOpen && <>
       <button className="tools-dismiss" aria-label={t('menu.close')} onClick={() => setToolsOpen(false)} />
@@ -850,61 +824,29 @@ export default function App() {
       </section>
     </>}
 
-    {settingsOpen && <main className="screen settings-page">
-      <PageHeader title={t('settings.title')} leading={<PageBack label={t('page.back')} onClick={() => setSettingsOpen(false)} />} />
-      <div className="settings-page-content">
-        <form className="settings-form" onSubmit={(event) => void saveSettings(event)}>
-          <section className="settings-group" aria-label={t('settings.service')}>
-            <p className="settings-group-title">{t('settings.service')}</p>
-            <div className="settings-fields">
-              <label>API Key<div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => setConfig({ ...config, apiKey: event.target.value })} /></div></label>
-              <div className="settings-fixed"><span>{t('settings.model')}</span><span className="settings-fixed-value">{DEEPSEEK_MODEL}<small> · {t('settings.contextWindowShort')}</small></span></div>
-            </div>
-          </section>
-          <section className="settings-group" aria-label={t('settings.generation')}>
-            <p className="settings-group-title">{t('settings.generation')}</p>
-            <div className="reasoning-setting">
-              <div><strong>{t('settings.effort')}</strong><small>{t('settings.effortHint')}</small></div>
-              <div className="effort-options" role="group" aria-label={t('settings.effort')}>
-                {(['none', 'low', 'high', 'max'] as const).map((option) => <button key={option} type="button" className={config.reasoningEffort === option ? 'active' : ''} aria-pressed={config.reasoningEffort === option} onClick={() => setConfig({ ...config, reasoningEffort: option })}>{t(`effort.${option}`)}</button>)}
-              </div>
-            </div>
-          </section>
-          <p className="security-note"><ShieldCheck size={15} />{t('settings.keyNote')}</p>
-          <button className="save-button" type="submit">{t('settings.save')}<Check size={18} /></button>
-        </form>
-      </div>
-    </main>}
+    {settingsOpen && <SettingsPage
+      config={config}
+      onConfig={setConfig}
+      onSave={(event) => void saveSettings(event)}
+      onBack={() => setSettingsOpen(false)}
+      t={t} />}
 
-    {versionsOpen && activeGift && <div className="sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setVersionsOpen(false) }}>
-      <section className="bottom-sheet versions-sheet" role="dialog" aria-modal="true" aria-label={t('versions.title')}>
-        <div className="sheet-handle" />
-        <header><div><h2>{t('versions.title')}</h2><p>{activeGift.name}</p></div><button className="round-icon" aria-label={t('versions.close')} onClick={() => setVersionsOpen(false)}><X size={19} /></button></header>
-        <div className="version-list">
-          {versions.length === 0 ? <div className="empty-versions"><Clock3 size={25} /><p>{t('versions.empty')}</p></div> : versions.map((snapshot, index) => <div className="version-row" key={snapshot.id}>
-            <span className="version-node">{index === 0 ? <Check size={15} /> : null}</span>
-            <div><strong>{snapshot.message}</strong><small>{new Date(snapshot.createdAt).toLocaleString(locale)}</small></div>
-            <button disabled={rollingBack || !snapshot.buildId} onClick={() => void rollback(snapshot)}>{t('versions.rollback')}</button>
-          </div>)}
-        </div>
-      </section>
-    </div>}
+    {versionsOpen && activeGift && <VersionsSheet
+      gift={activeGift}
+      versions={versions}
+      rollingBack={rollingBack}
+      locale={locale}
+      onRollback={(snapshot) => void rollback(snapshot)}
+      onClose={() => setVersionsOpen(false)}
+      t={t} />}
 
-    {manageTarget && <div className="sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget) { setManageTarget(undefined); setConfirmAction(undefined) } }}>
-      <section className="bottom-sheet manage-sheet" role="dialog" aria-modal="true" aria-label={manageTarget.name}>
-        <div className="sheet-handle" />
-        <header><div><h2>{manageTarget.name}</h2><p>{t('manage.subtitle')}</p></div>
-          <button className="round-icon" aria-label={t('versions.close')} onClick={() => { setManageTarget(undefined); setConfirmAction(undefined) }}><X size={19} /></button></header>
-        {!!manageTarget.releaseSnapshotId && <button className={`manage-action ${confirmAction === 'uninstall' ? 'confirming' : ''}`} disabled={deleting}
-          onClick={() => void manageGift(manageTarget, 'uninstall')}>
-          <Trash2 size={18} /><span><strong>{confirmAction === 'uninstall' ? t('manage.uninstallConfirm') : t('manage.uninstall')}</strong><small>{t('manage.uninstallHint')}</small></span>
-        </button>}
-        {manageTarget.hasWorkspace && <button className={`manage-action ${confirmAction === 'project' ? 'confirming' : ''}`} disabled={deleting}
-          onClick={() => void manageGift(manageTarget, 'project')}>
-          <Trash2 size={18} /><span><strong>{confirmAction === 'project' ? t('manage.projectConfirm') : t('manage.deleteProject')}</strong><small>{t('manage.projectHint')}</small></span>
-        </button>}
-      </section>
-    </div>}
+    {manageTarget && <ManageSheet
+      gift={manageTarget}
+      confirmAction={confirmAction}
+      busy={deleting}
+      onAction={(action) => void manageGift(manageTarget, action)}
+      onClose={() => { setManageTarget(undefined); setConfirmAction(undefined) }}
+      t={t} />}
 
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>

@@ -64,6 +64,13 @@ const zh = {
   'composer.giftPlaceholder': '继续完善这个作品…',
   'composer.generalPlaceholder': '给 Craft 发消息…',
   'composer.send': '发送消息',
+  'composer.attach': '添加图片',
+  'composer.attachment': '图片附件',
+  'composer.removeAttachment': '移除图片',
+  'composer.imagePrompt': '描述这张图片',
+  'tts.read': '朗读',
+  'tts.stop': '停止朗读',
+  'notice.imageFailed': '图片读取失败',
   'workspace.general': '聊天',
   'workspace.generalHint': '对话、草稿与文件 · 保存在本机',
   'workspace.newGift': '新作品',
@@ -213,6 +220,13 @@ const en: Record<MessageKey, string> = {
   'composer.giftPlaceholder': 'Keep improving this Gift…',
   'composer.generalPlaceholder': 'Message Craft…',
   'composer.send': 'Send message',
+  'composer.attach': 'Add image',
+  'composer.attachment': 'Image attachment',
+  'composer.removeAttachment': 'Remove image',
+  'composer.imagePrompt': 'Describe this image',
+  'tts.read': 'Read aloud',
+  'tts.stop': 'Stop reading',
+  'notice.imageFailed': 'Could not read the image',
   'workspace.general': 'Chat',
   'workspace.generalHint': 'Chat, drafts & files · On device',
   'workspace.newGift': 'New Gift',
@@ -323,3 +337,6 @@ export function translate(language: Language, key: MessageKey, vars: Record<stri
   for (const [name, value] of Object.entries(vars)) text = text.replaceAll(`{${name}}`, String(value))
   return text
 }
+
+/** A component's translation function: the app language already bound, keys and vars as `translate`. */
+export type Translator = (key: MessageKey, vars?: Record<string, string | number>) => string

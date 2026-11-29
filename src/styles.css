@@ -184,6 +184,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .message-list { width: 100%; max-width: 620px; margin: 0 auto; padding-top: 4px; }
 .message { margin-bottom: 26px; }
 .assistant-label { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+/* Read-aloud sits at the right of the assistant's name; DeepSeek TTS plays the reply. */
+.speak-button { display: grid; width: 26px; height: 26px; margin-left: auto; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); }
+.speak-button.active { color: var(--accent-ink); background: var(--accent-soft); }
+.message-image { display: block; max-width: 100%; margin-bottom: 8px; border-radius: 12px; }
+.markdown img { max-width: 100%; border-radius: 10px; }
+.attach-button { display: grid; width: 34px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
+.attachment { position: relative; align-self: flex-start; margin: 0 0 10px 4px; }
+.attachment img { display: block; width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 14px; object-fit: cover; }
+.attachment button { position: absolute; top: -7px; right: -7px; display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2); }
 .assistant-label strong { font-size: 12px; font-weight: 650; }
 .message-content, .markdown { font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
 .message-content { white-space: pre-wrap; }

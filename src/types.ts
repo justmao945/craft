@@ -61,6 +61,8 @@ export interface ChatMessage {
   /** `work`: a Gift the home chat opened, shown as a card and never sent to the model. */
   role: 'user' | 'assistant' | 'status' | 'work'
   text: string
+  /** An image the user attached, as a data URL; also sent to the model as an image_url part. */
+  image?: string
   createdAt: number
   /** The Gift of a `work` message. */
   giftId?: string

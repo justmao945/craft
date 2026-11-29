@@ -1,7 +1,6 @@
-import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import { compileProject } from '../compiler/compiler'
-import { DEEPSEEK_API_ORIGIN, generalStore, giftManifest, giftStore, runtime } from '../native/craft'
+import { generalStore, giftManifest, giftStore, runtime } from '../native/craft'
 import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
@@ -9,6 +8,9 @@ import {
   applyFileEdit, contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, sliceFileLines,
 } from './context'
 import { renderContextImages } from './contextImage'
+import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
+import type { RequestControl, UsageState } from './modelClient'
+import { readUrl, webSearch } from './webTools'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
@@ -17,93 +19,12 @@ export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
 export const AWAITING_PREVIEW_STATUS = 'awaiting_preview'
 
 type ToolArguments = Record<string, unknown>
-
-const AssistantMessageSchema = z.object({
-  role: z.literal('assistant'),
-  content: z.string().nullish(),
-  reasoning_content: z.string().nullish(),
-  tool_calls: z.array(z.object({
-    id: z.string(),
-    // The provider requires the call kind back on every echoed message.
-    type: z.string().default('function'),
-    function: z.object({ name: z.string(), arguments: z.string() }),
-  })).optional(),
-})
-const AssistantResponseSchema = z.object({
-  choices: z.array(z.object({
-    message: AssistantMessageSchema,
-    finish_reason: z.string().optional(),
-  })).min(1),
-  usage: z.object({ prompt_tokens: z.number() }).optional(),
-})
-const ModelErrorSchema = z.object({ error: z.object({ message: z.string() }) })
-/** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
-const StreamChunkSchema = z.object({
-  choices: z.array(z.object({
-    delta: z.object({
-      content: z.string().nullish(),
-      tool_calls: z.array(z.object({
-        index: z.number(),
-        id: z.string().optional(),
-        function: z.object({ name: z.string().optional(), arguments: z.string().optional() }).optional(),
-      })).optional(),
-    }).nullish(),
-    finish_reason: z.string().nullish(),
-  })).optional(),
-  // Null on every chunk but the last one when stream_options.include_usage is set.
-  usage: z.object({ prompt_tokens: z.number() }).nullish(),
-  // A generation failure ends the stream with this field and empty choices, without [DONE].
-  error: z.object({ message: z.string() }).optional(),
-})
 const ToolArgumentsSchema = z.record(z.string(), z.unknown())
-
-/** DeepSeek user metadata marker (latest_reminder): date, weekday, platform and UI language.
- *  Location stays empty; one is pushed with each user message and replayed with the history. */
-function latestReminder(): string {
-  const chinese = navigator.language.toLowerCase().startsWith('zh')
-  const now = new Date()
-  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  const weekday = now.toLocaleDateString(chinese ? 'zh-CN' : 'en-US', { weekday: 'long' })
-  return `${date},${weekday},,App,${chinese ? '中文' : 'English'}`
-}
-
-/** Web search / page fetch response shapes of the DeepSeek Search & Fetch APIs. */
-const SearchResponseSchema = z.object({
-  results: z.array(z.object({
-    title: z.string().default(''),
-    url: z.string(),
-    snippet: z.string().default(''),
-    summary: z.string().default(''),
-    content: z.string().default(''),
-    site_name: z.string().nullish(),
-    date: z.string().nullish(),
-  })),
-})
-const FetchResponseSchema = z.object({ title: z.string().default(''), content: z.string().default('') })
-
-/** Bounds one page of text handed to the model; the rest is named as truncated. */
-function capText(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit)}\n…[truncated ${text.length - limit} characters]` : text
-}
-
-export const STOP_MESSAGE = 'Craft was stopped by the user'
-
-/** Per-runLoop provider telemetry: the live prompt usage drives the compaction trigger. */
-interface UsageState {
-  promptTokens: number
-  finishReason?: string
-}
 
 /** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
 function isContextOverflow(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /maximum context length|context[_ ]length|too many tokens|prompt is too long|input (is )?too long/i.test(message)
-}
-
-/** Wire form of a context message; tool calls saved before their kind was kept gain it here. */
-function toProviderMessage(message: ModelMessage): ModelMessage {
-  if (message.role !== 'assistant' || !message.tool_calls) return message
-  return { ...message, tool_calls: message.tool_calls.map((call) => ({ ...call, type: call.type ?? 'function' })) }
 }
 
 function stringArgument(args: ToolArguments, key: string, allowEmpty = false): string {
@@ -275,8 +196,14 @@ export class AgentRuntime {
   /** Rebuild model context from the persisted chat history after a cold start. Call before the first run. */
   seedHistory(history: ChatMessage[]): void {
     for (const message of history) {
-      if (message.role === 'user' || message.role === 'assistant') {
-        this.messages.push({ role: message.role, content: message.text })
+      if (message.role === 'user') {
+        // Images are valid on user messages only; the provider rejects them on assistant ones.
+        const content = message.image
+          ? [{ type: 'text' as const, text: message.text }, { type: 'image_url' as const, image_url: { url: message.image } }]
+          : message.text
+        this.messages.push({ role: 'user', content })
+      } else if (message.role === 'assistant') {
+        this.messages.push({ role: 'assistant', content: message.text })
       }
     }
   }
@@ -292,12 +219,16 @@ export class AgentRuntime {
     if (restored.length) this.messages = restored
   }
 
-  async run(prompt: string): Promise<void> {
+  async run(prompt: string, image?: string): Promise<void> {
     if (this.running) throw new Error('Craft is already working')
     const config = await giftStore.getAgentConfig()
     if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
     this.running = true
-    this.messages.push({ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content: prompt })
+    // DeepSeek vision: the image rides the user message as an image_url part, next to the text.
+    const content = image
+      ? [{ type: 'text' as const, text: prompt }, { type: 'image_url' as const, image_url: { url: image } }]
+      : prompt
+    this.messages.push({ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content })
     try {
       const text = await this.runLoop(config, this.messages, () => this.tools(), '', async () => {
         // Checkpoint every round: a process death mid-run loses at most the in-flight round.
@@ -384,17 +315,22 @@ export class AgentRuntime {
    * progress — nothing archivable — the original failure or truncated message stands.
    */
   private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState, triggerTokens: number): Promise<AssistantMessage> {
+    // A subagent's partial report is not chat content; only the main conversation streams deltas.
+    const control: RequestControl = {
+      aborted: () => this.abortRequested,
+      onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
+    }
     try {
-      const assistant = await this.requestAssistant(config, messages, activeTools, usage)
+      const assistant = await requestAssistant(config, messages, activeTools, usage, control)
       if (usage.finishReason !== 'length') return assistant
       if (await this.compactIfNeeded(messages, usage, triggerTokens, true)) {
-        return await this.requestAssistant(config, messages, activeTools, usage)
+        return await requestAssistant(config, messages, activeTools, usage, control)
       }
       return assistant
     } catch (error) {
       if (!isContextOverflow(error)) throw error
       if (!(await this.compactIfNeeded(messages, usage, triggerTokens, true))) throw error
-      return await this.requestAssistant(config, messages, activeTools, usage)
+      return await requestAssistant(config, messages, activeTools, usage, control)
     }
   }
 
@@ -461,150 +397,6 @@ export class AgentRuntime {
     }
   }
 
-  private async requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
-    // A subagent's partial report is not chat content; only the main conversation streams.
-    if (this.subagentRunning) return this.requestAssistantBuffered(config, messages, activeTools, usage)
-    return this.requestAssistantStream(config, messages, activeTools, usage)
-  }
-
-  /**
-   * Streams one completion over WebView fetch (the provider answers the CORS preflight), so the
-   * chat shows the reply as it is written. When fetch cannot even start (CORS, no streaming stack)
-   * the request never reached the provider and the native one-shot request answers instead.
-   */
-  private async requestAssistantStream(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
-    const { baseUrl, apiKey, model, reasoningEffort } = config
-    if (!baseUrl.startsWith('https://')) throw new Error('Model endpoint must use HTTPS')
-    if (this.abortRequested) throw new Error(STOP_MESSAGE)
-    const body = {
-      model, messages: messages.map(toProviderMessage), reasoning_effort: reasoningEffort,
-      stream: true, stream_options: { include_usage: true },
-      ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
-    }
-    // Unlike CapacitorHttp, fetch cancels for real: stop aborts the request itself.
-    const controller = new AbortController()
-    const timer = setInterval(() => { if (this.abortRequested) controller.abort() }, 200)
-    let response: Response
-    try {
-      response = await fetch(baseUrl, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      })
-    } catch {
-      clearInterval(timer)
-      if (this.abortRequested) throw new Error(STOP_MESSAGE)
-      return this.requestAssistantBuffered(config, messages, activeTools, usage)
-    }
-    try {
-      if (response.status < 200 || response.status >= 300) {
-        const apiError = ModelErrorSchema.safeParse(await response.json())
-        throw new Error(apiError.success ? apiError.data.error.message : `Model request failed (${response.status})`)
-      }
-      if (!response.body) throw new Error('Model response has no stream')
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer = ''
-      let content = ''
-      const calls: { id: string; name: string; arguments: string }[] = []
-      let finishReason: string | undefined
-      for (;;) {
-        const { done, value } = await reader.read()
-        buffer += value ?? ''
-        const lines = buffer.split('\n')
-        buffer = done ? '' : lines.pop() ?? ''
-        for (const line of lines) {
-          const data = line.trim()
-          if (!data.startsWith('data:')) continue
-          const payload = data.slice(5).trim()
-          if (payload === '[DONE]') continue
-          const chunk = StreamChunkSchema.parse(JSON.parse(payload))
-          if (chunk.error) throw new Error(chunk.error.message)
-          if (chunk.usage) usage.promptTokens = chunk.usage.prompt_tokens
-          for (const choice of chunk.choices ?? []) {
-            if (choice.finish_reason) finishReason = choice.finish_reason
-            const delta = choice.delta
-            if (!delta) continue
-            if (delta.content) {
-              content += delta.content
-              this.hooks.onDelta?.(content)
-            }
-            for (const call of delta.tool_calls ?? []) {
-              const target = (calls[call.index] ??= { id: '', name: '', arguments: '' })
-              if (call.id) target.id = call.id
-              if (call.function?.name) target.name += call.function.name
-              if (call.function?.arguments) target.arguments += call.function.arguments
-            }
-          }
-        }
-        if (done) break
-      }
-      usage.finishReason = finishReason
-      const assistant: AssistantMessage = { role: 'assistant', content: content || null }
-      if (calls.length) {
-        assistant.tool_calls = calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
-      }
-      return assistant
-    } catch (error) {
-      if (this.abortRequested) throw new Error(STOP_MESSAGE)
-      throw error
-    } finally {
-      clearInterval(timer)
-    }
-  }
-
-  private async requestAssistantBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: typeof tools, usage: UsageState): Promise<AssistantMessage> {
-    const { baseUrl, apiKey, model, reasoningEffort } = config
-    if (!baseUrl.startsWith('https://')) throw new Error('Model endpoint must use HTTPS')
-    if (this.abortRequested) throw new Error(STOP_MESSAGE)
-    const body = {
-      model, messages: messages.map(toProviderMessage), reasoning_effort: reasoningEffort,
-      ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
-    }
-    // CapacitorHttp bypasses WebView CORS and keeps all traffic on the native stack.
-    // It has no AbortSignal, so a stop detaches from the request instead of cancelling
-    // the native call (omp cancels outright): the loop returns immediately, the stray
-    // response is discarded when it eventually settles.
-    const httpPromise = CapacitorHttp.post({
-      url: baseUrl,
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      data: body,
-    })
-    const { promise: stopPromise, reject: rejectStop } = Promise.withResolvers<never>()
-    const timer = setInterval(() => {
-      if (this.abortRequested) {
-        clearInterval(timer)
-        rejectStop(new Error(STOP_MESSAGE))
-      }
-    }, 200)
-    httpPromise.then(() => clearInterval(timer), () => clearInterval(timer))
-    const response = await Promise.race([httpPromise, stopPromise])
-    const status = response.status
-    const payload: unknown = response.data
-    if (status < 200 || status >= 300) {
-      const apiError = ModelErrorSchema.safeParse(payload)
-      throw new Error(apiError.success ? apiError.data.error.message : `Model request failed (${status})`)
-    }
-    const parsed = AssistantResponseSchema.parse(payload)
-    if (parsed.usage) usage.promptTokens = parsed.usage.prompt_tokens
-    usage.finishReason = parsed.choices[0]?.finish_reason
-    return parsed.choices[0].message
-  }
-
-  /** DeepSeek Search / Fetch API call: bearer JSON POST on the native stack, as the buffered chat. */
-  private async deepseekTool(config: AgentConfig, path: string, data: Record<string, unknown>): Promise<unknown> {
-    const response = await CapacitorHttp.post({
-      url: `${DEEPSEEK_API_ORIGIN}${path}`,
-      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      data,
-    })
-    if (response.status < 200 || response.status >= 300) {
-      const apiError = ModelErrorSchema.safeParse(response.data)
-      throw new Error(apiError.success ? apiError.data.error.message : `DeepSeek tool request failed (${response.status})`)
-    }
-    return response.data
-  }
-
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
     if (this.mode === 'general' && !GENERAL_TOOL_NAMES.includes(name)) {
       throw new Error(`Tool is not available in the general conversation: ${name}`)
@@ -628,23 +420,10 @@ export class AgentRuntime {
         const started = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
         return { started, gift: named?.name }
       }
-      case 'web_search': {
-        const query = stringArgument(args, 'query')
-        const count = Math.min(10, optionalNumber(args, 'count') ?? 5)
-        const needContent = args.need_content === true
-        const payload = SearchResponseSchema.parse(await this.deepseekTool(config, '/v1/tools/search', { query, count, need_content: needContent }))
-        return {
-          results: payload.results.map((result) => ({
-            title: result.title, url: result.url, snippet: result.snippet, summary: result.summary,
-            siteName: result.site_name ?? undefined, date: result.date ?? undefined,
-            ...(needContent ? { content: capText(result.content, 4000) } : {}),
-          })),
-        }
-      }
-      case 'read_url': {
-        const page = FetchResponseSchema.parse(await this.deepseekTool(config, '/v1/tools/fetch', { url: stringArgument(args, 'url') }))
-        return { title: page.title, content: capText(page.content, 8000) }
-      }
+      case 'web_search':
+        return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true)
+      case 'read_url':
+        return readUrl(config, stringArgument(args, 'url'))
       case 'create_gift': {
         if (this.mode !== 'gift' || this.currentGiftId) throw new Error('This conversation cannot create a Gift')
         const gift = await giftStore.createGift(stringArgument(args, 'name').trim())

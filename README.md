@@ -10,6 +10,7 @@ The UI language and the light/dark theme both follow the system, with no separat
 - Each work has exactly one project conversation; the general conversation has its own fixed working directory for Q&A, drafts and ordinary files
 - The general conversation's chat history, full model context, files and unsent drafts are all persisted, so a memory feature can be layered on in a later version
 - Chat-style workspace: replies render as Markdown and stream in token by token (SSE over WebView fetch, with the native one-shot request as fallback); the partial reply is live-only and persisted once complete. New messages auto-pin to the bottom, and scrolling up to read shows a "back to bottom" button
+- Images and voice: the composer attaches a JPEG/PNG/GIF/WebP image that DeepSeek vision reads as an `image_url` part (kept with the message and its model history), images render inside the chat, and every assistant reply has a read-aloud button using DeepSeek TTS (`/v1/tools/tts`, WAV, one tap to play, another to stop). ASR (`/v1/tools/asr`) is the reverse direction — a WAV/Ogg clip in, a transcript out — and is not wired into the composer
 - Works: tapping a row in the drawer runs it (Release first, or its conversation when there is no build); a long-press opens the manage sheet. The order is fixed: published works by publish date, works in development by creation date, newest first, and tapping never reorders; published rows carry the publish date
 - Three layers per work: a Square bundle is an installable package (upload/download can come later), the installed Gift is the release pointer plus its build and can be uninstalled on its own, and the development project (sources, git history, chat, model context) can be deleted without uninstalling. Deleting a Square work's project keeps it runnable; Develop recreates the sources from the bundle
 - Type-to-match: while you type a work's name on the home page, matching works and uninstalled Square works are listed locally above the composer, one tap opens them without going through the model; only a miss is sent as a message
@@ -130,11 +131,15 @@ There is no browser harness: UI, theme, language and interaction are all verifie
 
 ```text
 src/agent/AgentRuntime.ts   Main/sub-agent loop, tool execution, compaction triggering, per-round context writes
+src/agent/modelClient.ts    DeepSeek Chat Completions client: streaming SSE, native fallback, metadata marker
+src/agent/webTools.ts       web_search / read_url on the DeepSeek Search & Fetch APIs
 src/agent/context.ts        Pure functions: JSONL codec, line paging, exact edits, compaction cut points
 src/agent/contextImage.ts   Archive serialisation + paged PNG rendering (frame budget, dropping the oldest pages)
 src/conversations.ts        Conversation/agent host: background running, preview foreground gating, conversation persistence
 src/foreground.ts           App foreground/background state (Capacitor App plugin)
-src/components/             PageHeader (back + centred title), Markdown rendering, system back gesture useBackGesture
+src/components/             PageHeader, Markdown, back gesture, work rows/cards, drawer, manage & versions sheets
+src/pages/                  Square and model settings pages
+src/tts.ts                  DeepSeek text-to-speech playback helper
 src/compiler/               Local TSX Worker compiler; project.ts is the compiler core shared with the bundling script
 src/native/craft.ts         Capacitor native contract (giftStore / runtime)
 src/runtime/                React/SDK runtime for Gifts
