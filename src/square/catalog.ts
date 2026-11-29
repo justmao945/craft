@@ -11,6 +11,8 @@ export interface SquareBundle {
 
 export type SquareId = keyof typeof bundles
 
+export type SquareCategory = 'productivity' | 'finance' | 'lifestyle' | 'learning'
+
 /** One published release of a work, as the Square lists it. */
 export interface SquareRelease {
   version: string
@@ -24,6 +26,7 @@ export interface SquareWork {
   id: SquareId
   icon: LucideIcon
   tone: 'mint' | 'blue' | 'orange' | 'lavender' | 'yellow' | 'cyan'
+  category: SquareCategory
   /** Who published the work on the Square. */
   author: string
   /** Published releases, newest first. */
@@ -37,12 +40,12 @@ const firstRelease = { version: '1.0.0', date: '2026-11-25', note: 'square.relea
 
 /** Works shipped with the app. Names and descriptions are the i18n keys `square.<id>.name|description`. */
 const works: readonly Omit<SquareWork, 'load'>[] = [
-  { id: 'focus', icon: Timer, tone: 'mint', author: 'Craft', releases: [firstRelease] },
-  { id: 'ledger', icon: BarChart3, tone: 'blue', author: 'Craft', releases: [firstRelease] },
-  { id: 'habit', icon: CalendarCheck2, tone: 'orange', author: 'Craft', releases: [firstRelease] },
-  { id: 'travel', icon: Map, tone: 'lavender', author: 'Craft', releases: [firstRelease] },
-  { id: 'words', icon: BookOpen, tone: 'yellow', author: 'Craft', releases: [firstRelease] },
-  { id: 'water', icon: GlassWater, tone: 'cyan', author: 'Craft', releases: [firstRelease] },
+  { id: 'focus', icon: Timer, tone: 'mint', category: 'productivity', author: 'Craft', releases: [firstRelease] },
+  { id: 'ledger', icon: BarChart3, tone: 'blue', category: 'finance', author: 'Craft', releases: [firstRelease] },
+  { id: 'habit', icon: CalendarCheck2, tone: 'orange', category: 'productivity', author: 'Craft', releases: [firstRelease] },
+  { id: 'travel', icon: Map, tone: 'lavender', category: 'lifestyle', author: 'Craft', releases: [firstRelease] },
+  { id: 'words', icon: BookOpen, tone: 'yellow', category: 'learning', author: 'Craft', releases: [firstRelease] },
+  { id: 'water', icon: GlassWater, tone: 'cyan', category: 'lifestyle', author: 'Craft', releases: [firstRelease] },
 ]
 
 export const squareWorks: readonly SquareWork[] = works.map((work) => ({ ...work, load: bundles[work.id] }))

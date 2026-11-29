@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
-import { Check, ChevronRight, FolderGit2, ImagePlus, Menu, Mic, MoreHorizontal, Play, Trash2, Volume2 } from 'lucide-react'
+import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
+import { Camera, Check, ChevronRight, FolderGit2, ImagePlus, Menu, MoreHorizontal, Play, Trash2 } from 'lucide-react'
 import { Conversations, NEW_GIFT_KEY } from './conversations'
 import type { GiftLayer } from './agent/hooks'
 import type { Conversation } from './conversations'
@@ -27,7 +28,7 @@ import type { SquareWork } from './square/catalog'
 import { useVoice } from './useVoice'
 import { useSquareWorks } from './useSquareWorks'
 import { useBootstrap } from './useBootstrap'
-import type { AgentConfig, ChatMessage, Gift, Snapshot } from './types'
+import type { AgentConfig, Gift, Snapshot } from './types'
 import './styles.css'
 
 /** What a removal takes away: the installed release, the development project, or the whole Gift. */
@@ -72,9 +73,7 @@ export default function App() {
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
   const showError = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)), [])
-  const { voice, speakingId, speechBusyId, toggleSpeech, startVoice, stopVoice } = useVoice({
-    apiKey: config.apiKey, composerRef, setInput, setPlusOpen, notice: setNotice, showError, t,
-  })
+  const { speakingId, speechBusyId, toggleSpeech } = useVoice({ apiKey: config.apiKey, showError })
 
   const refreshGifts = useCallback(async () => {
     setGifts(await giftStore.listGifts())
@@ -375,16 +374,21 @@ export default function App() {
   const keptEntries = pinned.map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined)
   const recentEntries = Object.keys(opened).filter((id) => !pinned.includes(id)).sort((a, b) => opened[b] - opened[a])
     .map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined).slice(0, 8)
-  // The plus panel's actions: an image for the next message, voice input, and the latest reply read aloud.
-  const latestReply = active?.messages.reduce<ChatMessage | undefined>((latest, message) => message.role === 'assistant' ? message : latest, undefined)
-  const readingLatest = !!latestReply && (speakingId === latestReply.id || speechBusyId === latestReply.id)
+  /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
+  const takePhoto = async () => {
+    try {
+      const photo = await NativeCamera.getPhoto({ quality: 90, resultType: CameraResultType.DataUrl, source: CameraSource.Camera })
+      if (!photo.dataUrl) throw new Error(t('notice.imageFailed'))
+      setPendingImage(photo.dataUrl)
+    } catch (error) {
+      if (error instanceof Error && /cancel/i.test(error.message)) return
+      showError(error)
+    }
+  }
+  // The plus panel's actions attach an existing image or capture one with the camera.
   const plusEntries: QuickEntry[] = [
     { key: 'image', Icon: ImagePlus, tone: 'accent', name: t('composer.attach'), run: () => imageInputRef.current?.click() },
-    { key: 'voice', Icon: Mic, tone: 'accent', name: t('voice.input'), run: () => void startVoice() },
-    ...(latestReply ? [{
-      key: 'speech', Icon: Volume2, tone: 'accent', active: readingLatest,
-      name: t(readingLatest ? 'tts.stop' : 'tts.latest'), run: () => void toggleSpeech(latestReply.id, latestReply.text),
-    }] : []),
+    { key: 'camera', Icon: Camera, tone: 'accent', name: t('composer.camera'), run: () => void takePhoto() },
   ]
 
   /** A welcome suggestion fills the composer; a new-Gift suggestion starts its fresh conversation first. */
@@ -419,7 +423,6 @@ export default function App() {
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
         placeholder={composerPlaceholder} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
-        voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} keptEntries={keptEntries} recentEntries={recentEntries}
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />

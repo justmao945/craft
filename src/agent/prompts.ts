@@ -9,7 +9,6 @@ Every module must mount with createRoot(document.getElementById('root')!).render
 @craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name), namespaced per Gift.
 Use accessible labels and data-testid attributes for important controls. Keep styling in src/styles.css.
 After writing or changing code, call build_gift, inspect_preview and screenshot_preview. Test the main flow with click_preview/input_preview and logs. Never claim a test passed without tool evidence.
-open_gift runs this Gift for the user: its published build, else the draft.
 Prefer edit_file for targeted changes and write_file for new files or full rewrites. read_file supports offset/limit line ranges.
 When earlier context was compacted into page images, fine detail may live in JSONL archives: list_context_archives and read_context_archive recover it.
 For a focused independent subtask (a self-contained module, or an isolated build/test/fix cycle) you may call delegate_task. A subagent works in its own context on the same Gift and returns a report. Do not delegate the whole request.

@@ -61,8 +61,8 @@ export const tools: ToolList = toolDefinitions.map((definition) => ({ type: 'fun
 const PREVIEW_TOOL_NAMES = ['list_files', 'read_file', 'write_file', 'edit_file', 'build_gift', 'inspect_preview', 'screenshot_preview', 'click_preview', 'input_preview', 'preview_logs']
 const ARCHIVE_TOOL_NAMES = ['list_context_archives', 'read_context_archive']
 const WEB_TOOL_NAMES = ['web_search', 'read_url']
-/** A Gift's own conversation: everything about its project, the web tools, and open_gift for its own build. */
-const GIFT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift', ...WEB_TOOL_NAMES, 'list_gifts', 'open_gift']
+/** A Gift's own conversation: only tools for developing and verifying its current project. */
+const GIFT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, 'delegate_task', 'publish_gift', ...WEB_TOOL_NAMES]
 const SUBAGENT_TOOL_NAMES = [...PREVIEW_TOOL_NAMES, ...ARCHIVE_TOOL_NAMES, ...WEB_TOOL_NAMES]
 
 function toolsNamed(names: readonly string[]): ToolList {

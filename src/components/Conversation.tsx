@@ -70,14 +70,18 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
             return <WorkCard key={message.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} onOpen={() => onRunGift(gift)} onChat={gift.hasWorkspace ? () => onOpenGift(gift) : undefined} openLabel={t('work.open')} chatLabel={t('work.chat')} />
           }
           return <article className={`message ${message.role}`} key={message.id}>
-            {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong>
-              <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
-                onClick={() => onToggleSpeech(message.id, message.text)}>
-                {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
-              </button></div>}
+            {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
             {message.role === 'user'
               ? <div className="message-content">{message.image && <img className="message-image" src={message.image} alt={t('composer.attachment')} />}{message.text}</div>
-              : <Markdown text={message.text} />}
+              : <>
+                <Markdown text={message.text} />
+                <div className="message-actions">
+                  <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
+                    onClick={() => onToggleSpeech(message.id, message.text)}>
+                    {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
+                  </button>
+                </div>
+              </>}
           </article>
         })}
         {active.gift?.squareId && active.messages.length === 0 && !active.busy && <article className="message assistant">

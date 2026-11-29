@@ -41,6 +41,10 @@ export function Drawer({ homeActive, query, rows, newGiftRow, onQuery, onOpenGif
         <button className="drawer-new" aria-label={t('workspace.newGift')} onClick={onNewGift}><Plus size={22} /></button>
       </header>
       <button className={`drawer-link ${homeActive ? 'active' : ''}`} onClick={onOpenGeneral}><MessageCircle size={20} /><span>{t('workspace.general')}</span></button>
+      <nav className="drawer-shortcuts">
+        <button onClick={onOpenSquare}><Compass size={20} /><span>{t('discover.title')}</span><ChevronRight size={16} /></button>
+        <button onClick={onOpenSettings}><Sparkles size={20} /><span>{t('profile.model')}</span><small>{modelLabel}</small></button>
+      </nav>
       <p className="drawer-label">{t('drawer.works')}</p>
       <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>
       <div className="drawer-works">
@@ -51,11 +55,6 @@ export function Drawer({ homeActive, query, rows, newGiftRow, onQuery, onOpenGif
           onManage={() => onManageGift(id)} />)}
         {rows.length === 0 && <p className="drawer-empty">{emptyLabel}</p>}
       </div>
-      <nav className="drawer-foot">
-        <button onClick={onOpenSquare}><Compass size={20} /><span>{t('discover.title')}</span><ChevronRight size={16} /></button>
-        <button onClick={onOpenSettings}><Sparkles size={20} /><span>{t('profile.model')}</span><small>{modelLabel}</small></button>
-      </nav>
-      <p className="drawer-about">{t('profile.dataLocal')} · {t('profile.version')}</p>
     </aside>
   </>
 }
