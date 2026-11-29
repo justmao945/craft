@@ -64,6 +64,8 @@ export interface ChatMessage {
   /** An image the user attached, as a data URL; also sent to the model as an image_url part. */
   image?: string
   createdAt: number
+  /** End-to-end generation time of an assistant reply, in milliseconds. */
+  durationMs?: number
   /** The Gift of a `work` message. */
   giftId?: string
 }

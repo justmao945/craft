@@ -80,9 +80,23 @@ function toProviderMessage(message: ModelMessage): ModelMessage {
   return { ...message, tool_calls: message.tool_calls.map((call) => ({ ...call, type: call.type ?? 'function' })) }
 }
 
+/** Adds a generated manifest to the wire system prompt so capability answers use this request's
+ *  actual tools, never a stale hard-coded list or an assistant's earlier claim in the history. */
+function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolList): ModelMessage[] {
+  const wire = messages.map(toProviderMessage)
+  const system = wire[0]
+  if (system?.role !== 'system' || typeof system.content !== 'string') return wire
+  const manifest = activeTools.map((tool) => `- ${tool.function.name}: ${tool.function.description}`).join('\n')
+  wire[0] = {
+    ...system,
+    content: `${system.content}\n\n<available_tools>\nThis is the complete, current tool list, generated from the tools attached to this request. Total tools: ${activeTools.length}. When asked what tools or capabilities you have, answer from this list and use this total instead of recounting; ignore earlier claims about tool availability.\n${manifest}\n</available_tools>`,
+  }
+  return wire
+}
+
 function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, stream: boolean) {
   return {
-    model: config.model, messages: messages.map(toProviderMessage), reasoning_effort: config.reasoningEffort,
+    model: config.model, messages: messagesWithToolManifest(messages, activeTools), reasoning_effort: config.reasoningEffort,
     ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
     ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
   }

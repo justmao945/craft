@@ -94,10 +94,13 @@ export class AgentRuntime {
     return encodeContextJsonl(this.messages)
   }
 
-  /** Lossless cold-start restore; falls back to seedHistory only for legacy conversations. */
+  /** Lossless cold-start restore; the current system prompt replaces stale capability instructions. */
   restoreContext(jsonl: string): void {
     const restored = decodeContextJsonl(jsonl)
-    if (restored.length) this.messages = restored
+    if (restored.length) {
+      restored[0] = this.messages[0]
+      this.messages = restored
+    }
   }
 
   async run(prompt: string, image?: string): Promise<void> {

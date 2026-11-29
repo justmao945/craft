@@ -52,6 +52,7 @@ export class Conversation {
   private runtime: AgentRuntime | undefined
   private runtimeReady: Promise<AgentRuntime> | undefined
   private stopRequested = false
+  private replyStartedAt: number | undefined
   private readonly hooks: AgentHooks = {
     onStatus: (text) => {
       this.status = text
@@ -63,7 +64,8 @@ export class Conversation {
     },
     onAssistant: (text) => {
       this.liveText = ''
-      this.append('assistant', text)
+      const durationMs = this.replyStartedAt === undefined ? undefined : Math.max(0, Math.round(performance.now() - this.replyStartedAt))
+      this.append('assistant', text, undefined, durationMs)
     },
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
@@ -142,6 +144,7 @@ export class Conversation {
       // The history is read before anything is appended, so a message sent the moment the
       // conversation opens is not overwritten by it.
       await this.load()
+      this.replyStartedAt = performance.now()
       this.append('user', prompt, image)
       const runtime = await this.agent()
       if (this.stopRequested) runtime.abort()
@@ -170,8 +173,8 @@ export class Conversation {
   }
 
   /** Adds a message of the app's own, such as the result of a rollback. */
-  append(role: ChatMessage['role'], text: string, image?: string): void {
-    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, image, createdAt: Date.now() }]
+  append(role: ChatMessage['role'], text: string, image?: string, durationMs?: number): void {
+    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, image, createdAt: Date.now(), durationMs }]
     this.store()
   }
 
