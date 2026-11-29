@@ -2,23 +2,26 @@ import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 
 /**
- * Header of a secondary page: back control, centered title, optional trailing control. Both
- * side columns share one width, so the title stays centered whichever side is used.
+ * Header of the home screen and of secondary pages: a leading control (menu or back), a centered
+ * title and trailing controls. Both side columns share one width, so the title stays centered.
  */
-export function PageHeader({ title, subtitle, backLabel, onBack, backDisabled, trailing }: {
+export function PageHeader({ title, subtitle, leading, trailing }: {
   title: string
   subtitle?: string
-  backLabel: string
-  onBack: () => void
-  backDisabled?: boolean
+  leading?: ReactNode
   trailing?: ReactNode
 }) {
   return <header className="page-header">
-    <button className="page-back" aria-label={backLabel} disabled={backDisabled} onClick={onBack}><ChevronLeft size={26} /></button>
+    <div className="page-header-side">{leading}</div>
     <div className="page-header-copy">
       <h1>{title}</h1>
       {subtitle && <small>{subtitle}</small>}
     </div>
-    {trailing ?? <span className="page-header-spacer" />}
+    <div className="page-header-side end">{trailing}</div>
   </header>
+}
+
+/** Back control of a secondary page. */
+export function PageBack({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button className="page-back" aria-label={label} onClick={onClick}><ChevronLeft size={26} /></button>
 }

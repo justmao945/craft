@@ -59,6 +59,7 @@ ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png   # 全帧率抽帧
 - 切主题:`adb shell cmd uimode night yes|no`;切应用语言:`adb shell cmd locale set-app-locales app.craft.android --locales zh-CN`(不带 `--locales` 即恢复跟随系统;`reset-app-locales` 子命令在 API 35 不存在);手势导航:`adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural`。
 - **App 在后台时收不到主题 / 语言配置变更**,切完先 `am start` 拉回前台再判断。
 - 模型配置可以直接从 WebView 控制台写:`Capacitor.Plugins.CraftGift.setAgentConfig({...})`,每次 run 都会重新读取。
+- 真实模型验证 agent:API Key 存在设备 Keystore,`adb install -r` 重装保留。`adb shell input text` 只支持 ASCII(`%s` 代空格,撇号 / 引号会被 shell 吞掉导致整条没发出去),提示词用英文。首页三条调度路径各验一次:「Open <作品名>」(open_gift → PreviewActivity + 作品卡片)、「Make the <作品名> title blue」(start_gift 已有作品 → 切到该作品会话)、「Build a tiny dice roller Gift」(start_gift 新作品)。键盘开着时第一次 BACK 只收键盘。
 
 ## Android 资源 / 依赖备忘
 

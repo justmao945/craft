@@ -17,6 +17,11 @@ export interface ConversationHost {
   giftsChanged(): Promise<void>
   /** The new-Gift conversation became the Gift's own: its key is now the Gift id. */
   bound(gift: Gift): void
+  /**
+   * The home chat handed a request to a Gift: the Gift's conversation (a new one when no Gift is
+   * given) opens and takes `brief`. Resolves false while that conversation's agent is busy.
+   */
+  startGift(brief: string, gift: Gift | undefined): Promise<boolean>
 }
 
 /**
@@ -74,6 +79,8 @@ export class Conversation {
       else if (this.isGeneral) await generalStore.archiveModelContext(jsonl)
     },
     beforePreview: () => this.awaitPreviewable(),
+    onStartGift: (brief, gift) => this.owner.startGift(brief, gift),
+    onWorkOpened: (gift) => this.appendWork(gift),
   }
 
   constructor(
@@ -148,6 +155,16 @@ export class Conversation {
   /** Adds a message of the app's own, such as the result of a rollback. */
   append(role: ChatMessage['role'], text: string): void {
     this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, createdAt: Date.now() }]
+    this.store()
+  }
+
+  /** Shows a Gift the agent opened as a card; the model never sees it. */
+  private appendWork(gift: Gift): void {
+    this.messages = [...this.messages, { id: crypto.randomUUID(), role: 'work', text: '', giftId: gift.id, createdAt: Date.now() }]
+    this.store()
+  }
+
+  private store(): void {
     if (this.gift) void giftStore.saveConversation(this.gift.id, this.messages)
     else if (this.isGeneral) void generalStore.saveConversation(this.messages)
     this.emit()
@@ -283,6 +300,10 @@ export class Conversations {
 
   giftsChanged(): Promise<void> {
     return this.host?.giftsChanged() ?? Promise.resolve()
+  }
+
+  startGift(brief: string, gift: Gift | undefined): Promise<boolean> {
+    return this.host?.startGift(brief, gift) ?? Promise.resolve(false)
   }
 
   private create(unboundKey?: string, gift?: Gift): Conversation {

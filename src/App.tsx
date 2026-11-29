@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight, CircleUserRound,
-  Clock3, Compass, FolderGit2, LayoutGrid, Lightbulb, LoaderCircle, MessageCircle,
-  MoreHorizontal, NotebookPen, Pin, Play, Plus, Rocket, Search, ShieldCheck, Sparkles, Square, Trash2, X,
+  ArrowUp, BarChart3, Blocks, BookOpen, CalendarCheck2, Check, ChevronRight, Clock3, Compass,
+  FolderGit2, Lightbulb, LoaderCircle, Menu, MessageCircle, MoreHorizontal, NotebookPen, Play, Plus,
+  Rocket, Search, ShieldCheck, Sparkles, Square, Trash2, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { SplashScreen } from '@capacitor/splash-screen'
@@ -11,18 +11,16 @@ import { AGENT_ROUND_STATUS_PREFIX, AWAITING_PREVIEW_STATUS, SUBAGENT_STATUS_PRE
 import { COMPACTION_STATUS } from './agent/context'
 import { Conversations, GENERAL_KEY, NEW_GIFT_KEY } from './conversations'
 import type { Conversation } from './conversations'
-import { PageHeader } from './components/PageHeader'
+import { PageBack, PageHeader } from './components/PageHeader'
 import { Markdown } from './components/Markdown'
 import { useBackGesture } from './components/backGesture'
 import { detectLanguage, followSystemLanguage, isMessageKey, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { generalStore, giftStore, runtime } from './native/craft'
+import { giftStore, runtime } from './native/craft'
 import { squareGiftId, squareWorks } from './square/catalog'
 import type { SquareWork } from './square/catalog'
-import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus } from './types'
+import type { AgentConfig, Gift, SessionState, Snapshot, StorageStatus } from './types'
 import './styles.css'
-
-type Tab = 'craft' | 'gifts' | 'discover' | 'profile'
 
 /** Avatar colours of Gifts that did not come from the Square, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
@@ -47,32 +45,65 @@ function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' })
   return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>
 }
 
-/** Single line of a message with its Markdown markup removed, for the conversation lists. */
-function plainText(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^\s*(#{1,6}|[-*+]|\d+\.)\s+/gm, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|~~|`|\*)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function conversationPreview(messages: ChatMessage[] | undefined, fallback: string): string {
-  const latest = messages?.at(-1)
-  return latest && latest.id !== 'welcome' ? plainText(latest.text) : fallback
-}
-
 /** State of a conversation whose agent is still working; `waiting` when only the user can move it on. */
 function Working({ text, waiting }: { text: string; waiting: boolean }) {
   return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
 }
 
+/** One Gift in the drawer: a tap runs it (or opens its chat before it has a build), a hold offers deleting it. */
+function WorkRow({ icon: Icon, tone, name, status, runnable, working, deleting, onOpen, onChat, onDelete, deleteHint, chatLabel }: {
+  icon: LucideIcon
+  tone: string
+  name: string
+  status: string
+  runnable: boolean
+  working?: { text: string; waiting: boolean }
+  deleting: boolean
+  onOpen: () => void
+  onChat?: () => void
+  onDelete?: () => void
+  deleteHint?: string
+  chatLabel?: string
+}) {
+  return <div className={`drawer-row ${deleting ? 'confirming' : ''}`}
+    onContextMenu={onDelete ? (event) => { event.preventDefault(); onDelete() } : undefined}>
+    <button className="drawer-row-main" onClick={onOpen}>
+      <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
+      <span className="drawer-row-copy">
+        <strong>{deleting ? deleteHint : name}</strong>
+        {working ? <Working {...working} /> : <small>{runnable && !deleting ? <Play size={11} fill="currentColor" /> : null}{status}</small>}
+      </span>
+    </button>
+    {deleting
+      ? <span className="drawer-row-remove"><Trash2 size={18} /></span>
+      : onChat && <button className="drawer-row-chat" onClick={onChat}>{chatLabel}</button>}
+  </div>
+}
+
+/** A Gift the home chat opened for the user, kept in the conversation as a card. */
+function WorkCard({ icon: Icon, tone, name, status, onOpen, onChat, openLabel, chatLabel }: {
+  icon: LucideIcon
+  tone: string
+  name: string
+  status: string
+  onOpen: () => void
+  onChat: () => void
+  openLabel: string
+  chatLabel: string
+}) {
+  return <div className="work-card">
+    <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
+    <span className="work-card-copy"><strong>{name}</strong><small>{status}</small></span>
+    <button className="work-card-chat" onClick={onChat}>{chatLabel}</button>
+    <button className="work-card-open" onClick={onOpen}><Play size={12} fill="currentColor" />{openLabel}</button>
+  </div>
+}
+
 export default function App() {
   const [gifts, setGifts] = useState<Gift[]>([])
-  const [activeTab, setActiveTab] = useState<Tab>('craft')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [squareOpen, setSquareOpen] = useState(false)
   const [notice, setNotice] = useState('')
-  const [today] = useState(() => new Date().toDateString())
   const [storageStatus, setStorageStatus] = useState<StorageStatus>()
   const [storageError, setStorageError] = useState('')
   /** The saved gifts, model settings and session are applied; until then the boot screen stays. */
@@ -83,8 +114,9 @@ export default function App() {
   const [input, setInput] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
-  const [storedPreviews, setStoredPreviews] = useState<Record<string, ChatMessage[]>>({})
-  const [giftQuery, setGiftQuery] = useState('')
+  const [drawerQuery, setDrawerQuery] = useState('')
+  /** Gift id → when its build was last opened; orders the pinned strip and the drawer. */
+  const [opened, setOpened] = useState<Record<string, number>>({})
   const [toolsOpen, setToolsOpen] = useState(false)
   const [versions, setVersions] = useState<Snapshot[]>([])
   const [versionsOpen, setVersionsOpen] = useState(false)
@@ -98,7 +130,7 @@ export default function App() {
   const pinnedToBottom = useRef(true)
   const installLock = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  // The UI session, written outside render only: tab, open conversation and unsent drafts.
+  // The UI session, written outside render only: the open conversation, unsent drafts and when each Gift was last opened.
   const sessionRef = useRef<SessionState>({ drafts: {} })
   const sessionReady = useRef(false)
 
@@ -124,10 +156,6 @@ export default function App() {
     delete drafts[NEW_GIFT_KEY]
   }
   const [conversations] = useState(() => new Conversations())
-  // Agents report to the app through the store; the report targets are wired once mounted.
-  useEffect(() => {
-    conversations.connect({ giftsChanged: refreshGifts, bound: adoptDraft })
-  }, [conversations, refreshGifts])
   useSyncExternalStore(conversations.subscribe, () => conversations.revision)
   const activeGift = active?.gift && (gifts.find((gift) => gift.id === active.gift?.id) ?? active.gift)
 
@@ -170,19 +198,19 @@ export default function App() {
       const drafts = saved.drafts
       if (drafts[NEW_GIFT_KEY] === undefined && drafts[''] !== undefined) drafts[NEW_GIFT_KEY] = drafts['']
       delete drafts['']
-      sessionRef.current = { activeTab: saved.activeTab, conversation: saved.conversation, drafts }
+      const opened = saved.opened ?? {}
+      sessionRef.current = { conversation: saved.conversation, drafts, opened }
       sessionReady.current = true
       setGifts(initialGifts)
       setConfig(initialConfig)
-      if (saved.activeTab) setActiveTab(saved.activeTab)
-      // A cold start reopens the conversation that was on screen.
+      setOpened(opened)
+      // A cold start reopens the conversation that was on screen; without one, the home chat.
       const gift = initialGifts.find((candidate) => candidate.id === saved.conversation)
       const reopened = saved.conversation === GENERAL_KEY ? conversations.general() : gift && conversations.forGift(gift)
-      if (reopened) {
-        setActive(reopened)
-        setInput(drafts[reopened.key] ?? '')
-        void reopened.load().catch(showError)
-      }
+      const home = reopened ?? conversations.general()
+      setActive(home)
+      setInput(drafts[home.key] ?? '')
+      void home.load().catch(showError)
       setRestored(true)
     })().catch((error) => {
       // The app continues from its defaults; the toast carries what went wrong.
@@ -193,12 +221,11 @@ export default function App() {
   }, [conversations, showError, storageStatus?.granted])
 
   useEffect(() => {
-    sessionRef.current.activeTab = activeTab
     sessionRef.current.conversation = active?.gift?.id ?? (active?.isGeneral ? GENERAL_KEY : undefined)
     persistSession()
     // The bound Gift id is a dependency of its own: create_gift changes the conversation's
     // key without replacing the conversation object, and the new key is what a cold start opens.
-  }, [activeTab, active, active?.gift?.id, persistSession])
+  }, [active, active?.gift?.id, persistSession])
 
   useEffect(() => {
     if (!active) return
@@ -220,22 +247,23 @@ export default function App() {
   }, [notice])
 
   useEffect(() => {
-    if (!toolsOpen && !versionsOpen) return
+    if (!toolsOpen && !versionsOpen && !drawerOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setToolsOpen(false)
       setVersionsOpen(false)
+      setDrawerOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [toolsOpen, versionsOpen])
+  }, [toolsOpen, versionsOpen, drawerOpen])
 
   useEffect(() => {
     const composer = composerRef.current
     if (!composer) return
     composer.style.height = 'auto'
     composer.style.height = `${Math.min(composer.scrollHeight, 112)}px`
-  }, [input, activeTab, active])
+  }, [input, active])
 
   // While the reader stays at the bottom, new content keeps it there; scrolling up detaches.
   const onConversationScroll = () => {
@@ -252,11 +280,13 @@ export default function App() {
     if (conversationRef.current) conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     pinToBottom()
   }
+  // Square and settings unmount the conversation screen; a reader at its bottom is taken back there
+  // when it returns.
   useLayoutEffect(() => {
     if (!active || !pinnedToBottom.current) return
     const element = conversationRef.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [active, active?.messages, active?.status])
+  }, [active, active?.messages, active?.status, settingsOpen, squareOpen])
   // The keyboard and the growing composer shrink the history: a reader at its bottom stays there.
   useEffect(() => {
     const element = conversationRef.current
@@ -266,9 +296,9 @@ export default function App() {
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [active])
+  }, [active, settingsOpen, squareOpen])
   // Only the conversation on screen may have a preview open over it; see conversations.ts.
-  const conversationOpen = activeTab === 'craft' && !!active && !settingsOpen
+  const conversationOpen = !!active && !settingsOpen && !squareOpen && !drawerOpen
   useEffect(() => {
     if (!active) return
     active.setVisible(conversationOpen)
@@ -279,37 +309,12 @@ export default function App() {
     if (activeGift && versionsOpen) void giftStore.listSnapshots(activeGift.id).then(setVersions).catch(showError)
   }, [activeGift, versionsOpen, showError])
 
-  // The list shows each conversation's last message; ones not opened yet are read from storage.
-  useEffect(() => {
-    if (activeTab !== 'craft' || active) return
-    let alive = true
-    // A gift can vanish under this read: deleting it lands before the registry refresh.
-    // An unreadable history only means the row falls back to its status text.
-    void Promise.all([
-      generalStore.getConversation().catch((): ChatMessage[] => []),
-      ...gifts.map((gift) => giftStore.getConversation(gift.id).catch((): ChatMessage[] => [])),
-    ]).then((histories) => {
-      if (alive) setStoredPreviews(Object.fromEntries([GENERAL_KEY, ...gifts.map((gift) => gift.id)].map((key, index) => [key, histories[index]])))
-    }).catch(showError)
-    return () => { alive = false }
-  }, [activeTab, active, gifts, showError])
-
-  // System back gesture: the overlay or page on top closes first, down to the tab screens.
-  const closeConversation = useCallback(() => {
-    setActive(undefined)
-    setToolsOpen(false)
-  }, [])
-  useBackGesture(conversationOpen, closeConversation)
-  useBackGesture(settingsOpen, () => setSettingsOpen(false))
-  useBackGesture(toolsOpen, () => setToolsOpen(false))
-  useBackGesture(versionsOpen, () => setVersionsOpen(false))
-  useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
-
   const showConversation = useCallback(async (conversation: Conversation) => {
     setActive(conversation)
     setInput(sessionRef.current.drafts[conversation.key] ?? '')
     setToolsOpen(false)
-    setActiveTab('craft')
+    setDrawerOpen(false)
+    setSquareOpen(false)
     pinToBottom()
     await conversation.load()
   }, [pinToBottom])
@@ -325,6 +330,36 @@ export default function App() {
   const openGeneral = useCallback(() => {
     void showConversation(conversations.general()).catch(showError)
   }, [conversations, showError, showConversation])
+
+  // System back gesture: the overlay or page on top closes first; a Gift conversation steps
+  // back to the home chat, and from there the app leaves the foreground.
+  useBackGesture(!!active && !active.isGeneral, openGeneral)
+  useBackGesture(drawerOpen, () => setDrawerOpen(false))
+  useBackGesture(settingsOpen, () => setSettingsOpen(false))
+  useBackGesture(squareOpen, () => setSquareOpen(false))
+  useBackGesture(toolsOpen, () => setToolsOpen(false))
+  useBackGesture(versionsOpen, () => setVersionsOpen(false))
+  useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
+
+  const openDrawer = () => {
+    composerRef.current?.blur()
+    setToolsOpen(false)
+    setDrawerOpen(true)
+  }
+
+  /** The home chat handed a request to a Gift: its conversation (a new one when unbound) opens and takes it. */
+  const startGift = useCallback(async (brief: string, gift?: Gift): Promise<boolean> => {
+    const conversation = gift ? conversations.forGift(gift) : conversations.fresh()
+    if (conversation.busy) return false
+    await showConversation(conversation)
+    void conversation.send(brief)
+    return true
+  }, [conversations, showConversation])
+
+  // Agents report to the app through the store; the report targets are wired once mounted.
+  useEffect(() => {
+    conversations.connect({ giftsChanged: refreshGifts, bound: adoptDraft, startGift })
+  }, [conversations, refreshGifts, startGift])
 
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -379,7 +414,8 @@ export default function App() {
       await giftStore.deleteGift(gift.id)
       conversations.remove(gift.id)
       delete sessionRef.current.drafts[gift.id]
-      if (active?.gift?.id === gift.id) setActive(undefined)
+      if (sessionRef.current.opened) delete sessionRef.current.opened[gift.id]
+      if (active?.gift?.id === gift.id) openGeneral()
       setDeleteCandidate(undefined)
       setToolsOpen(false)
       await refreshGifts()
@@ -391,11 +427,15 @@ export default function App() {
     }
   }
 
-  /** Gifts tab: a tap runs the newest build there is, the published one when both exist. */
+  /** Opens the newest build there is, the published one when both exist, and records the use. */
   const runGift = (gift: Gift) => {
-    if (gift.releaseSnapshotId) return runtime.openRelease(gift.id, gift.name).catch(showError)
-    if (gift.hasDraft) return runtime.openDraft(gift.id, gift.name).catch(showError)
-    return Promise.resolve()
+    const opening = gift.releaseSnapshotId ? runtime.openRelease(gift.id, gift.name) : gift.hasDraft ? runtime.openDraft(gift.id, gift.name) : undefined
+    if (!opening) return Promise.resolve()
+    const next = { ...(sessionRef.current.opened ?? {}), [gift.id]: Date.now() }
+    sessionRef.current.opened = next
+    setOpened(next)
+    persistSession()
+    return opening.catch(showError)
   }
 
   /** Runs a Square work as it is: nothing is added to the Gifts or to the conversations. */
@@ -443,11 +483,6 @@ export default function App() {
     : active?.isNew ? t('composer.placeholder') : t('composer.generalPlaceholder')
   const giftStatus = (gift: Gift) => t(gift.hasDraft ? 'gift.draft' : gift.releaseSnapshotId ? 'gift.published' : 'gift.developing')
   const selectedWork = squareWorks.find((work) => work.id === squareSelected)
-  const runnableGifts = gifts.filter((gift) => gift.releaseSnapshotId || gift.hasDraft)
-  const normalizedGiftQuery = giftQuery.trim().toLocaleLowerCase(locale)
-  const filteredGifts = normalizedGiftQuery
-    ? runnableGifts.filter((gift) => gift.name.toLocaleLowerCase(locale).includes(normalizedGiftQuery))
-    : runnableGifts
   const appearanceOf = (gift: Gift) => {
     const work = gift.squareId ? workBySquareId.get(gift.squareId) : undefined
     return { Icon: work?.icon ?? Blocks, tone: work?.tone ?? tones[gifts.indexOf(gift) % tones.length] }
@@ -470,23 +505,28 @@ export default function App() {
     return { text: statusText(conversation.status), waiting: false }
   }
 
-  const general = conversations.peek(GENERAL_KEY)
-  // The conversation of a Gift not created yet is not a list entry of its own; it shows here once
-  // started, so an agent left working there can be found again. "+" starts another one.
+  // The conversation of a Gift not created yet has no drawer entry of its own; it shows there once
+  // started, so an agent left working in it can be found again. "+" starts another one.
   const newGiftWork = conversations.peek(NEW_GIFT_KEY)
+  const newGiftStarted = !!newGiftWork && (newGiftWork.busy || newGiftWork.messages.length > 0)
   const newGiftWorking = newGiftWork && workingLabel(newGiftWork)
-  const newGiftTime = newGiftWork?.messages.at(-1)?.createdAt
-  const generalMessages = general?.messages ?? storedPreviews[GENERAL_KEY]
-  const generalWorking = general && workingLabel(general)
-  const generalPreview = conversationPreview(generalMessages, t('workspace.generalHint'))
-  const generalLastMessage = generalMessages?.at(-1)
-  const generalUpdatedAt = generalLastMessage && generalLastMessage.id !== 'welcome' ? generalLastMessage.createdAt : undefined
-  const formatListTime = (timestamp: number) => {
-    const date = new Date(timestamp)
-    return new Intl.DateTimeFormat(locale, date.toDateString() === today
-      ? { hour: '2-digit', minute: '2-digit' }
-      : { month: 'short', day: 'numeric' }).format(date)
-  }
+  const isHome = !!active?.isGeneral
+  const runnable = (gift: Gift) => !!(gift.releaseSnapshotId || gift.hasDraft)
+  /** Recently opened first; among the rest, recently changed first. */
+  const byRecentUse = (a: Gift, b: Gift) => (opened[b.id] ?? 0) - (opened[a.id] ?? 0) || b.updatedAt - a.updatedAt
+  // Three chips and the label fit one row on a phone; the drawer lists the rest.
+  const pinnedGifts = gifts.filter(runnable).sort(byRecentUse).slice(0, 3)
+  const needle = drawerQuery.trim().toLocaleLowerCase(locale)
+  const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byRecentUse)
+  // What the text being typed on the home chat would open: own Gifts by name, then Square works
+  // not installed yet. Matched here, without the model; the message goes out only when nothing fits.
+  const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
+  const quickMatches = typed ? [
+    ...gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byRecentUse)
+      .map((gift) => ({ key: gift.id, ...appearanceOf(gift), name: gift.name, hint: t('match.open'), run: () => void runGift(gift) })),
+    ...squareWorks.filter((work) => !gifts.some((gift) => gift.squareId === work.id) && t(`square.${work.id}.name`).toLocaleLowerCase(locale).includes(typed))
+      .map((work) => ({ key: work.id, Icon: work.icon, tone: work.tone, name: t(`square.${work.id}.name`), hint: t('match.square'), run: () => void runWork(work) })),
+  ].slice(0, 4) : []
 
   const startPrompt = (prompt: string) => {
     newGift()
@@ -530,49 +570,15 @@ export default function App() {
   </div>
 
   return <div className="app-shell">
-    {!settingsOpen && activeTab === 'craft' && !active && <main className="screen tab-screen craft-list-screen">
-      <header className="section-header">
-        <div><h1>{t('nav.craft')}</h1><p>{t('craft.conversationsHint')}</p></div>
-        <button className="workspace-more" aria-label={t('workspace.newGiftAction')} onClick={newGift}><Plus size={23} /></button>
-      </header>
-      <section className="conversation-list" aria-label={t('craft.conversations')}>
-        <button className="conversation-row pinned" onClick={openGeneral}>
-          <span className="conversation-avatar general"><MessageCircle size={23} /></span>
-          <span className="conversation-row-main">
-            <span className="conversation-row-title"><strong>{t('workspace.general')}<Pin size={12} /></strong>{generalWorking ? <Working {...generalWorking} /> : generalUpdatedAt && <time>{formatListTime(generalUpdatedAt)}</time>}</span>
-            <small>{generalPreview}</small>
-          </span>
-        </button>
-        {newGiftWork && (newGiftWork.busy || newGiftWork.messages.length > 0) && <button className="conversation-row" onClick={() => void showConversation(newGiftWork).catch(showError)}>
-          <span className="conversation-avatar tone-mint"><Sparkles size={23} /></span>
-          <span className="conversation-row-main">
-            <span className="conversation-row-title"><strong>{t('workspace.newGift')}</strong>{newGiftWorking ? <Working {...newGiftWorking} /> : newGiftTime && <time>{formatListTime(newGiftTime)}</time>}</span>
-            <small>{conversationPreview(newGiftWork.messages, t('workspace.newGiftHint'))}</small>
-          </span>
-        </button>}
-        {gifts.map((gift) => {
-          const { Icon, tone } = appearanceOf(gift)
-          const live = conversations.peek(gift.id)
-          const working = live && workingLabel(live)
-          return <button className="conversation-row" key={gift.id} onClick={() => openGift(gift)}>
-            <span className={`conversation-avatar tone-${tone}`}><Icon size={23} /></span>
-            <span className="conversation-row-main">
-              <span className="conversation-row-title"><strong>{gift.name}</strong>{working ? <Working {...working} /> : <time>{formatListTime(gift.updatedAt)}</time>}</span>
-              <small>{conversationPreview(live?.messages ?? storedPreviews[gift.id], giftStatus(gift))}</small>
-            </span>
-          </button>
-        })}
-      </section>
-    </main>}
-
-    {!settingsOpen && activeTab === 'craft' && active && <main className="screen craft-screen">
+    {!settingsOpen && !squareOpen && active && <main className="screen craft-screen">
       <PageHeader
-        title={activeGift?.name ?? (active.isNew ? t('workspace.newGift') : t('workspace.general'))}
+        title={activeGift?.name ?? (active.isNew ? t('workspace.newGift') : 'Craft')}
         subtitle={activeGift ? giftStatus(activeGift) : active.isNew ? t('workspace.newGiftHint') : t('workspace.generalHint')}
-        backLabel={t('craft.back')} onBack={closeConversation}
-        trailing={activeGift ? <button className="workspace-more" aria-label={t('menu.more')} aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}>
-          <MoreHorizontal size={23} />
-        </button> : undefined} />
+        leading={<button className="page-back" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={24} /></button>}
+        trailing={activeGift && <>
+          {runnable(activeGift) && <button className="workspace-more" aria-label={t('work.open')} onClick={() => void runGift(activeGift)}><Play size={21} /></button>}
+          <button className="workspace-more" aria-label={t('menu.more')} aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}><MoreHorizontal size={23} /></button>
+        </>} />
 
       <section className="conversation-wrap">
         <div ref={conversationRef} className={`conversation ${isWelcome ? 'welcome-conversation' : ''}`} onScroll={onConversationScroll}>
@@ -580,6 +586,9 @@ export default function App() {
             <CraftMark size="large" />
             <h1>{t(active.isNew ? 'welcome.title' : 'welcome.generalTitle')}</h1>
             <p>{t(active.isNew ? 'welcome.subtitle' : 'welcome.generalSubtitle')}</p>
+            {active.isGeneral && <button className="welcome-new" onClick={newGift}>
+              <span className="suggestion-icon"><Sparkles size={19} /></span><span><strong>{t('welcome.newGift')}</strong><small>{t('welcome.newGiftSubtitle')}</small></span><ChevronRight size={17} />
+            </button>}
             <p className="suggestion-label">{t(active.isNew ? 'welcome.suggestions' : 'welcome.generalSuggestions')}</p>
             <div className="suggestion-list">
               {suggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => (active.isNew ? startPrompt : startGeneralPrompt)(t(prompt))}>
@@ -587,10 +596,19 @@ export default function App() {
               </button>)}
             </div>
           </div> : <div className="message-list">
-            {active.messages.map((message) => <article className={`message ${message.role}`} key={message.id}>
-              {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
-              {message.role === 'user' ? <div className="message-content">{message.text}</div> : <Markdown text={message.text} />}
-            </article>)}
+            {active.messages.map((message) => {
+              if (message.role === 'work') {
+                const gift = gifts.find((candidate) => candidate.id === message.giftId)
+                // A deleted Gift leaves no card behind.
+                if (!gift) return null
+                const { Icon, tone } = appearanceOf(gift)
+                return <WorkCard key={message.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} onOpen={() => void runGift(gift)} onChat={() => openGift(gift)} openLabel={t('work.open')} chatLabel={t('work.chat')} />
+              }
+              return <article className={`message ${message.role}`} key={message.id}>
+                {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
+                {message.role === 'user' ? <div className="message-content">{message.text}</div> : <Markdown text={message.text} />}
+              </article>
+            })}
             {active.gift?.squareId && active.messages.length === 0 && !busy && <article className="message assistant">
               <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
               <Markdown text={t('welcome.remixSubtitle', { name: active.gift.name })} />
@@ -610,6 +628,22 @@ export default function App() {
       </section>
 
       <div className="composer-area">
+        {quickMatches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
+          {quickMatches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { setInput(''); run() }}>
+            <span className={`match-icon tone-${tone}`}><Icon size={18} /></span>
+            <span><strong>{name}</strong><small>{hint}</small></span>
+            <Play size={14} fill="currentColor" />
+          </button>)}
+        </div>}
+        {isHome && pinnedGifts.length > 0 && quickMatches.length === 0 && <div className="quick-strip" aria-label={t('strip.label')}>
+          <span className="quick-strip-label">{t('strip.label')}</span>
+          {pinnedGifts.map((gift) => {
+            const { Icon, tone } = appearanceOf(gift)
+            return <button className="quick-chip" key={gift.id} onClick={() => void runGift(gift)}>
+              <span className={`quick-icon tone-${tone}`}><Icon size={15} /></span><span>{gift.name}</span>
+            </button>
+          })}
+        </div>}
         <form className="composer" onSubmit={send}>
           <textarea ref={composerRef} aria-label={composerPlaceholder} value={input} rows={1}
             onChange={(event) => setInput(event.target.value)}
@@ -627,9 +661,9 @@ export default function App() {
       </div>
     </main>}
 
-    {!settingsOpen && activeTab === 'discover' && <main className="screen tab-screen discover-screen">
-      <header className="section-header"><div><h1>{t('discover.title')}</h1><p>{t('discover.subtitle')}</p></div></header>
-      <section className="square-grid" role="listbox" aria-label={t('nav.discover')}>
+    {squareOpen && <main className="screen square-page">
+      <PageHeader title={t('discover.title')} subtitle={t('discover.subtitle')} leading={<PageBack label={t('page.back')} onClick={() => setSquareOpen(false)} />} />
+      <section className="square-grid" role="listbox" aria-label={t('discover.title')}>
         {squareWorks.map((work) => {
           const Icon = work.icon
           const selected = squareSelected === work.id
@@ -650,58 +684,36 @@ export default function App() {
       </div>
     </main>}
 
-    {!settingsOpen && activeTab === 'gifts' && <main className="screen tab-screen gifts-screen">
-      <header className="section-header"><div><h1>{t('gifts.title')}</h1><p>{t('gifts.subtitle')}</p></div></header>
-      {runnableGifts.length === 0 ? <div className="empty-gifts">
-        <span><Lightbulb size={29} /></span><h2>{t('empty.title')}</h2><p>{t(gifts.length ? 'empty.pendingBody' : 'empty.body')}</p>
-        <button className="primary-button" onClick={() => (gifts.length ? setActiveTab('craft') : newGift())}>{t(gifts.length ? 'empty.goCraft' : 'empty.cta')}<ChevronRight size={18} /></button>
-      </div> : <>
-        <label className="gift-search"><Search size={18} /><input type="search" aria-label={t('gifts.search')} placeholder={t('gifts.search')} value={giftQuery} onChange={(event) => setGiftQuery(event.target.value)} /></label>
-        {filteredGifts.length === 0 ? <div className="gift-search-empty"><Search size={24} /><p>{t('gifts.noResults')}</p></div> : <section className="gift-list" aria-label={t('gifts.aria')}>
-          {filteredGifts.map((gift) => {
+    {drawerOpen && <>
+      <button className="drawer-dismiss" aria-label={t('menu.close')} onClick={() => setDrawerOpen(false)} />
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')}>
+        <header className="drawer-head"><CraftMark /><strong>Craft</strong></header>
+        <button className="drawer-new" onClick={newGift}><Plus size={18} /><span>{t('workspace.newGift')}</span></button>
+        <button className={`drawer-link ${isHome ? 'active' : ''}`} onClick={openGeneral}><MessageCircle size={20} /><span>{t('workspace.general')}</span></button>
+        <p className="drawer-label">{t('drawer.works')}</p>
+        <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={drawerQuery} onChange={(event) => setDrawerQuery(event.target.value)} /></label>
+        <div className="drawer-works">
+          {newGiftStarted && !needle && <WorkRow icon={Sparkles} tone="mint" name={t('workspace.newGift')} status={t('workspace.newGiftHint')} runnable={false} working={newGiftWorking} deleting={false}
+            onOpen={() => void showConversation(newGiftWork).catch(showError)} />}
+          {drawerGifts.map((gift) => {
             const { Icon, tone } = appearanceOf(gift)
             const confirming = deleteCandidate === gift.id
-            return <div className={`gift-row ${confirming ? 'confirming' : ''}`} key={gift.id}
-              onContextMenu={(event) => { event.preventDefault(); setDeleteCandidate(confirming ? undefined : gift.id) }}>
-              <button className="gift-main" onClick={() => (confirming ? void deleteGift(gift) : void runGift(gift))}>
-                <span className={`gift-icon tone-${tone}`}><Icon size={22} /></span>
-                <span className="gift-info">
-                  <span className="gift-title"><strong>{confirming ? t('gift.deleteTapHint', { name: gift.name }) : gift.name}</strong></span>
-                  <small><i className={gift.releaseSnapshotId && !gift.hasDraft ? 'published' : ''} />{giftStatus(gift)} · {new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(gift.updatedAt)}</small>
-                </span>
-              </button>
-              {confirming
-                ? <span className="gift-remove"><Trash2 size={18} /></span>
-                : <><button className="gift-chat" onClick={() => openGift(gift)}>{t('gifts.chat')}</button><span className="gift-run"><Play size={13} fill="currentColor" /></span></>}
-            </div>
+            const live = conversations.peek(gift.id)
+            const working = live && workingLabel(live)
+            return <WorkRow key={gift.id} icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift)} runnable={runnable(gift)} working={working} deleting={confirming}
+              onOpen={() => (confirming ? void deleteGift(gift) : runnable(gift) ? void runGift(gift) : openGift(gift))}
+              onChat={() => openGift(gift)} chatLabel={t('work.chat')}
+              onDelete={() => setDeleteCandidate(confirming ? undefined : gift.id)} deleteHint={t('gift.deleteTapHint', { name: gift.name })} />
           })}
-        </section>}
-      </>}
-    </main>}
-
-    {!settingsOpen && activeTab === 'profile' && <main className="screen tab-screen profile-screen">
-      <header className="section-header"><div><h1>{t('nav.profile')}</h1></div></header>
-      <p className="menu-label profile-menu-label">{t('profile.settings')}</p>
-      <section className="settings-list">
-        <button onClick={() => setSettingsOpen(true)}><span className="settings-icon"><Sparkles size={19} /></span><span><strong>{t('profile.model')}</strong><small>{config.model || t('profile.modelHint')}</small></span><ChevronRight size={18} /></button>
-      </section>
-      <p className="menu-label">{t('profile.about')}</p>
-      <section className="settings-list static-list">
-        <div><span className="settings-icon"><ShieldCheck size={19} /></span><span><strong>{t('profile.dataLocal')}</strong><small>{t('profile.dataLocalHint')}</small></span></div>
-        <div><span className="settings-icon"><Blocks size={19} /></span><span><strong>Craft</strong><small>{t('profile.version')}</small></span></div>
-      </section>
-    </main>}
-
-    {!settingsOpen && !conversationOpen && <nav className="bottom-nav" aria-label={t('nav.craft')}>
-      {([
-        { id: 'craft', label: t('nav.craft'), icon: Sparkles },
-        { id: 'gifts', label: t('nav.gifts'), icon: LayoutGrid },
-        { id: 'discover', label: t('nav.discover'), icon: Compass },
-        { id: 'profile', label: t('nav.profile'), icon: CircleUserRound },
-      ] as { id: Tab; label: string; icon: LucideIcon }[]).map(({ id, label, icon: Icon }) => <button key={id} className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => setActiveTab(id)}>
-        <span><Icon size={22} strokeWidth={1.9} /></span><small>{label}</small>
-      </button>)}
-    </nav>}
+          {drawerGifts.length === 0 && <p className="drawer-empty">{t(needle ? 'drawer.noResults' : 'drawer.empty')}</p>}
+        </div>
+        <nav className="drawer-foot">
+          <button onClick={() => { setDrawerOpen(false); setSquareOpen(true) }}><Compass size={20} /><span>{t('discover.title')}</span><ChevronRight size={16} /></button>
+          <button onClick={() => { setDrawerOpen(false); setSettingsOpen(true) }}><Sparkles size={20} /><span>{t('profile.model')}</span><small>{config.model || t('profile.modelHint')}</small></button>
+        </nav>
+        <p className="drawer-about">{t('profile.dataLocal')} · {t('profile.version')}</p>
+      </aside>
+    </>}
 
     {toolsOpen && <>
       <button className="tools-dismiss" aria-label={t('menu.close')} onClick={() => setToolsOpen(false)} />
@@ -716,7 +728,7 @@ export default function App() {
     </>}
 
     {settingsOpen && <main className="screen settings-page">
-      <PageHeader title={t('settings.title')} backLabel={t('settings.back')} onBack={() => setSettingsOpen(false)} />
+      <PageHeader title={t('settings.title')} leading={<PageBack label={t('page.back')} onClick={() => setSettingsOpen(false)} />} />
       <div className="settings-page-content">
         <form className="settings-form" onSubmit={(event) => void saveSettings(event)}>
           <section className="settings-group" aria-label={t('settings.service')}>

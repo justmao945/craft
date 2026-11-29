@@ -51,16 +51,20 @@ export interface CompileResult {
 
 export interface ChatMessage {
   id: string
-  role: 'user' | 'assistant' | 'status'
+  /** `work`: a Gift the home chat opened, shown as a card and never sent to the model. */
+  role: 'user' | 'assistant' | 'status' | 'work'
   text: string
   createdAt: number
+  /** The Gift of a `work` message. */
+  giftId?: string
 }
 
 /** App-level UI session: what to restore on cold start. */
 export interface SessionState {
-  activeTab?: 'craft' | 'gifts' | 'discover' | 'profile'
   /** Key of the conversation that was on screen: a Gift id, or a key of conversations.ts. */
   conversation?: string
   /** Unsent composer text, keyed by conversation: a Gift id, or a key of conversations.ts. */
   drafts: Record<string, string>
+  /** Gift id → when its build was last opened; orders the pinned strip and the drawer. */
+  opened?: Record<string, number>
 }

@@ -6,23 +6,25 @@ Craft 是一个 Android 端的「自生长」宿主应用：不产出独立 APK�
 
 ## 已实现
 
-- Craft 主工作区：工坊为两层会话列表 / 聊天详情，通用会话置顶；底部为工坊、作品、广场、我的
+- 首页即 AI：打开就是和 Craft 的通用对话，没有底部 Tab。标题栏 ☰ 打开侧边抽屉（新作品、聊天、作品列表 + 搜索、广场、模型设置），作品不再各占一页
 - 每个作品只有一个项目会话；通用会话有独立固定工作目录，用于问答、草稿和普通文件
 - 通用会话的聊天记录、完整模型上下文、文件和未发送草稿均持久化，可在后续版本叠加记忆功能
 - 聊天式工作区：回复按 Markdown 渲染，新消息自动吸底，上滑阅读时出现「回到底部」
-- 作品：有 Release 或 Draft 的作品点开即运行（优先 Release），每行另有「对话」入口进入会话；长按进入删除确认，再点一次确认删除
+- 作品：抽屉里点一行即运行（优先 Release，没有构建则进入会话），右侧「对话」进入会话；长按进入删除确认，再点一次确认删除；按最近打开排序，首页输入框上方的「常用」条放最近打开的 3 个
+- 输入即匹配：首页输入作品名时，本地在输入框上方列出可打开的作品和未安装的广场作品，点一下直接打开，不经过模型；没命中才作为消息发送
 - 广场：随包内置 6 个做好的作品（专注计时器、轻量记账、习惯打卡、旅行手帐、单词卡片、喝水记录）。「运行」不安装直接打开；「开发」首次安装成一个 Gift 并进入会话，可在此基础上继续开发
-- 会话与 agent 解耦：离开会话或切换 Tab 不中断任务，会话列表实时显示各 agent 状态；预览只在其会话位于前台且 App 在前时打开，否则 agent 等待回到会话
+- 会话与 agent 解耦：离开会话、打开抽屉或切到其他页面都不中断任务，抽屉里的作品行实时显示各 agent 状态；预览只在其会话位于前台且 App 在前时打开，否则 agent 等待回到会话
 - 模型上下文每轮落盘、新作品绑定后立即保存会话：进程被杀最多丢失进行中的一轮
-- 系统返回手势 / 返回键在所有页面与弹层生效，由上到下逐层关闭（确认弹层 → 版本记录 → 菜单 → 设置页 / 会话），根页面再返回则回到桌面
-- 自研 AgentRuntime：响应 Schema 校验、15 个工具、循环无固定轮数上限（模型自然停 / 手动停止 / 请求失败）、发布需用户确认
+- 系统返回手势 / 返回键在所有页面与弹层生效，由上到下逐层关闭（确认弹层 → 版本记录 → 菜单 → 设置页 / 广场页 → 抽屉 → 作品会话回到首页），首页再返回则回到桌面
+- 自研 AgentRuntime：响应 Schema 校验、18 个工具、循环无固定轮数上限（模型自然停 / 手动停止 / 请求失败）、发布需用户确认
+- 首页对话调度作品：通用 agent 有 `list_gifts` / `open_gift` / `start_gift`——说「打开记账」直接运行并在对话里留下作品卡片；说「做一个 X」或「把 X 改成 Y」则把需求交给对应作品的会话（没有则新建）去构建，首页不重复执行
 - 一个 Gift 绑定一个主 agent，可 `delegate_task` 委派独立上下文的子 agent
 - `edit_file` 精确字符串替换（多处匹配需 `replace_all`）、`read_file` 按 `offset/limit` 行分片
 - 完整模型上下文 JSONL 持久化 + snapcompact 式图片压缩（见下）
 - esbuild-wasm + Web Worker 本地编译，独立 Android Preview WebView
 - 真实截图、语义树、点击、输入和日志工具
 - JGit 版本管理：快照 = git commit（id 即 commit hash），回滚 = checkout + clean + 新 commit，历史线性
-- 会话状态恢复：冷启动回到上次会话 / Tab，恢复未发送草稿；恢复完成前停留在启动画面，不闪默认屏
+- 会话状态恢复：冷启动回到上次会话（没有则首页对话），恢复未发送草稿；恢复完成前停留在启动画面，不闪默认屏
 - Android Keystore 加密保存模型 API Key
 
 ## 持久化设计
@@ -42,7 +44,7 @@ Documents/Craft/.general/workspace/**                通用会话固定工作目
 Documents/Craft/.general/conversation.json           通用会话聊天记录
 Documents/Craft/.general/context.jsonl               通用会话完整模型上下文
 Documents/Craft/.general/context-archive-<ts>.jsonl   通用会话压缩归档
-Documents/Craft/session.json                      { conversation, activeTab, drafts }（conversation 为 Gift id 或 __general__）
+Documents/Craft/session.json                      { conversation, drafts, opened }（conversation 为 Gift id 或 __general__；opened 记录每个作品最近打开的时间，决定常用条与抽屉排序）
 Documents/Craft/agent-config.json                 模型配置（apiKey 加密）
 ```
 
@@ -51,7 +53,7 @@ Documents/Craft/agent-config.json                 模型配置（apiKey 加密�
 ## 上下文管理（snapcompact 式图片压缩）
 
 - 主上下文为完整 `ModelMessage[]`，每轮全量发送；截图只保留最新一张，上一轮截图替换为占位文本
-- 触发基于**模型上报的 `usage.prompt_tokens`**（参考 omp）：达到「上下文窗口 × 触发比例」即压缩，两项均可在「我的 → 模型设置」配置，默认 1M 窗口 × 30% = 300k tokens
+- 触发基于**模型上报的 `usage.prompt_tokens`**（参考 omp）：达到「上下文窗口 × 触发比例」即压缩，两项均可在侧边栏「模型设置」配置，默认 1M 窗口 × 30% = 300k tokens
 - 压缩保留最近约 20k 字符原文，较早消息先**原样归档为新 JSONL 文件**，再渲染成分页 PNG（1536px 宽、等宽字体、中英混排自动换行）；归档体积过小（< 20k 字符）时跳过，避免无效重复压缩
 - 渲染前先减量：tool 结果截头尾（2000 字符，0.6 头部比）、tool 参数值 500 / 整调用 2000 字符上限
 - 页数预算 8 页，**超出丢弃最旧页**；被丢弃细节仍可通过 `list_context_archives` / `read_context_archive` 工具按需找回
@@ -62,9 +64,9 @@ Documents/Craft/agent-config.json                 模型配置（apiKey 加密�
 - 冷启动从 `context.jsonl` 无损恢复；无该文件的旧会话退化为 user/assistant 文本回放
 - 主 agent 每轮结束就把完整上下文写盘（子 agent 不写主上下文），新作品在 `create_gift` 绑定时立即保存已有会话记录
 
-## Agent 工具（15 个）
+## Agent 工具（18 个）
 
-通用会话只开放 `list_files` / `read_file` / `write_file` / `edit_file` 与两个历史归档工具，目标固定为 `.general/workspace/`；不能创建、读取或修改作品，也不能构建、预览、发布或委派子 agent。
+通用会话开放 `list_files` / `read_file` / `write_file` / `edit_file`、两个历史归档工具，以及调度作品的 `list_gifts` / `open_gift` / `start_gift`；文件目标固定为 `.general/workspace/`，不能直接读写作品源码，也不能构建、预览、发布或委派子 agent——要做这些，`start_gift` 把需求交给作品自己的会话。
 
 | 工具 | 作用 | 未绑定 | 主 agent | 子 agent |
 |---|---|---|---|---|
@@ -76,6 +78,7 @@ Documents/Craft/agent-config.json                 模型配置（apiKey 加密�
 | `list_context_archives` / `read_context_archive` | 压缩归档回读 | — | ✅ | ✅ |
 | `delegate_task` | 委派子 agent（禁止嵌套） | — | ✅ | ❌ |
 | `publish_gift` | git commit + 发布，需用户确认 | — | ✅ | ❌ |
+| `list_gifts` / `open_gift` / `start_gift` | 通用会话调度作品：列出、直接运行、把需求交给作品会话（新建或已有） | — | — | — |
 
 ## 技术栈
 

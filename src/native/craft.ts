@@ -206,8 +206,7 @@ export const giftStore = {
     const { json } = await bridge.gift.getSession()
     if (!json) return { drafts: {} }
     const session = JSON.parse(json) as SessionState
-    const activeTab = (session.activeTab as string) === 'chat' ? 'craft' : session.activeTab
-    return { ...session, activeTab, drafts: session.drafts ?? {} }
+    return { ...session, drafts: session.drafts ?? {} }
   },
 
   async saveSession(session: SessionState): Promise<void> {

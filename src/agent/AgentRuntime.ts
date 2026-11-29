@@ -97,6 +97,10 @@ export interface AgentHooks {
    * stopped it meanwhile.
    */
   beforePreview?: () => Promise<void>
+  /** The home chat handed a request to a Gift; resolves false while that conversation is busy. */
+  onStartGift?: (brief: string, gift: Gift | undefined) => Promise<boolean>
+  /** A Gift was opened for the user; the home chat shows it as a card. */
+  onWorkOpened?: (gift: Gift) => void
 }
 
 const giftSystemPrompt = `You are Craft, a self-developed mobile coding agent running on Android.
@@ -114,11 +118,12 @@ For a focused independent subtask (a self-contained module, or an isolated build
 Do not publish until the build and main-flow test succeed. Publishing commits the workspace to the Gift's git repository and requires user confirmation.
 Keep responses concise and in the user's language.`
 
-const generalSystemPrompt = `You are Craft, a helpful general AI assistant in one persistent general conversation.
+const generalSystemPrompt = `You are Craft, the user's assistant inside the Craft app, in one persistent general conversation.
 Answer questions, brainstorm, explain, write and reason normally. Keep responses concise and in the user's language.
+The user's Gifts (tools, modules and games built in Craft) are yours to run: list_gifts shows them with ids and status; open_gift opens one for the user. When the user wants to use a tool ("open the ledger"), open it rather than describing it.
+To build a new tool, or to change an existing one, call start_gift with a self-contained brief in the user's language and the Gift named in gift when it exists. The Gift's own conversation then opens and does the work there; a started request is not repeated here.
 This conversation has a fixed private workspace for drafts, notes and other files, independent from every Gift. Use list_files, read_file, write_file and edit_file when file work is useful; paths are relative to that workspace. Never access or claim access to a Gift workspace from this mode.
-The conversation, full model context and general workspace files persist across app restarts. Compacted history can be recovered with list_context_archives and read_context_archive.
-You have no Gift creation, build, preview or publish tools in this mode. If the user asks to create or modify a software module, explain that they can choose "New Gift" from the Craft workspace selector.`
+The conversation, full model context and general workspace files persist across app restarts. Compacted history can be recovered with list_context_archives and read_context_archive.`
 
 const subagentPrompt = `You are a Craft subagent. The main agent delegated a focused subtask in the current Gift (a feature module inside Craft).
 Work autonomously with the file, build and preview tools. You cannot publish, create Gifts or delegate further.
@@ -128,6 +133,16 @@ Every module must mount with createRoot(document.getElementById('root')!).render
 Use accessible labels and data-testid attributes for important controls. Keep styling in src/styles.css.
 Never claim a test passed without tool evidence.
 Finish with a concise report for the main agent: files changed, build/test evidence, remaining issues.`
+
+/** The Gift a general-chat tool named: by id, or by exact name (case-insensitive). */
+async function resolveGift(key: string): Promise<Gift> {
+  const wanted = key.trim().toLocaleLowerCase()
+  const matches = (await giftStore.listGifts()).filter((gift) => gift.id === key.trim() || gift.name.toLocaleLowerCase() === wanted)
+  if (matches.length === 1) return matches[0]
+  throw new Error(matches.length
+    ? `Several Gifts match. Pick one: ${matches.map((gift) => `${gift.name} (${gift.id})`).join(', ')}`
+    : `No Gift matches "${key}". list_gifts shows the names and ids.`)
+}
 
 const toolDefinitions = [
   { name: 'create_gift', description: 'Create the Gift (feature module) for this conversation. Only available before a Gift is bound.', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
@@ -145,6 +160,9 @@ const toolDefinitions = [
   { name: 'read_context_archive', description: 'Recover earlier conversation/tool detail from a compaction archive. Lines are JSONL messages; use offset/limit to page.', parameters: { type: 'object', properties: { file: { type: 'string' }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, required: ['file'] } },
   { name: 'delegate_task', description: 'Delegate a focused implementation or verification subtask to a subagent with its own context. The subagent shares the current project but cannot publish or delegate.', parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] } },
   { name: 'publish_gift', description: 'Snapshot and publish the tested draft after user confirmation', parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] } },
+  { name: 'list_gifts', description: "List the user's Gifts (tools built in Craft) with id, name and build status", parameters: { type: 'object', properties: {} } },
+  { name: 'open_gift', description: 'Open a Gift for the user: its published build, else the draft. gift is the id or the exact name from list_gifts.', parameters: { type: 'object', properties: { gift: { type: 'string' } }, required: ['gift'] } },
+  { name: 'start_gift', description: 'Hand a request to a Gift that builds or changes it in its own conversation, which opens for the user: a new Gift, or the one named in gift. brief is a self-contained brief in the user\'s language.', parameters: { type: 'object', properties: { brief: { type: 'string' }, gift: { type: 'string' } }, required: ['brief'] } },
 ] as const
 const tools = toolDefinitions.map((definition) => ({ type: 'function', function: definition }))
 
@@ -158,7 +176,7 @@ function toolsNamed(names: readonly string[]) {
 }
 
 const unboundTools = toolsNamed(['create_gift'])
-const GENERAL_TOOL_NAMES = ['list_files', 'read_file', 'write_file', 'edit_file', ...ARCHIVE_TOOL_NAMES]
+const GENERAL_TOOL_NAMES = ['list_gifts', 'open_gift', 'start_gift', 'list_files', 'read_file', 'write_file', 'edit_file', ...ARCHIVE_TOOL_NAMES]
 const generalTools = toolsNamed(GENERAL_TOOL_NAMES)
 const projectTools = toolsNamed(PROJECT_TOOL_NAMES)
 const subagentTools = toolsNamed(SUBAGENT_TOOL_NAMES)
@@ -425,6 +443,24 @@ export class AgentRuntime {
       throw new Error(`Tool is not available in the general conversation: ${name}`)
     }
     switch (name) {
+      case 'list_gifts': {
+        const gifts = await giftStore.listGifts()
+        return { gifts: gifts.map((gift) => ({ id: gift.id, name: gift.name, status: gift.releaseSnapshotId ? (gift.hasDraft ? 'published, with unpublished changes' : 'published') : gift.hasDraft ? 'draft, not published' : 'no build yet' })) }
+      }
+      case 'open_gift': {
+        const gift = await resolveGift(stringArgument(args, 'gift'))
+        if (gift.releaseSnapshotId) await runtime.openRelease(gift.id, gift.name)
+        else if (gift.hasDraft) await runtime.openDraft(gift.id, gift.name)
+        else throw new Error(`"${gift.name}" has no build to open yet`)
+        this.hooks.onWorkOpened?.(gift)
+        return { ok: true, gift }
+      }
+      case 'start_gift': {
+        if (!this.hooks.onStartGift) throw new Error('Gifts cannot be started from this conversation')
+        const named = args.gift === undefined ? undefined : await resolveGift(stringArgument(args, 'gift'))
+        const started = await this.hooks.onStartGift(stringArgument(args, 'brief'), named)
+        return { started, gift: named?.name }
+      }
       case 'create_gift': {
         if (this.mode !== 'gift' || this.currentGiftId) throw new Error('This conversation cannot create a Gift')
         const gift = await giftStore.createGift(stringArgument(args, 'name').trim())
