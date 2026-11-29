@@ -29,12 +29,12 @@ Publishing and removals require user confirmation. A subagent shares the Gift so
 
 ## Context and assistant memory
 
-The assistant and every Gift use the same context engine: token-triggered digest compaction, overflow retry, cumulative file-operation state and latest-preview-image pruning. Persistence is deliberately separate:
+The assistant and every Gift use the same context engine: token-triggered digest compaction, overflow retry and cumulative file-operation state. Persistence is deliberately separate:
 
 - **Trigger**: provider-reported prompt tokens exceed the fixed 1M window × 30% (300k), or an overflow/`length` response forces recovery. The latest ~20k characters stay verbatim; non-forced compaction skips digests under 20k characters. The cut never leaves a leading tool result.
 - **Assistant store**: user, model/tool and final-reply events are appended to `craft.db`; compaction changes only its derived snapshot. Restore uses snapshot + later tail events, with exact earlier events available through memory search/read.
 - **Gift work store**: each Gift has only `<giftId>/context.jsonl`, containing its current compacted model working set. It has no independent UI conversation or database events; work cards and reports belong to the assistant chat. Compacted Gift messages survive only as the digest.
-- **Images**: preview captures are downscaled to a 1280px longest edge and JPEG-encoded. User images and previews are uploaded to DeepSeek Files API with a 30-day expiry; model events and JSONL persist only `file_id`, never inline image Base64. Only the newest preview image stays in the live working context.
+- **Images**: preview captures are downscaled to a 1280px longest edge and JPEG-encoded. User images and previews are uploaded to DeepSeek Files API with a 30-day expiry; model events and JSONL persist only `file_id`, never inline image Base64. Image references remain in history until normal context compaction.
 - **Assistant-only search**: general events are indexed at insert into `craft.db` using Android SQLite FTS4, system ICU `Intl.Segmenter` terms and smoothed BM25 over `matchinfo`. Search streams matching rows and retains only the best results; `memory read` retrieves raw events around a hit.
 - **Explicit notes**: when the user asks Craft to remember something durable, `memory write` stores an independent editable `note:<id>` document. Notes and events share search but are labelled `note/event`; `list`, updating by id and `remove` keep notes correct. Gift sessions and subagents have no long-term memory tool.
 

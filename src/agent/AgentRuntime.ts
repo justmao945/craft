@@ -148,7 +148,6 @@ export class AgentRuntime {
       : DEFAULT_COMPACTION_PERCENT
     const triggerTokens = Math.floor(contextWindow * percent / 100)
     let pendingScreenshot: ContentPart | undefined
-    let screenshotMessage: ModelMessage | undefined
     let round = 0
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
@@ -156,12 +155,6 @@ export class AgentRuntime {
       this.hooks.onStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
       const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens)
-      if (screenshotMessage) {
-        // Both modes keep only the newest image; assistant raw events remain in SQLite.
-        const index = messages.indexOf(screenshotMessage)
-        if (index >= 0) messages[index] = { role: 'user', content: '[Previous preview screenshot omitted]' }
-        screenshotMessage = undefined
-      }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
       if (!assistant.tool_calls?.length) return assistant
@@ -196,7 +189,6 @@ export class AgentRuntime {
         }
         messages.push(message)
         newModels.push(message)
-        screenshotMessage = message
         pendingScreenshot = undefined
       }
       await afterRound?.(newModels)
