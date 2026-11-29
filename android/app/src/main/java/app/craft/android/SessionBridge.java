@@ -10,7 +10,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Agent configuration, conversation, model context, memory search and session plugin methods. */
+/** Agent configuration, conversation events, model context, memory and session plugin methods. */
 final class SessionBridge {
     private SessionBridge() {
     }
@@ -50,275 +50,177 @@ final class SessionBridge {
         }
     }
 
-    static void getConversation(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) {
-            return;
-        }
+    static void appendConversationEvent(CraftStore store, PluginCall call) {
         try {
-            call.resolve(new JSObject().put("json", store.readConversation(giftId)));
+            String giftId = giftId(call);
+            String id = nonBlankString(call, "id", "id");
+            Long createdAt = optionalLong(call, "createdAt", "createdAt", 1);
+            if (createdAt == null) {
+                throw new IllegalArgumentException("createdAt is required");
+            }
+            JSONObject ui = ui(call);
+            String model = model(call);
+            if (ui == null && model == null) {
+                throw new IllegalArgumentException("ui or model is required");
+            }
+            AssistantMemory.Entry memory = memory(call);
+            long seq = store.appendConversationEvent(giftId, id, createdAt, ui, model, memory);
+            call.resolve(new JSObject().put("seq", seq));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not read conversation: " + e.getMessage(), e);
+            call.reject("Could not append conversation event: " + e.getMessage(), e);
         }
     }
 
-    static void saveConversation(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) {
-            return;
-        }
-        String json = call.getString("json");
-        if (json == null) {
-            call.reject("json is required");
-            return;
-        }
+    static void getConversationPage(CraftStore store, PluginCall call) {
         try {
-            store.writeConversation(giftId, json);
-            call.resolve(new JSObject().put("ok", true));
+            String giftId = giftId(call);
+            Long beforeSeq = optionalLong(call, "beforeSeq", "beforeSeq", 1);
+            int limit = limit(call);
+            EventStore.Page page = store.getConversationPage(giftId, beforeSeq, limit);
+            JSONArray messages = new JSONArray();
+            for (JSONObject message : page.messages) {
+                messages.put(message);
+            }
+            JSObject ret = new JSObject();
+            ret.put("messages", messages);
+            ret.put("hasOlder", page.hasOlder);
+            if (page.firstSeq != null) {
+                ret.put("firstSeq", page.firstSeq.longValue());
+            }
+            call.resolve(ret);
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not save conversation: " + e.getMessage(), e);
-        }
-    }
-
-    static void getGeneralConversation(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("json", store.readGeneralConversation()));
-        } catch (Exception e) {
-            call.reject("Could not read general conversation: " + e.getMessage(), e);
-        }
-    }
-
-    static void saveGeneralConversation(CraftStore store, PluginCall call) {
-        String json = call.getString("json");
-        if (json == null) {
-            call.reject("json is required");
-            return;
-        }
-        try {
-            store.writeGeneralConversation(json);
-            call.resolve(new JSObject().put("ok", true));
-        } catch (Exception e) {
-            call.reject("Could not save general conversation: " + e.getMessage(), e);
+            call.reject("Could not read conversation page: " + e.getMessage(), e);
         }
     }
 
     static void getModelContext(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) return;
         try {
-            call.resolve(new JSObject().put("jsonl", store.readModelContext(giftId)));
+            EventStore.Context context = store.getModelContext(giftId(call));
+            JSONArray tail = new JSONArray();
+            for (String line : context.tail) {
+                tail.put(line);
+            }
+            call.resolve(new JSObject()
+                    .put("snapshot", context.snapshot)
+                    .put("lastSeq", context.lastSeq)
+                    .put("tail", tail));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not read model context: " + e.getMessage(), e);
         }
     }
 
     static void saveModelContext(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) return;
         try {
-            store.writeModelContext(giftId, call.getString("jsonl"));
+            String giftId = giftId(call);
+            Long lastSeq = optionalLong(call, "lastSeq", "lastSeq", 0);
+            if (lastSeq == null) {
+                throw new IllegalArgumentException("lastSeq is required");
+            }
+            String jsonl = optionalString(call, "jsonl", "jsonl");
+            if (jsonl == null) {
+                throw new IllegalArgumentException("jsonl is required");
+            }
+            store.saveModelContext(giftId, lastSeq, jsonl);
             call.resolve(new JSObject().put("ok", true));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not save model context: " + e.getMessage(), e);
         }
     }
 
-    static void archiveModelContext(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) return;
+    static void deleteConversation(CraftStore store, PluginCall call) {
         try {
-            call.resolve(new JSObject().put("file", store.archiveModelContext(giftId, call.getString("jsonl"))));
-        } catch (Exception e) {
-            call.reject("Could not archive model context: " + e.getMessage(), e);
-        }
-    }
-
-    static void listContextArchives(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        if (giftId == null) return;
-        try {
-            call.resolve(new JSObject().put("files", new JSONArray(store.listContextArchives(giftId))));
-        } catch (Exception e) {
-            call.reject("Could not list context archives: " + e.getMessage(), e);
-        }
-    }
-
-    static void readContextArchive(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        String file = Bridge.requiredString(call, "file", "file");
-        if (giftId == null || file == null) return;
-        try {
-            call.resolve(new JSObject().put("jsonl", store.readContextArchive(giftId, file)));
-        } catch (Exception e) {
-            call.reject("Could not read context archive: " + e.getMessage(), e);
-        }
-    }
-
-    static void getGeneralModelContext(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("jsonl", store.readGeneralModelContext()));
-        } catch (Exception e) {
-            call.reject("Could not read general model context: " + e.getMessage(), e);
-        }
-    }
-
-    static void saveGeneralModelContext(CraftStore store, PluginCall call) {
-        try {
-            store.writeGeneralModelContext(call.getString("jsonl"));
-            call.resolve(new JSObject().put("ok", true));
-        } catch (Exception e) {
-            call.reject("Could not save general model context: " + e.getMessage(), e);
-        }
-    }
-
-    static void archiveGeneralModelContext(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("file", store.archiveGeneralModelContext(call.getString("jsonl"))));
-        } catch (Exception e) {
-            call.reject("Could not archive general model context: " + e.getMessage(), e);
-        }
-    }
-
-    static void listGeneralContextArchives(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("files", new JSONArray(store.listGeneralContextArchives())));
-        } catch (Exception e) {
-            call.reject("Could not list general context archives: " + e.getMessage(), e);
-        }
-    }
-
-    static void readGeneralContextArchive(CraftStore store, PluginCall call) {
-        String file = Bridge.requiredString(call, "file", "file");
-        if (file == null) return;
-        try {
-            call.resolve(new JSObject().put("jsonl", store.readGeneralContextArchive(file)));
-        } catch (Exception e) {
-            call.reject("Could not read general context archive: " + e.getMessage(), e);
-        }
-    }
-
-    static void indexGeneralMemory(CraftStore store, PluginCall call) {
-        String file = Bridge.requiredString(call, "file", "file");
-        if (file == null) return;
-        JSONArray rawEntries = call.getArray("entries");
-        if (rawEntries == null) {
-            call.reject("entries is required");
-            return;
-        }
-        List<AssistantMemory.Entry> entries = new ArrayList<>();
-        try {
-            for (int i = 0; i < rawEntries.length(); i++) {
-                JSONObject raw = rawEntries.optJSONObject(i);
-                if (raw == null) {
-                    call.reject("entries[" + i + "] must be an object");
-                    return;
-                }
-                if (!raw.has("line") || raw.isNull("line")) {
-                    call.reject("entries[" + i + "].line is required");
-                    return;
-                }
-                int line = raw.getInt("line");
-                if (line < 1) {
-                    call.reject("entries[" + i + "].line must be positive");
-                    return;
-                }
-                String role = raw.has("role") && !raw.isNull("role") ? raw.getString("role") : null;
-                if (role == null || role.isEmpty()) {
-                    call.reject("entries[" + i + "].role is required");
-                    return;
-                }
-                String text = raw.has("text") && !raw.isNull("text") ? raw.getString("text") : null;
-                if (text == null) {
-                    call.reject("entries[" + i + "].text is required");
-                    return;
-                }
-                JSONArray rawTerms = raw.optJSONArray("terms");
-                if (rawTerms == null) {
-                    call.reject("entries[" + i + "].terms must be an array");
-                    return;
-                }
-                List<String> terms = parseTerms(rawTerms, "entries[" + i + "].terms", call);
-                if (terms == null) return;
-                entries.add(new AssistantMemory.Entry(line, role, text, terms));
+            String giftId = giftId(call);
+            if (giftId == null) {
+                throw new IllegalArgumentException("giftId is required");
             }
-        } catch (JSONException e) {
-            call.reject("Invalid memory entry: " + e.getMessage(), e);
-            return;
-        }
-        try {
-            store.indexGeneralMemory(file, entries);
-            call.resolve(new JSObject().put("ok", true));
+            call.resolve(new JSObject().put("ok", store.deleteConversation(giftId)));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not index general memory: " + e.getMessage(), e);
-        }
-    }
-
-    static void listGeneralMemoryFiles(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("files", new JSONArray(store.listGeneralMemoryFiles())));
-        } catch (Exception e) {
-            call.reject("Could not list general memory files: " + e.getMessage(), e);
+            call.reject("Could not delete conversation: " + e.getMessage(), e);
         }
     }
 
     static void searchGeneralMemory(CraftStore store, PluginCall call) {
-        JSONArray rawTerms = call.getArray("terms");
-        if (rawTerms == null) {
-            call.reject("terms is required");
-            return;
-        }
-        Integer limit = call.getInt("limit");
-        if (limit == null || limit <= 0) {
-            call.reject("limit must be a positive integer");
-            return;
-        }
-        List<String> terms = parseTerms(rawTerms, "terms", call);
-        if (terms == null) return;
         try {
-            List<AssistantMemory.Hit> hits = store.searchGeneralMemory(terms, limit);
+            List<String> terms = terms(call);
+            int limit = limit(call);
             JSONArray results = new JSONArray();
-            for (AssistantMemory.Hit hit : hits) {
-                results.put(new JSONObject()
-                        .put("file", hit.file)
-                        .put("line", hit.line)
-                        .put("role", hit.role)
-                        .put("text", hit.text)
-                        .put("score", hit.score));
+            for (AssistantMemory.Hit hit : store.searchGeneralMemory(terms, limit)) {
+                JSONObject row = new JSONObject();
+                row.put("kind", hit.kind);
+                row.put("id", hit.id);
+                if (hit.seq != null) {
+                    row.put("seq", hit.seq.longValue());
+                }
+                row.put("role", hit.role);
+                row.put("text", hit.text);
+                row.put("score", hit.score);
+                results.put(row);
             }
             call.resolve(new JSObject().put("results", results));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not search general memory: " + e.getMessage(), e);
         }
     }
 
-    static void writeGeneralMemory(CraftStore store, PluginCall call) {
-        String text = call.getString("text");
-        if (text == null || text.trim().isEmpty()) {
-            call.reject("text is required");
-            return;
-        }
-        String id = call.getString("id");
-        if (id != null) {
-            id = id.trim();
-            if (id.isEmpty()) {
-                call.reject("id must not be empty");
-                return;
-            }
-        }
-        JSONArray rawTerms = call.getArray("terms");
-        if (rawTerms == null) {
-            call.reject("terms is required");
-            return;
-        }
-        List<String> terms = parseTerms(rawTerms, "terms", call);
-        if (terms == null) return;
+    static void readGeneralMemory(CraftStore store, PluginCall call) {
         try {
-            AssistantMemory.NoteWrite result = store.writeGeneralMemory(id, text, terms);
+            Long seq = optionalLong(call, "seq", "seq", 0);
+            if (seq == null) {
+                throw new IllegalArgumentException("seq is required");
+            }
+            int limit = limit(call);
+            JSONArray events = new JSONArray();
+            for (EventStore.Record record : store.readGeneralMemory(seq, limit)) {
+                JSONObject row = new JSONObject();
+                row.put("seq", record.seq);
+                row.put("id", record.id);
+                row.put("role", record.role);
+                if (record.model != null) {
+                    row.put("model", record.model);
+                }
+                if (record.ui != null) {
+                    row.put("ui", record.ui);
+                }
+                events.put(row);
+            }
+            call.resolve(new JSObject().put("events", events));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        } catch (Exception e) {
+            call.reject("Could not read general memory: " + e.getMessage(), e);
+        }
+    }
+
+    static void writeGeneralMemory(CraftStore store, PluginCall call) {
+        try {
+            String text = nonBlankString(call, "text", "text");
+            String id = optionalString(call, "id", "id");
+            if (id != null) {
+                id = id.trim();
+                if (id.isEmpty()) {
+                    throw new IllegalArgumentException("id must not be empty");
+                }
+            }
+            AssistantMemory.NoteWrite result = store.writeGeneralMemory(id, text, terms(call));
             call.resolve(new JSObject()
                     .put("note", new JSObject()
                             .put("id", result.note.id)
                             .put("text", result.note.text))
                     .put("updated", result.updated));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not write general memory: " + e.getMessage(), e);
         }
@@ -337,28 +239,14 @@ final class SessionBridge {
     }
 
     static void removeGeneralMemory(CraftStore store, PluginCall call) {
-        String id = Bridge.requiredString(call, "id", "id");
-        if (id == null) return;
         try {
-            call.resolve(new JSObject().put("ok", store.removeGeneralMemory(id.trim())));
+            String id = nonBlankString(call, "id", "id").trim();
+            call.resolve(new JSObject().put("ok", store.removeGeneralMemory(id)));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
         } catch (Exception e) {
             call.reject("Could not remove general memory: " + e.getMessage(), e);
         }
-    }
-
-    /** Normalizes a term array like indexing and search: strings only, trimmed, blanks dropped. */
-    private static List<String> parseTerms(JSONArray rawTerms, String label, PluginCall call) {
-        List<String> terms = new ArrayList<>();
-        for (int i = 0; i < rawTerms.length(); i++) {
-            Object value = rawTerms.opt(i);
-            if (!(value instanceof String)) {
-                call.reject(label + "[" + i + "] must be a string");
-                return null;
-            }
-            String term = ((String) value).trim();
-            if (!term.isEmpty()) terms.add(term);
-        }
-        return terms;
     }
 
     static void getSession(CraftStore store, PluginCall call) {
@@ -381,5 +269,165 @@ final class SessionBridge {
         } catch (Exception e) {
             call.reject("Could not save session: " + e.getMessage(), e);
         }
+    }
+
+    /** Null means the general conversation; an explicit __general__ is the same target. */
+    private static String giftId(PluginCall call) {
+        String giftId = optionalString(call, "giftId", "giftId");
+        if (giftId == null) {
+            return null;
+        }
+        giftId = giftId.trim();
+        if (giftId.isEmpty()) {
+            throw new IllegalArgumentException("giftId must not be empty");
+        }
+        if (!giftId.equals(EventStore.GENERAL_CONVERSATION) && !giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
+            throw new IllegalArgumentException("giftId is invalid: " + giftId);
+        }
+        return giftId;
+    }
+
+    private static String optionalString(PluginCall call, String key, String label) {
+        Object value = call.getData().opt(key);
+        if (value == null || value == JSONObject.NULL) {
+            return null;
+        }
+        if (!(value instanceof String)) {
+            throw new IllegalArgumentException(label + " must be a string");
+        }
+        return (String) value;
+    }
+
+    private static String nonBlankString(PluginCall call, String key, String label) {
+        String value = optionalString(call, key, label);
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException(label + " is required");
+        }
+        return value;
+    }
+
+    /** An absent optional number returns null; a present value must be an integral number >= min. */
+    private static Long optionalLong(PluginCall call, String key, String label, long min) {
+        Object value = call.getData().opt(key);
+        if (value == null || value == JSONObject.NULL) {
+            return null;
+        }
+        if (!(value instanceof Number)) {
+            throw new IllegalArgumentException(label + " must be a number");
+        }
+        double number = ((Number) value).doubleValue();
+        if (Double.isNaN(number) || Double.isInfinite(number) || number != Math.rint(number)) {
+            throw new IllegalArgumentException(label + " must be an integer");
+        }
+        if (number < min || number > Long.MAX_VALUE) {
+            throw new IllegalArgumentException(label + " must be at least " + min);
+        }
+        return ((Number) value).longValue();
+    }
+
+    private static int limit(PluginCall call) {
+        Long limit = optionalLong(call, "limit", "limit", 1);
+        if (limit == null) {
+            throw new IllegalArgumentException("limit is required");
+        }
+        if (limit > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("limit is too large");
+        }
+        return limit.intValue();
+    }
+
+    /** The complete ChatMessage object; stored and returned structured, never as a nested string. */
+    private static JSONObject ui(PluginCall call) {
+        Object value = call.getData().opt("ui");
+        if (value == null || value == JSONObject.NULL) {
+            return null;
+        }
+        if (!(value instanceof JSONObject)) {
+            throw new IllegalArgumentException("ui must be an object");
+        }
+        JSONObject ui = (JSONObject) value;
+        if (ui.optString("id", "").trim().isEmpty()) {
+            throw new IllegalArgumentException("ui.id is required");
+        }
+        if (ui.optString("role", "").trim().isEmpty()) {
+            throw new IllegalArgumentException("ui.role is required");
+        }
+        if (!(ui.opt("text") instanceof String)) {
+            throw new IllegalArgumentException("ui.text must be a string");
+        }
+        if (!(ui.opt("createdAt") instanceof Number)) {
+            throw new IllegalArgumentException("ui.createdAt must be a number");
+        }
+        return ui;
+    }
+
+    /** A ModelMessage[] JSON string; blank input is treated as no model line. */
+    private static String model(PluginCall call) {
+        String model = optionalString(call, "model", "model");
+        if (model == null || model.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            JSONArray messages = new JSONArray(model);
+            for (int i = 0; i < messages.length(); i++) {
+                if (!(messages.opt(i) instanceof JSONObject)) {
+                    throw new IllegalArgumentException("model[" + i + "] must be an object");
+                }
+            }
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("model must be a JSON array of messages");
+        }
+        return model;
+    }
+
+    private static AssistantMemory.Entry memory(PluginCall call) {
+        Object value = call.getData().opt("memory");
+        if (value == null || value == JSONObject.NULL) {
+            return null;
+        }
+        if (!(value instanceof JSONObject)) {
+            throw new IllegalArgumentException("memory must be an object");
+        }
+        JSONObject memory = (JSONObject) value;
+        String role = memory.optString("role", "").trim();
+        if (role.isEmpty()) {
+            throw new IllegalArgumentException("memory.role is required");
+        }
+        Object text = memory.opt("text");
+        if (!(text instanceof String) || ((String) text).trim().isEmpty()) {
+            throw new IllegalArgumentException("memory.text is required");
+        }
+        Object rawTerms = memory.opt("terms");
+        if (!(rawTerms instanceof JSONArray)) {
+            throw new IllegalArgumentException("memory.terms must be an array");
+        }
+        return new AssistantMemory.Entry(role, (String) text, terms((JSONArray) rawTerms, "memory.terms"));
+    }
+
+    private static List<String> terms(PluginCall call) {
+        Object value = call.getData().opt("terms");
+        if (value == null || value == JSONObject.NULL) {
+            throw new IllegalArgumentException("terms is required");
+        }
+        if (!(value instanceof JSONArray)) {
+            throw new IllegalArgumentException("terms must be an array");
+        }
+        return terms((JSONArray) value, "terms");
+    }
+
+    /** Strings only, trimmed, blanks dropped, matching the tokenizer's index input. */
+    private static List<String> terms(JSONArray raw, String label) {
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < raw.length(); i++) {
+            Object value = raw.opt(i);
+            if (!(value instanceof String)) {
+                throw new IllegalArgumentException(label + "[" + i + "] must be a string");
+            }
+            String term = ((String) value).trim();
+            if (!term.isEmpty()) {
+                terms.add(term);
+            }
+        }
+        return terms;
     }
 }

@@ -15,7 +15,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
  * Source control + storage bridge for Craft gifts: workspaces, immutable source
- * snapshots, immutable builds, draft/release pointers and agent configuration.
+ * snapshots, immutable builds, draft/release pointers, conversation events, model context,
+ * general memory and agent configuration.
  */
 @CapacitorPlugin(name = "CraftGift")
 public class CraftGiftPlugin extends Plugin {
@@ -166,23 +167,13 @@ public class CraftGiftPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getConversation(PluginCall call) {
-        SessionBridge.getConversation(store, call);
+    public void appendConversationEvent(PluginCall call) {
+        SessionBridge.appendConversationEvent(store, call);
     }
 
     @PluginMethod
-    public void saveConversation(PluginCall call) {
-        SessionBridge.saveConversation(store, call);
-    }
-
-    @PluginMethod
-    public void getGeneralConversation(PluginCall call) {
-        SessionBridge.getGeneralConversation(store, call);
-    }
-
-    @PluginMethod
-    public void saveGeneralConversation(PluginCall call) {
-        SessionBridge.saveGeneralConversation(store, call);
+    public void getConversationPage(PluginCall call) {
+        SessionBridge.getConversationPage(store, call);
     }
 
     @PluginMethod
@@ -196,58 +187,18 @@ public class CraftGiftPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void archiveModelContext(PluginCall call) {
-        SessionBridge.archiveModelContext(store, call);
-    }
-
-    @PluginMethod
-    public void listContextArchives(PluginCall call) {
-        SessionBridge.listContextArchives(store, call);
-    }
-
-    @PluginMethod
-    public void readContextArchive(PluginCall call) {
-        SessionBridge.readContextArchive(store, call);
-    }
-
-    @PluginMethod
-    public void getGeneralModelContext(PluginCall call) {
-        SessionBridge.getGeneralModelContext(store, call);
-    }
-
-    @PluginMethod
-    public void saveGeneralModelContext(PluginCall call) {
-        SessionBridge.saveGeneralModelContext(store, call);
-    }
-
-    @PluginMethod
-    public void archiveGeneralModelContext(PluginCall call) {
-        SessionBridge.archiveGeneralModelContext(store, call);
-    }
-
-    @PluginMethod
-    public void listGeneralContextArchives(PluginCall call) {
-        SessionBridge.listGeneralContextArchives(store, call);
-    }
-
-    @PluginMethod
-    public void readGeneralContextArchive(PluginCall call) {
-        SessionBridge.readGeneralContextArchive(store, call);
-    }
-
-    @PluginMethod
-    public void indexGeneralMemory(PluginCall call) {
-        SessionBridge.indexGeneralMemory(store, call);
-    }
-
-    @PluginMethod
-    public void listGeneralMemoryFiles(PluginCall call) {
-        SessionBridge.listGeneralMemoryFiles(store, call);
+    public void deleteConversation(PluginCall call) {
+        SessionBridge.deleteConversation(store, call);
     }
 
     @PluginMethod
     public void searchGeneralMemory(PluginCall call) {
         SessionBridge.searchGeneralMemory(store, call);
+    }
+
+    @PluginMethod
+    public void readGeneralMemory(PluginCall call) {
+        SessionBridge.readGeneralMemory(store, call);
     }
 
     @PluginMethod

@@ -1,9 +1,10 @@
 import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
 import { STOP_MESSAGE } from './agent/modelClient'
-import type { AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/hooks'
-import { archiveMemory } from './agent/memory'
+import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/hooks'
+import type { ModelMessage } from './agent/context'
+import { memoryForModels } from './agent/memory'
 import { appActive, onAppActiveChange } from './foreground'
-import { generalStore, giftStore, runtime } from './native/craft'
+import { conversationStore, runtime } from './native/craft'
 import type { ChatMessage, Gift } from './types'
 
 export const GENERAL_KEY = '__general__'
@@ -35,6 +36,8 @@ export class Conversation {
   revision = 0
   gift: Gift | undefined
   messages: ChatMessage[] = []
+  hasOlder = false
+  loadingOlder = false
   status = ''
   /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
   liveText = ''
@@ -46,6 +49,10 @@ export class Conversation {
   private readonly previewWaiters = new Set<() => void>()
   private readonly outbox: string[] = []
   private history: Promise<void> | undefined
+  private firstSeq: number | undefined
+  private deltaFrame: number | undefined
+  private writeQueue: Promise<void> = Promise.resolve()
+  private readonly pendingEvents: AgentEvent[] = []
   private runtime: AgentRuntime | undefined
   private runtimeReady: Promise<AgentRuntime> | undefined
   private stopRequested = false
@@ -57,35 +64,31 @@ export class Conversation {
     },
     onDelta: (text) => {
       this.liveText = text
-      this.emit()
+      if (this.deltaFrame !== undefined) return
+      this.deltaFrame = requestAnimationFrame(() => {
+        this.deltaFrame = undefined
+        this.emit()
+      })
     },
-    onAssistant: (text) => {
-      this.liveText = ''
-      const durationMs = this.replyStartedAt === undefined ? undefined : Math.max(0, Math.round(performance.now() - this.replyStartedAt))
-      this.append('assistant', text, undefined, durationMs)
-    },
+    onEvent: (event) => this.handleEvent(event),
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
     },
     onGiftSelected: (gift) => {
       this.gift = gift
       this.owner.bound(this, gift)
-      // The prompt that created the Gift was sent before the conversation had a storage
-      // location; flush it now so a cold start never restores an empty conversation.
-      void giftStore.saveConversation(gift.id, this.messages)
+      const pending = this.pendingEvents.splice(0)
+      // Enqueue synchronously so every later tool/final event follows the binding events.
+      const flushing = pending.map((event) => this.persistEvent(event))
+      void Promise.all(flushing).catch((error: unknown) => console.error('Could not persist initial Gift events', error))
       this.owner.general().showWork(gift)
       this.emit()
     },
     confirm: (action, kind) => this.isGeneral
       ? this.requestConfirmation(action, kind)
       : this.owner.general().requestConfirmation(action, kind),
-    onContext: async (jsonl) => {
-      if (this.gift) await giftStore.saveModelContext(this.gift.id, jsonl)
-      else if (this.isGeneral) await generalStore.saveModelContext(jsonl)
-    },
-    onArchive: async (jsonl) => {
-      if (this.gift) await giftStore.archiveModelContext(this.gift.id, jsonl)
-      else if (this.isGeneral) await archiveMemory(jsonl)
+    onContext: async (jsonl, lastSeq) => {
+      if (this.gift || this.isGeneral) await conversationStore(this.gift?.id).saveModelContext(lastSeq, jsonl)
     },
     beforePreview: () => this.awaitPreviewable(),
     onWork: (action, brief, gift) => this.owner.work(action, brief, gift),
@@ -114,18 +117,36 @@ export class Conversation {
     return !this.gift && this.unboundKey === NEW_GIFT_KEY
   }
 
-  /** Reads the saved history once; an empty conversation stays empty, its screen shows a welcome. */
+  /** Reads only the newest window; older UI events stay in SQLite until requested. */
   load(): Promise<void> {
     this.history ??= (async () => {
-      const stored = this.gift ? await giftStore.getConversation(this.gift.id) : this.isGeneral ? await generalStore.getConversation() : []
-      // Older versions kept the welcome card as a message; the screen renders it on its own.
-      this.messages = stored.filter((message) => message.id !== 'welcome' && message.role !== 'status')
+      if (!this.gift && !this.isGeneral) return
+      const page = await conversationStore(this.gift?.id).page(undefined, 50)
+      this.messages = page.messages
+      this.hasOlder = page.hasOlder
+      this.firstSeq = page.firstSeq
       this.emit()
     })().catch((error: unknown) => {
       this.history = undefined
       throw error
     })
     return this.history
+  }
+
+  /** Prepend one older page; the view restores its scroll anchor after this resolves. */
+  async loadOlder(): Promise<void> {
+    if (!this.hasOlder || this.loadingOlder || this.firstSeq === undefined) return
+    this.loadingOlder = true
+    this.emit()
+    try {
+      const page = await conversationStore(this.gift?.id).page(this.firstSeq, 50)
+      this.messages = [...page.messages, ...this.messages]
+      this.firstSeq = page.firstSeq ?? this.firstSeq
+      this.hasOlder = page.hasOlder
+    } finally {
+      this.loadingOlder = false
+      this.emit()
+    }
   }
 
   /** Number of briefs waiting behind the active run in this persistent mailbox. */
@@ -145,8 +166,12 @@ export class Conversation {
   async receiveWorkReport(gift: Gift, report: string): Promise<void> {
     await this.load()
     const agent = await this.agent()
-    await agent.acceptExternalMessage(`[Asynchronous work report from Gift "${gift.name}" (id: ${gift.id})]\n${report}`)
-    this.append('assistant', `**${gift.name} · Gift work report**\n\n${report}`)
+    const models: ModelMessage[] = [{ role: 'user', content: `[Asynchronous work report from Gift "${gift.name}" (id: ${gift.id})]\n${report}` }]
+    const seq = await this.handleEvent({
+      id: crypto.randomUUID(), models,
+      ui: { role: 'assistant', text: `**${gift.name} · Gift work report**\n\n${report}` },
+    })
+    await agent.acceptExternalMessage(models, seq)
   }
 
   async send(prompt: string, image?: string): Promise<void> {
@@ -159,7 +184,6 @@ export class Conversation {
       // conversation opens is not overwritten by it.
       await this.load()
       this.replyStartedAt = performance.now()
-      this.append('user', prompt, image)
       const runtime = await this.agent()
       if (this.stopRequested) runtime.abort()
       await runtime.run(prompt, image)
@@ -198,10 +222,10 @@ export class Conversation {
     return promise
   }
 
-  /** Adds a message of the app's own, such as the result of a rollback. */
+  /** Adds an app-originated UI event, such as a rollback result. */
   append(role: ChatMessage['role'], text: string, image?: string, durationMs?: number): void {
-    this.messages = [...this.messages, { id: crypto.randomUUID(), role, text, image, createdAt: Date.now(), durationMs }]
-    this.store()
+    void this.handleEvent({ id: crypto.randomUUID(), ui: { role, text, image, durationMs } })
+      .catch((error: unknown) => console.error('Could not persist conversation event', error))
   }
 
   /** A status shown while this conversation is the assistant's, or relayed from a work session. */
@@ -212,14 +236,49 @@ export class Conversation {
 
   /** Shows a Gift the assistant or a work session opened as a card; the model never sees it. */
   showWork(gift: Gift): void {
-    this.messages = [...this.messages, { id: crypto.randomUUID(), role: 'work', text: '', giftId: gift.id, createdAt: Date.now() }]
-    this.store()
+    void this.handleEvent({ id: crypto.randomUUID(), ui: { role: 'work', text: '', giftId: gift.id } })
+      .catch((error: unknown) => console.error('Could not persist Gift card', error))
   }
 
-  private store(): void {
-    if (this.gift) void giftStore.saveConversation(this.gift.id, this.messages)
-    else if (this.isGeneral) void generalStore.saveConversation(this.messages)
-    this.emit()
+  private async handleEvent(event: AgentEvent): Promise<number> {
+    let message: ChatMessage | undefined
+    if (event.ui) {
+      const durationMs = event.ui.role === 'assistant' && event.ui.durationMs === undefined && this.replyStartedAt !== undefined
+        ? Math.max(0, Math.round(performance.now() - this.replyStartedAt))
+        : event.ui.durationMs
+      message = { id: event.id, ...event.ui, durationMs, createdAt: Date.now() }
+      this.messages.push(message)
+      if (event.ui.role === 'assistant') {
+        this.liveText = ''
+        if (this.deltaFrame !== undefined) cancelAnimationFrame(this.deltaFrame)
+        this.deltaFrame = undefined
+      }
+      this.emit()
+    }
+    return this.persistEvent(event, message)
+  }
+
+  private persistEvent(event: AgentEvent, message?: ChatMessage): Promise<number> {
+    if (this.isNew) {
+      this.pendingEvents.push(event)
+      return Promise.resolve(0)
+    }
+    if (!this.gift && !this.isGeneral) return Promise.resolve(0)
+    const store = conversationStore(this.gift?.id)
+    const memory = this.isGeneral && event.models?.length ? memoryForModels(event.models) : undefined
+    let seq = 0
+    const operation = this.writeQueue.then(async () => {
+      const ui = event.ui ? message ?? { id: event.id, ...event.ui, createdAt: Date.now() } : undefined
+      seq = await store.appendEvent({
+        id: event.id,
+        createdAt: ui?.createdAt ?? Date.now(),
+        ui,
+        model: event.models ? JSON.stringify(event.models) : undefined,
+        memory,
+      })
+    })
+    this.writeQueue = operation.then(() => undefined, () => undefined)
+    return operation.then(() => seq)
   }
 
   setVisible(visible: boolean): void {
@@ -255,9 +314,10 @@ export class Conversation {
     this.runtimeReady ??= (async () => {
       await this.load()
       const runtime = new AgentRuntime(this.hooks, this.gift, this.gift || this.isNew ? 'gift' : 'general')
-      const jsonl = this.gift ? await giftStore.getModelContext(this.gift.id) : this.isGeneral ? await generalStore.getModelContext() : ''
-      if (jsonl) runtime.restoreContext(jsonl)
-      else if (!this.isNew) runtime.seedHistory(this.messages) // conversations saved before the transcript was
+      if (this.gift || this.isGeneral) {
+        const context = await conversationStore(this.gift?.id).getModelContext()
+        runtime.restoreContext(context.snapshot, context.lastSeq, context.tail)
+      }
       this.runtime = runtime
       return runtime
     })().catch((error: unknown) => {

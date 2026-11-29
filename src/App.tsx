@@ -73,7 +73,7 @@ export default function App() {
   }, [])
 
   const [conversations] = useState(() => new Conversations())
-  useSyncExternalStore(conversations.subscribe, () => conversations.revision)
+  useSyncExternalStore(conversations.subscribe, () => drawerOpen ? conversations.revision : active?.revision ?? conversations.revision)
   const { storageStatus, storageError, restored, rememberOpened, savePinned, forgetDraft, forgetOpened, requestSharedStorage } = useBootstrap({
     input, conversations, setActive, setInput, setGifts, setConfig, setOpened, setPinned, showError,
   })

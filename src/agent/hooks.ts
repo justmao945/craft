@@ -1,4 +1,11 @@
-import type { Gift } from '../types'
+import type { ChatMessage, Gift } from '../types'
+import type { ModelMessage } from './context'
+
+export interface AgentEvent {
+  id: string
+  models?: ModelMessage[]
+  ui?: Pick<ChatMessage, 'role' | 'text' | 'image' | 'durationMs' | 'giftId'>
+}
 
 /** The two removable layers of a Gift: the installed release and the development project. */
 export type GiftLayer = 'uninstall' | 'project'
@@ -22,15 +29,14 @@ export interface AgentHooks {
   onStatus: (text: string) => void
   /** Assistant text accumulated so far while the response streams in; not persisted. */
   onDelta?: (text: string) => void
-  onAssistant: (text: string) => void
+  /** Append one transactional event; returns its durable sequence for snapshot recovery. */
+  onEvent: (event: AgentEvent) => Promise<number>
   onGiftsChanged: () => Promise<void>
   onGiftSelected: (app: Gift) => void
   /** Asks the user to approve a destructive step; resolves false when declined. */
   confirm: (action: string, kind: ConfirmationKind) => Promise<boolean>
-  /** Full JSONL transcript after each run; host persists it per project. */
-  onContext?: (jsonl: string) => Promise<void>
-  /** Raw JSONL of messages dropped by a compaction, archived as a new file. */
-  onArchive?: (jsonl: string) => Promise<void>
+  /** Derived model working set; history events remain the source of truth. */
+  onContext?: (jsonl: string, lastSeq: number) => Promise<void>
   /**
    * Runs before a preview is opened or used, and resolves once the preview may take the screen
    * (its conversation is on show, or a background work session has Craft in front). Rejects to end

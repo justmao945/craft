@@ -75,11 +75,11 @@ const previewDefinition = {
 }
 const memoryDefinition = {
   name: 'memory',
-  description: 'Assistant-only long-term memory. search uses SQLite FTS4/system ICU/BM25 over editable notes and lossless chat archives; results include kind=note/archive. read pages raw archive JSONL. write creates an explicit note, or updates one when id is supplied; use only when the user asks to remember something durable. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
+  description: 'Assistant-only long-term memory. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read returns raw events around a hit by seq. write creates an explicit note, or updates one when id is supplied; use only when the user asks to remember something durable. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
   parameters: { type: 'object', properties: {
     action: actions(['search', 'read', 'write', 'list', 'remove'], 'Memory operation'),
-    query: { type: 'string' }, file: { type: 'string' }, id: { type: 'string' }, text: { type: 'string' },
-    offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
+    query: { type: 'string' }, seq: { type: 'integer', minimum: 1 }, id: { type: 'string' }, text: { type: 'string' },
+    limit: { type: 'integer', minimum: 1, maximum: 100 },
   }, required: ['action'] },
 }
 const webDefinition = {

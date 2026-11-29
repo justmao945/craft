@@ -66,9 +66,9 @@ final class GiftLifecycle {
     }
 
     /**
-     * Deletes the development project only: sources, snapshots, the draft build, the conversation
-     * and the model context. An installed release (pointer + build, resolved without snapshots)
-     * keeps working; a Gift with no release left is removed entirely.
+     * Deletes the development project only: sources, snapshots, the draft build and the
+     * conversation. An installed release (pointer + build, resolved without snapshots) keeps
+     * working; a Gift with no release left is removed entirely.
      */
     public void deleteWorkspace(String giftId) throws IOException {
         CraftStore.GiftInfo gift = store.registry.requireGift(giftId);
@@ -82,16 +82,7 @@ final class GiftLifecycle {
         StoreIo.deleteRecursively(new File(dir, CraftStore.SNAPSHOTS_DIR));
         //noinspection ResultOfMethodCallIgnored
         new File(dir, CraftStore.DRAFT_POINTER).delete();
-        //noinspection ResultOfMethodCallIgnored
-        new File(dir, CraftStore.CONVERSATION_FILE).delete();
-        //noinspection ResultOfMethodCallIgnored
-        new File(dir, CraftStore.CONTEXT_FILE).delete();
-        File[] archives = dir.listFiles((file, name) -> name.matches(CraftStore.ARCHIVE_FILE_PATTERN));
-        if (archives != null) {
-            for (File archive : archives) {
-                StoreIo.deleteRecursively(archive);
-            }
-        }
+        store.deleteConversation(giftId);
         if (gift.releaseSnapshotId == null) {
             store.registry.deleteGift(giftId);
         }

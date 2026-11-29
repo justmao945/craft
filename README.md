@@ -31,13 +31,13 @@ Publishing and removals require user confirmation. A subagent shares the Gift so
 
 The model receives the full live `ModelMessage[]`; only the latest preview screenshot remains inline. Context pressure is handled locally without an extra LLM call:
 
-- **Trigger**: provider-reported prompt tokens exceed the fixed 1M window × 30% (300k), or an overflow/`length` response forces recovery. The latest ~20k characters stay verbatim; non-forced compaction skips archives under 20k characters.
-- **Lossless archive**: older messages are first written verbatim to a new `context-archive-<ts>.jsonl`. The cut never leaves a leading tool result.
+- **Trigger**: provider-reported prompt tokens exceed the fixed 1M window × 30% (300k), or an overflow/`length` response forces recovery. The latest ~20k characters stay verbatim; non-forced compaction skips digests under 20k characters.
+- **Durable event log**: every user, model/tool round and final reply is appended to `craft.db`; compaction changes only the derived model snapshot. The cut never leaves a leading tool result.
 - **Text digest**: live context receives a bounded textual digest plus cumulative file-operation state, not archive-page PNGs or base64 archive images. On overflow, Craft compacts and retries once.
-- **Assistant-only search**: general archives are indexed into `.general/memory.sqlite` using Android SQLite FTS4, system ICU `Intl.Segmenter` terms and smoothed BM25 over `matchinfo`. Search streams matching rows and retains only the best results; old archives are backfilled automatically.
-- **Explicit notes**: when the user asks Craft to remember something durable, `memory write` stores an independent editable `note:<id>` document, not a synthetic chat archive. Notes and archives share search but are labelled `note/archive`; `list`, updating by id and `remove` keep notes correct. Gift sessions and subagents have no long-term memory tool.
+- **Assistant-only search**: general events are indexed at insert into `craft.db` using Android SQLite FTS4, system ICU `Intl.Segmenter` terms and smoothed BM25 over `matchinfo`. Search streams matching rows and retains only the best results; `memory read` retrieves raw events around a hit.
+- **Explicit notes**: when the user asks Craft to remember something durable, `memory write` stores an independent editable `note:<id>` document. Notes and events share search but are labelled `note/event`; `list`, updating by id and `remove` keep notes correct. Gift sessions and subagents have no long-term memory tool.
 
-Raw JSONL remains the source of truth. The SQLite index is derived data and can be rebuilt from archives; explicit notes live only in that database.
+The event log is the source of truth. Model JSONL snapshots are derived recovery caches: restore uses the snapshot plus every later model event, so a crash cannot silently fall back to lossy UI-only history.
 
 ## Storage
 
@@ -45,15 +45,12 @@ All persistent data is native shared storage under `/storage/emulated/0/Document
 
 ```text
 gifts.json                              Gift registry
+craft.db                                UI/model events, model snapshots, assistant FTS and notes
 <giftId>/workspace/**                   Sources and .git (agent cannot see .git)
 <giftId>/snapshots/<commit>/meta.json   Snapshot metadata
 <giftId>/builds/<id>/{app.js,app.css}   Immutable builds
 <giftId>/draft.json / release.json      Build pointers
-<giftId>/conversation.json              Gift work chat
-<giftId>/context.jsonl                  Full Gift model context
-<giftId>/context-archive-<ts>.jsonl     Raw compaction backup
-.general/                               Assistant private files, chat, context and archives
-.general/memory.sqlite                  Assistant archive index + explicit memory notes
+.general/workspace/**                   Assistant private files
 session.json                            Composer drafts, opened and pinned Gift ids
 agent-config.json                       Model settings; API key encrypted with Android Keystore
 ```
@@ -88,7 +85,7 @@ src/agent/AgentRuntime.ts      Main/subagent loops, domain-tool dispatch and com
 src/agent/tools.ts             Domain tool schemas and scope-specific tool lists
 src/agent/giftTools.ts         Gift lifecycle tool actions
 src/agent/squareTools.ts       Square discovery/install/removal actions
-src/agent/memory.ts            System tokenization, archive indexing, note/archive search and explicit notes
+src/agent/memory.ts            System tokenization, event/note search and explicit notes
 src/agent/context.ts           JSONL codec, text digest, edits and compaction cut points
 src/agent/hooks.ts             Agent ↔ app events, work mailbox and confirmation contracts
 src/agent/modelClient.ts       DeepSeek streaming client and native fallback
@@ -100,7 +97,9 @@ src/square/                    Bundled-work catalogue, installation and generate
 src/compiler/                  Local TSX Worker compiler
 src/runtime/                   Gift React/SDK runtime
 square/<id>/workspace/         Square Gift sources; see square/CONTRACT.md
-android/.../AssistantMemory.java  Assistant-only SQLite FTS4 index and notes
+android/.../CraftDatabase.java    Shared craft.db schema, WAL and FTS4
+android/.../EventStore.java       Transactional events, UI pages and snapshot recovery
+android/.../AssistantMemory.java  Assistant-only event/note search and notes
 android/                       Native Gift storage, JGit, previews and plugin bridges
 scripts/                       Runtime assets and Square bundling
 ```

@@ -3,133 +3,16 @@ package app.craft.android;
 import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Conversation, model context, archive files, UI session and agent configuration. */
+/** UI session and agent configuration, stored as JSON files in the Craft root. */
 final class GiftSessions {
     private final CraftStore store;
 
     GiftSessions(CraftStore store) {
         this.store = store;
-    }
-
-    public String readConversation(String giftId) throws IOException {
-        store.registry.requireGift(giftId);
-        return readConversationIn(store.giftDir(giftId));
-    }
-
-    public void writeConversation(String giftId, String json) throws IOException, JSONException {
-        store.registry.requireGift(giftId);
-        writeConversationIn(store.giftDir(giftId), json);
-    }
-
-    public String readGeneralConversation() throws IOException {
-        return readConversationIn(store.generalDir());
-    }
-
-    public void writeGeneralConversation(String json) throws IOException, JSONException {
-        writeConversationIn(store.generalDir(), json);
-    }
-
-    private String readConversationIn(File dir) throws IOException {
-        File file = new File(dir, CraftStore.CONVERSATION_FILE);
-        return file.isFile() ? StoreIo.readString(file) : "[]";
-    }
-
-    private void writeConversationIn(File dir, String json) throws IOException, JSONException {
-        new JSONArray(json); // reject malformed payloads before they corrupt the saved history
-        StoreIo.atomicWriteString(new File(dir, CraftStore.CONVERSATION_FILE), json);
-    }
-
-    public String readModelContext(String giftId) throws IOException {
-        store.registry.requireGift(giftId);
-        return readModelContextIn(store.giftDir(giftId));
-    }
-
-    public void writeModelContext(String giftId, String jsonl) throws IOException {
-        store.registry.requireGift(giftId);
-        writeModelContextIn(store.giftDir(giftId), jsonl);
-    }
-
-    public String readGeneralModelContext() throws IOException {
-        return readModelContextIn(store.generalDir());
-    }
-
-    public void writeGeneralModelContext(String jsonl) throws IOException {
-        writeModelContextIn(store.generalDir(), jsonl);
-    }
-
-    private String readModelContextIn(File dir) throws IOException {
-        File file = new File(dir, CraftStore.CONTEXT_FILE);
-        return file.isFile() ? StoreIo.readString(file) : "";
-    }
-
-    private void writeModelContextIn(File dir, String jsonl) throws IOException {
-        StoreIo.atomicWriteString(new File(dir, CraftStore.CONTEXT_FILE), jsonl == null ? "" : jsonl);
-    }
-
-    public String archiveModelContext(String giftId, String jsonl) throws IOException {
-        store.registry.requireGift(giftId);
-        return archiveModelContextIn(store.giftDir(giftId), jsonl);
-    }
-
-    public String archiveGeneralModelContext(String jsonl) throws IOException {
-        return archiveModelContextIn(store.generalDir(), jsonl);
-    }
-
-    private String archiveModelContextIn(File dir, String jsonl) throws IOException {
-        File file = new File(dir, "context-archive-" + System.currentTimeMillis() + ".jsonl");
-        StoreIo.atomicWriteString(file, jsonl == null ? "" : jsonl);
-        return file.getName();
-    }
-
-    public List<String> listContextArchives(String giftId) throws IOException {
-        store.registry.requireGift(giftId);
-        return listContextArchivesIn(store.giftDir(giftId));
-    }
-
-    public List<String> listGeneralContextArchives() throws IOException {
-        return listContextArchivesIn(store.generalDir());
-    }
-
-    private List<String> listContextArchivesIn(File dir) {
-        List<String> out = new ArrayList<>();
-        File[] kids = dir.listFiles();
-        if (kids != null) {
-            for (File kid : kids) {
-                if (kid.isFile() && kid.getName().matches(CraftStore.ARCHIVE_FILE_PATTERN)) {
-                    out.add(kid.getName());
-                }
-            }
-        }
-        out.sort(Comparator.naturalOrder());
-        return out;
-    }
-
-    public String readContextArchive(String giftId, String name) throws IOException {
-        store.registry.requireGift(giftId);
-        return readContextArchiveIn(store.giftDir(giftId), name);
-    }
-
-    public String readGeneralContextArchive(String name) throws IOException {
-        return readContextArchiveIn(store.generalDir(), name);
-    }
-
-    private String readContextArchiveIn(File dir, String name) throws IOException {
-        if (name == null || !name.matches(CraftStore.ARCHIVE_FILE_PATTERN)) {
-            throw new IllegalArgumentException("Invalid archive file name");
-        }
-        File file = new File(dir, name);
-        if (!file.isFile()) {
-            throw new IOException("Archive not found: " + name);
-        }
-        return StoreIo.readString(file);
     }
 
     public String readSession() throws IOException {

@@ -76,7 +76,7 @@ export function summarizeContext(messages: ModelMessage[], maxChars = 12_000): s
   const digest = blocks.join('\n\n')
   if (digest.length <= maxChars) return digest
   const head = Math.floor(maxChars / 3)
-  return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided; search/read the raw archive …]\n\n${digest.slice(-(maxChars - head))}`
+  return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided; search/read the raw event history …]\n\n${digest.slice(-(maxChars - head))}`
 }
 
 /**

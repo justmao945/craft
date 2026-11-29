@@ -3,19 +3,37 @@ import { registerPlugin } from '@capacitor/core'
 import { previewOpened } from '../foreground'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, Workspace } from '../types'
 
-export interface MemoryIndexEntry {
-  line: number
-  role: string
-  text: string
-  terms: string[]
+export interface ConversationEventInput {
+  giftId?: string
+  id: string
+  createdAt: number
+  ui?: ChatMessage
+  /** JSON-encoded ModelMessage[]; grouped events preserve exact provider order. */
+  model?: string
+  memory?: { role: string; text: string; terms: string[] }
+}
+
+export interface ConversationPage {
+  messages: ChatMessage[]
+  hasOlder: boolean
+  firstSeq?: number
 }
 
 export interface MemorySearchHit {
-  file: string
-  line: number
+  kind: 'event' | 'note'
+  id: string
+  seq?: number
   role: string
   text: string
   score: number
+}
+
+export interface MemoryEvent {
+  seq: number
+  id: string
+  role: string
+  model?: string
+  ui?: ChatMessage
 }
 
 export interface MemoryNote {
@@ -41,26 +59,16 @@ export interface CraftGiftPlugin {
   publish(options: { giftId: string; snapshotId: string }): Promise<{ gift: Gift }>
   rollback(options: { giftId: string; snapshotId: string }): Promise<{ gift: Gift; snapshot: Snapshot }>
   installSquareWork(options: { squareId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<{ gift: Gift }>
-  getConversation(options: { giftId: string }): Promise<{ json: string }>
-  saveConversation(options: { giftId: string; json: string }): Promise<{ ok: boolean }>
-  getModelContext(options: { giftId: string }): Promise<{ jsonl: string }>
-  saveModelContext(options: { giftId: string; jsonl: string }): Promise<{ ok: boolean }>
-  archiveModelContext(options: { giftId: string; jsonl: string }): Promise<{ file: string }>
-  listContextArchives(options: { giftId: string }): Promise<{ files: string[] }>
-  readContextArchive(options: { giftId: string; file: string }): Promise<{ jsonl: string }>
+  appendConversationEvent(options: ConversationEventInput): Promise<{ seq: number }>
+  getConversationPage(options: { giftId?: string; beforeSeq?: number; limit: number }): Promise<ConversationPage>
+  getModelContext(options: { giftId?: string }): Promise<{ snapshot: string; lastSeq: number; tail: string[] }>
+  saveModelContext(options: { giftId?: string; lastSeq: number; jsonl: string }): Promise<{ ok: boolean }>
+  deleteConversation(options: { giftId: string }): Promise<{ ok: boolean }>
   listGeneralFiles(): Promise<{ files: string[] }>
   readGeneralFile(options: { path: string }): Promise<{ content: string }>
   writeGeneralFile(options: { path: string; content: string }): Promise<{ ok: boolean }>
-  getGeneralConversation(): Promise<{ json: string }>
-  saveGeneralConversation(options: { json: string }): Promise<{ ok: boolean }>
-  getGeneralModelContext(): Promise<{ jsonl: string }>
-  saveGeneralModelContext(options: { jsonl: string }): Promise<{ ok: boolean }>
-  archiveGeneralModelContext(options: { jsonl: string }): Promise<{ file: string }>
-  listGeneralContextArchives(): Promise<{ files: string[] }>
-  readGeneralContextArchive(options: { file: string }): Promise<{ jsonl: string }>
-  indexGeneralMemory(options: { file: string; entries: MemoryIndexEntry[] }): Promise<{ ok: boolean }>
-  listGeneralMemoryFiles(): Promise<{ files: string[] }>
   searchGeneralMemory(options: { terms: string[]; limit: number }): Promise<{ results: MemorySearchHit[] }>
+  readGeneralMemory(options: { seq: number; limit: number }): Promise<{ events: MemoryEvent[] }>
   writeGeneralMemory(options: { id?: string; text: string; terms: string[] }): Promise<{ note: MemoryNote; updated: boolean }>
   listGeneralMemoryNotes(): Promise<{ notes: MemoryNote[] }>
   removeGeneralMemory(options: { id: string }): Promise<{ ok: boolean }>
@@ -201,39 +209,6 @@ export const giftStore = {
   async rollback(giftId: string, snapshotId: string): Promise<void> {
     await bridge.gift.rollback({ giftId, snapshotId })
   },
-
-  async getConversation(giftId: string): Promise<ChatMessage[]> {
-    const { json } = await bridge.gift.getConversation({ giftId })
-    return JSON.parse(json) as ChatMessage[]
-  },
-
-  async saveConversation(giftId: string, messages: ChatMessage[]): Promise<void> {
-    const persisted = messages.filter((message) => message.role !== 'status')
-    await bridge.gift.saveConversation({ giftId, json: JSON.stringify(persisted) })
-  },
-
-  /** Full model transcript (JSONL), including tool calls and reasoning; '' when none saved yet. */
-  async getModelContext(giftId: string): Promise<string> {
-    return (await bridge.gift.getModelContext({ giftId })).jsonl
-  },
-
-  async saveModelContext(giftId: string, jsonl: string): Promise<void> {
-    await bridge.gift.saveModelContext({ giftId, jsonl })
-  },
-
-  /** Pre-compaction transcript, kept as a new timestamped file per compaction. */
-  async archiveModelContext(giftId: string, jsonl: string): Promise<void> {
-    await bridge.gift.archiveModelContext({ giftId, jsonl })
-  },
-
-  async listContextArchives(giftId: string): Promise<string[]> {
-    return (await bridge.gift.listContextArchives({ giftId })).files
-  },
-
-  async readContextArchive(giftId: string, file: string): Promise<string> {
-    return (await bridge.gift.readContextArchive({ giftId, file })).jsonl
-  },
-
   async getSession(): Promise<SessionState> {
     const { json } = await bridge.gift.getSession()
     if (!json) return { drafts: {} }
@@ -279,46 +254,12 @@ export const generalStore = {
     await bridge.gift.writeGeneralFile({ path, content })
   },
 
-  async getConversation(): Promise<ChatMessage[]> {
-    const { json } = await bridge.gift.getGeneralConversation()
-    return JSON.parse(json) as ChatMessage[]
-  },
-
-  async saveConversation(messages: ChatMessage[]): Promise<void> {
-    const persisted = messages.filter((message) => message.role !== 'status')
-    await bridge.gift.saveGeneralConversation({ json: JSON.stringify(persisted) })
-  },
-
-  async getModelContext(): Promise<string> {
-    return (await bridge.gift.getGeneralModelContext()).jsonl
-  },
-
-  async saveModelContext(jsonl: string): Promise<void> {
-    await bridge.gift.saveGeneralModelContext({ jsonl })
-  },
-
-  async archiveModelContext(jsonl: string): Promise<void> {
-    await bridge.gift.archiveGeneralModelContext({ jsonl })
-  },
-
-  async listContextArchives(): Promise<string[]> {
-    return (await bridge.gift.listGeneralContextArchives()).files
-  },
-
-  async readContextArchive(file: string): Promise<string> {
-    return (await bridge.gift.readGeneralContextArchive({ file })).jsonl
-  },
-
-  async indexMemory(file: string, entries: MemoryIndexEntry[]): Promise<void> {
-    await bridge.gift.indexGeneralMemory({ file, entries })
-  },
-
-  async listMemoryFiles(): Promise<string[]> {
-    return (await bridge.gift.listGeneralMemoryFiles()).files
-  },
-
   async searchMemory(terms: string[], limit: number): Promise<MemorySearchHit[]> {
     return (await bridge.gift.searchGeneralMemory({ terms, limit })).results
+  },
+
+  async readMemory(seq: number, limit: number): Promise<MemoryEvent[]> {
+    return (await bridge.gift.readGeneralMemory({ seq, limit })).events
   },
 
   async writeMemory(text: string, terms: string[], id?: string): Promise<{ note: MemoryNote; updated: boolean }> {
@@ -332,6 +273,24 @@ export const generalStore = {
   async removeMemory(id: string): Promise<boolean> {
     return (await bridge.gift.removeGeneralMemory({ id })).ok
   },
+}
+
+/** One assistant/Gift event log and its derived model snapshot. */
+export function conversationStore(giftId?: string) {
+  return {
+    async appendEvent(input: Omit<ConversationEventInput, 'giftId'>): Promise<number> {
+      return (await bridge.gift.appendConversationEvent({ ...input, giftId })).seq
+    },
+    async page(beforeSeq?: number, limit = 50): Promise<ConversationPage> {
+      return bridge.gift.getConversationPage({ giftId, beforeSeq, limit })
+    },
+    async getModelContext(): Promise<{ snapshot: string; lastSeq: number; tail: string[] }> {
+      return bridge.gift.getModelContext({ giftId })
+    },
+    async saveModelContext(lastSeq: number, jsonl: string): Promise<void> {
+      await bridge.gift.saveModelContext({ giftId, lastSeq, jsonl })
+    },
+  }
 }
 
 /** The preview covers this window once open; foreground.ts keeps that apart from the user leaving the app. */

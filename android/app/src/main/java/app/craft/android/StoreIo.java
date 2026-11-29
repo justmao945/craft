@@ -6,6 +6,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -143,15 +147,23 @@ final class StoreIo {
         } finally {
             fos.close();
         }
-        if (target.exists() && !target.delete()) {
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-            throw new IOException("Could not replace file: " + target);
-        }
-        if (!temp.renameTo(target)) {
-            //noinspection ResultOfMethodCallIgnored
-            temp.delete();
-            throw new IOException("Could not finalize write: " + target);
+        Path tempPath = temp.toPath();
+        Path targetPath = target.toPath();
+        try {
+            try {
+                Files.move(tempPath, targetPath,
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tempPath, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new IOException("Could not finalize write: " + target, e);
+        } finally {
+            // The temp file is gone after a successful move; only failed paths leave it behind.
+            if (temp.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                temp.delete();
+            }
         }
     }
 

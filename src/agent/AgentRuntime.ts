@@ -3,7 +3,7 @@ import { generalStore, giftStore, runtime } from '../native/craft'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, removeMemory, searchMemory, writeMemory } from './memory'
-import type { AgentConfig, Gift, BuildArtifact, ChatMessage } from '../types'
+import type { AgentConfig, Gift, BuildArtifact } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
 import {
@@ -50,6 +50,7 @@ export class AgentRuntime {
   private currentGiftName = ''
   private lastBuild: { giftId: string; artifact: BuildArtifact } | undefined
   private running = false
+  private lastSeq = 0
   private abortRequested = false
   /** While a subagent runs, its streamed text is a report, not a chat reply. */
   private subagentRunning = false
@@ -76,60 +77,57 @@ export class AgentRuntime {
     }
   }
 
-  /** Rebuild model context from the persisted chat history after a cold start. Call before the first run. */
-  seedHistory(history: ChatMessage[]): void {
-    for (const message of history) {
-      if (message.role === 'user') {
-        // Images are valid on user messages only; the provider rejects them on assistant ones.
-        const content = message.image
-          ? [{ type: 'text' as const, text: message.text }, { type: 'image_url' as const, image_url: { url: message.image } }]
-          : message.text
-        this.messages.push({ role: 'user', content })
-      } else if (message.role === 'assistant') {
-        this.messages.push({ role: 'assistant', content: message.text })
-      }
-    }
-  }
-
   /** Full-fidelity JSONL of the live model context (tool calls and reasoning included). */
   serializeContext(): string {
     return encodeContextJsonl(this.messages)
   }
 
-  /** Lossless cold-start restore; the current system prompt replaces stale capability instructions. */
-  restoreContext(jsonl: string): void {
-    const restored = decodeContextJsonl(jsonl)
-    if (restored.length) {
-      restored[0] = this.messages[0]
-      this.messages = restored
-    }
+  /** Fast snapshot restore plus events written after that snapshot; no UI-history approximation. */
+  restoreContext(jsonl: string, lastSeq: number, tail: string[]): void {
+    const restored = jsonl ? decodeContextJsonl(jsonl) : [this.messages[0]]
+    restored[0] = this.messages[0]
+    this.messages = [...restored, ...tail.flatMap((model) => JSON.parse(model) as ModelMessage[])]
+    this.lastSeq = lastSeq
   }
 
-  /** A background event becomes durable model context even while the assistant is idle. */
-  async acceptExternalMessage(text: string): Promise<void> {
-    this.messages.push({ role: 'user', content: text })
-    await this.hooks.onContext?.(this.serializeContext())
+  /** The host already appended both UI and model payloads; advance the derived snapshot. */
+  async acceptExternalMessage(models: ModelMessage[], seq: number): Promise<void> {
+    this.messages.push(...models)
+    this.lastSeq = seq
+    await this.saveContext()
+  }
+
+  private async saveContext(): Promise<void> {
+    await this.hooks.onContext?.(this.serializeContext(), this.lastSeq)
   }
 
   async run(prompt: string, image?: string): Promise<void> {
     if (this.running) throw new Error('Craft is already working')
-    const config = await giftStore.getAgentConfig()
-    if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
     this.running = true
     // DeepSeek vision: the image rides the user message as an image_url part, next to the text.
     const content = image
       ? [{ type: 'text' as const, text: prompt }, { type: 'image_url' as const, image_url: { url: image } }]
       : prompt
-    this.messages.push({ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content })
+    const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
+    this.messages.push(...userModels)
     try {
-      const text = await this.runLoop(config, this.messages, () => this.tools(), '', async () => {
-        // Checkpoint every round: a process death mid-run loses at most the in-flight round.
-        await this.hooks.onContext?.(this.serializeContext())
+      this.lastSeq = await this.hooks.onEvent({
+        id: crypto.randomUUID(), models: userModels, ui: { role: 'user', text: prompt, image },
       })
-      this.hooks.onAssistant(text)
+      const config = await giftStore.getAgentConfig()
+      if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
+      const assistant = await this.runLoop(config, this.messages, () => this.tools(), '', async (newModels) => {
+        if (newModels.length) {
+          this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels })
+        }
+        await this.saveContext()
+      })
+      this.lastSeq = await this.hooks.onEvent({
+        id: crypto.randomUUID(), models: [assistant], ui: { role: 'assistant', text: assistant.content ?? 'Done' },
+      })
     } finally {
       this.running = false
-      await this.hooks.onContext?.(this.serializeContext())
+      await this.saveContext()
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run.
       this.abortRequested = false
@@ -141,7 +139,7 @@ export class AgentRuntime {
    * stops calling tools, the user aborts, or a request fails permanently; context pressure
    * is handled by the per-round compaction, not by a budget.
    */
-  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: () => Promise<void>): Promise<string> {
+  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>): Promise<AssistantMessage> {
     const usage: UsageState = { promptTokens: 0 }
     const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEFAULT_CONTEXT_WINDOW_TOKENS
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
@@ -158,15 +156,14 @@ export class AgentRuntime {
       round += 1
       const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens)
       if (screenshotMessage) {
-        // Only the newest screenshot stays in context; drop the previous one (if not archived already).
+        // Only the newest screenshot stays in the derived working set; the original event is retained.
         const index = messages.indexOf(screenshotMessage)
         if (index >= 0) messages[index] = { role: 'user', content: '[Previous preview screenshot omitted]' }
         screenshotMessage = undefined
       }
+      const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
-      if (!assistant.tool_calls?.length) {
-        return assistant.content ?? 'Done'
-      }
+      if (!assistant.tool_calls?.length) return assistant
       for (const call of assistant.tool_calls) {
         this.hooks.onStatus(`${statusPrefix}${call.function.name}`)
         let output: unknown
@@ -181,10 +178,12 @@ export class AgentRuntime {
         } catch (error) {
           output = { ok: false, error: error instanceof Error ? error.message : String(error) }
         }
-        messages.push({
+        const toolMessage: ModelMessage = {
           role: 'tool', tool_call_id: call.id,
           content: JSON.stringify(screenshotResult ? { ok: true, note: 'Screenshot follows' } : output),
-        })
+        }
+        messages.push(toolMessage)
+        newModels.push(toolMessage)
       }
       if (pendingScreenshot) {
         const message: ModelMessage = {
@@ -195,10 +194,11 @@ export class AgentRuntime {
           ],
         }
         messages.push(message)
+        newModels.push(message)
         screenshotMessage = message
         pendingScreenshot = undefined
       }
-      await afterRound?.()
+      await afterRound?.(newModels)
     }
   }
 
@@ -227,11 +227,7 @@ export class AgentRuntime {
     }
   }
 
-  /**
-   * Keep a bounded textual digest in active context and archive exact JSONL first. Assistant
-   * archives are indexed into SQLite for later recall; no lossy PNG pages enter model context.
-   * `force` bypasses trigger/minimum savings for overflow recovery.
-   */
+  /** Keep a bounded textual digest; exact events remain durable and searchable in SQLite. */
   private async compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force = false): Promise<boolean> {
     if (!force && usage.promptTokens < triggerTokens) return false
     const cut = findCompactionCut(messages, RECENT_CHAR_LIMIT)
@@ -240,11 +236,10 @@ export class AgentRuntime {
     if (!force && contextChars(archived) < MIN_ARCHIVE_CHARS) return false
     usage.promptTokens = 0
     this.hooks.onStatus(COMPACTION_STATUS)
-    await this.hooks.onArchive?.(encodeContextJsonl(archived))
     const files = this.fileOperationLines()
     const recall = this.mode === 'general'
-      ? ' The assistant indexed the exact JSONL into SQLite; use memory search/read to recall details.'
-      : ' Exact JSONL is archived on device for this work session.'
+      ? ' Earlier events remain in SQLite; use memory search/read to recall exact details.'
+      : ' Earlier events remain in this work session database.'
     const note = `[Context compacted] ${archived.length} earlier messages are summarized below.${recall}`
       + (files.length ? `\n\n<files>\n${files.join('\n')}\n</files>` : '')
       + `\n\n<archive-digest>\n${summarizeContext(archived)}\n</archive-digest>`
@@ -275,8 +270,8 @@ export class AgentRuntime {
     this.subagentRunning = true
     this.subagentGift = gift
     try {
-      const report = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
-      return { ok: true, report }
+      const assistant = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
+      return { ok: true, report: assistant.content ?? 'Done' }
     } finally {
       this.subagentRunning = false
       this.subagentGift = undefined
@@ -370,7 +365,7 @@ export class AgentRuntime {
           case 'search':
             return { results: await searchMemory(stringArgument(args, 'query')) }
           case 'read':
-            return readMemory(stringArgument(args, 'file'), optionalNumber(args, 'offset'), optionalNumber(args, 'limit'))
+            return readMemory(Math.floor(optionalNumber(args, 'seq') ?? 0), optionalNumber(args, 'limit') ?? 12)
           case 'write':
             return writeMemory(stringArgument(args, 'text'), optionalString(args, 'id'))
           case 'list':

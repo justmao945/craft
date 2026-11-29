@@ -245,5 +245,6 @@ final class GiftRegistry {
         }
         StoreIo.atomicWriteString(registryFile(), registry.toString());
         StoreIo.deleteRecursively(store.giftDir(giftId));
+        store.deleteConversation(giftId);
     }
 }

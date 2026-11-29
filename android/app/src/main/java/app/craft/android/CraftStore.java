@@ -19,31 +19,27 @@ import java.util.List;
  * File-backed storage for Craft gifts, all under the public Documents directory:
  *
  *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
+ *   Documents/Craft/craft.db                         structured store: conversation events, model
+ *                                                    context snapshots and general memory index
  *   Documents/Craft/<giftId>/workspace/**             live workspace source files (git repo)
  *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
  *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds
  *   Documents/Craft/<giftId>/draft.json               { buildId }
  *   Documents/Craft/<giftId>/release.json             { buildId }
- *   Documents/Craft/<giftId>/conversation.json        single Gift-scoped conversation history
- *   Documents/Craft/<giftId>/context.jsonl            full model transcript (JSONL, lossless)
- *   Documents/Craft/<giftId>/context-archive-<ts>.jsonl  pre-compaction raw transcripts
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
- *   Documents/Craft/.general/conversation.json        general conversation history
- *   Documents/Craft/.general/context.jsonl            general full model transcript
- *   Documents/Craft/.general/memory.sqlite            general long-term memory FTS4 index
  *   Documents/Craft/session.json                     UI session: { conversation, drafts, opened, pinned }
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
  * Layers: a Square bundle is an installable package; release.json + builds/<id> are the installed
- * Gift; workspace/, snapshots/, conversation and context are the development project. Uninstalling
- * removes only the release, deleting the project leaves an installed Gift runnable.
+ * Gift; workspace/ and snapshots/ are the development project; its conversation lives in craft.db.
+ * Uninstalling removes only the release, deleting the project leaves an installed Gift runnable.
  * Shared files survive uninstall and are never deleted by Craft except for an explicit Gift deletion.
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
- * {@link GiftRegistry}, {@link GiftWorkspace}, {@link GiftHistory}, {@link GiftSessions},
- * {@link AssistantMemory}, {@link GiftLifecycle} and {@link StoreIo}. Public synchronized methods keep
- * locking on the store instance, exactly as before the split.
+ * {@link CraftDatabase}, {@link EventStore}, {@link GiftRegistry}, {@link GiftWorkspace},
+ * {@link GiftHistory}, {@link GiftSessions}, {@link AssistantMemory}, {@link GiftLifecycle} and
+ * {@link StoreIo}. Public synchronized methods keep locking on the store instance.
  */
 public class CraftStore {
 
@@ -52,7 +48,7 @@ public class CraftStore {
 
     static final String REGISTRY_FILE = "gifts.json";
     static final String WORKSPACE_DIR = "workspace";
-    /** Persistent general conversation; deliberately outside the Gift registry and id namespace. */
+    /** Persistent general workspace files; the general conversation lives in craft.db. */
     static final String GENERAL_DIR = ".general";
     /** Git internals inside the workspace; never exposed through file traversal. */
     static final String GIT_DIR = ".git";
@@ -61,11 +57,7 @@ public class CraftStore {
     static final String DRAFT_POINTER = "draft.json";
     static final String RELEASE_POINTER = "release.json";
     static final String AGENT_CONFIG_FILE = "agent-config.json";
-    static final String CONVERSATION_FILE = "conversation.json";
-    static final String CONTEXT_FILE = "context.jsonl";
     static final String SESSION_FILE = "session.json";
-    static final String MEMORY_DB_FILE = "memory.sqlite";
-    static final String ARCHIVE_FILE_PATTERN = "context-archive-\\d+\\.jsonl";
     static final String META_FILE = "meta.json";
     static final String BUILD_JS = "app.js";
     static final String BUILD_CSS = "app.css";
@@ -139,20 +131,24 @@ public class CraftStore {
     }
 
     final File rootDir;
+    final CraftDatabase database;
     final GiftRegistry registry;
     final GiftWorkspace workspace;
     final GiftHistory history;
     final GiftSessions sessions;
     final AssistantMemory memory;
+    final EventStore events;
     final GiftLifecycle lifecycle;
 
     public CraftStore(Context context) {
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
+        database = new CraftDatabase(rootDir);
         registry = new GiftRegistry(this);
         workspace = new GiftWorkspace(this);
         history = new GiftHistory(this);
         sessions = new GiftSessions(this);
         memory = new AssistantMemory(this);
+        events = new EventStore(this);
         lifecycle = new GiftLifecycle(this);
         if (hasStorageAccess(context) && !rootDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -263,74 +259,46 @@ public class CraftStore {
 
     // ---------------------------------------------------------- conversation
 
-    public synchronized String readConversation(String giftId) throws IOException {
-        return sessions.readConversation(giftId);
+    /**
+     * Appends one conversation event. giftId null means the general conversation. Replaying the
+     * same event id returns its existing seq. A general event carrying memory is indexed for
+     * long-term search in the same transaction.
+     */
+    public synchronized long appendConversationEvent(String giftId, String eventId, long createdAt,
+                                                     JSONObject ui, String model, AssistantMemory.Entry memory)
+            throws IOException, JSONException {
+        return events.append(giftId, eventId, createdAt, ui, model, memory);
     }
 
-    public synchronized void writeConversation(String giftId, String json) throws IOException, JSONException {
-        sessions.writeConversation(giftId, json);
+    /** UI messages newest to oldest at the index level, returned oldest first. */
+    public synchronized EventStore.Page getConversationPage(String giftId, Long beforeSeq, int limit)
+            throws IOException, JSONException {
+        return events.page(giftId, beforeSeq, limit);
     }
 
-    public synchronized String readGeneralConversation() throws IOException {
-        return sessions.readGeneralConversation();
+    /** The derived model snapshot plus every model line appended after it. */
+    public synchronized EventStore.Context getModelContext(String giftId) throws IOException {
+        return events.context(giftId);
     }
 
-    public synchronized void writeGeneralConversation(String json) throws IOException, JSONException {
-        sessions.writeGeneralConversation(json);
+    public synchronized void saveModelContext(String giftId, long lastSeq, String jsonl) throws IOException {
+        events.saveContext(giftId, lastSeq, jsonl);
     }
 
-    public synchronized String readModelContext(String giftId) throws IOException {
-        return sessions.readModelContext(giftId);
+    /** Deletes the conversation's events, snapshot and indexed event memories. */
+    public synchronized boolean deleteConversation(String giftId) throws IOException {
+        return events.delete(giftId);
     }
 
-    public synchronized void writeModelContext(String giftId, String jsonl) throws IOException {
-        sessions.writeModelContext(giftId, jsonl);
-    }
-
-    public synchronized String readGeneralModelContext() throws IOException {
-        return sessions.readGeneralModelContext();
-    }
-
-    public synchronized void writeGeneralModelContext(String jsonl) throws IOException {
-        sessions.writeGeneralModelContext(jsonl);
-    }
-
-    public synchronized String archiveModelContext(String giftId, String jsonl) throws IOException {
-        return sessions.archiveModelContext(giftId, jsonl);
-    }
-
-    public synchronized String archiveGeneralModelContext(String jsonl) throws IOException {
-        return sessions.archiveGeneralModelContext(jsonl);
-    }
-
-    public synchronized List<String> listContextArchives(String giftId) throws IOException {
-        return sessions.listContextArchives(giftId);
-    }
-
-    public synchronized List<String> listGeneralContextArchives() throws IOException {
-        return sessions.listGeneralContextArchives();
-    }
-
-    public synchronized String readContextArchive(String giftId, String name) throws IOException {
-        return sessions.readContextArchive(giftId, name);
-    }
-
-    public synchronized String readGeneralContextArchive(String name) throws IOException {
-        return sessions.readGeneralContextArchive(name);
-    }
-
-    /** Indexes one general archive unless it was already indexed; all inserts share one transaction. */
-    public synchronized boolean indexGeneralMemory(String file, List<AssistantMemory.Entry> entries) throws IOException {
-        return memory.index(file, entries);
-    }
-
-    /** General archives already present in the index, for backfilling older archives. */
-    public synchronized List<String> listGeneralMemoryFiles() throws IOException {
-        return memory.listFiles();
-    }
-
+    /** Searches general event memories and notes; gift events are never indexed. */
     public synchronized List<AssistantMemory.Hit> searchGeneralMemory(List<String> terms, int limit) throws IOException {
         return memory.search(terms, limit);
+    }
+
+    /** Raw general events around one memory hit, for the memory read tool. */
+    public synchronized List<EventStore.Record> readGeneralMemory(long seq, int limit)
+            throws IOException, JSONException {
+        return events.readMemoryWindow(seq, limit);
     }
 
     /** Stores one editable note in the memory index; an empty id mints one, an existing id replaces it. */
@@ -338,12 +306,12 @@ public class CraftStore {
         return memory.writeNote(id, text, terms);
     }
 
-    /** Every editable note, independent of the archive files listed by {@link #listGeneralMemoryFiles()}. */
+    /** Every editable note, independent of the indexed event memories. */
     public synchronized List<AssistantMemory.Note> listGeneralMemoryNotes() throws IOException {
         return memory.listNotes();
     }
 
-    /** Removes one note's index row and marker; false when no such note was indexed. */
+    /** Removes one note's index row; false when no such note was indexed. */
     public synchronized boolean removeGeneralMemory(String id) throws IOException {
         return memory.removeNote(id);
     }
