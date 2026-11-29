@@ -18,8 +18,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(CraftGiftPlugin.class);
-        registerPlugin(CraftRuntimePlugin.class);
+        registerPlugin(CraftStorePlugin.class);
+        registerPlugin(CraftPreviewPlugin.class);
         // Drop the platform's default exit animation, but hold the splash view until the
         // activity has committed its first real frame: removing it earlier exposes a blank
         // window while the WebView warms up. A watchdog removes it after 2s regardless.

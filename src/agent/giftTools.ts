@@ -1,7 +1,7 @@
-import { giftManifest, giftStore, runtime } from '../native/craft'
+import { giftManifest, giftStore, preview } from '../native/craft'
 import type { Gift } from '../types'
 import { buildStatus, resolveGift } from './gifts'
-import type { AgentHooks, GiftLayer } from './hooks'
+import type { AgentHooks, GiftLayer } from './contracts'
 import { stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
@@ -21,8 +21,8 @@ export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, se
     }
     case 'open': {
       const gift = await resolveGift(stringArgument(args, 'gift'))
-      if (gift.releaseSnapshotId) await runtime.openRelease(gift.id, gift.name)
-      else if (gift.hasDraft) await runtime.openDraft(gift.id, gift.name)
+      if (gift.releaseSnapshotId) await preview.openRelease(gift.id, gift.name)
+      else if (gift.hasDraft) await preview.openDraft(gift.id, gift.name)
       else throw new Error(`"${gift.name}" has no build to open yet`)
       hooks.onWorkOpened?.(gift)
       return { ok: true, gift: { id: gift.id, name: gift.name } }

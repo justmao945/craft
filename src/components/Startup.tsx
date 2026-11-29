@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import type { Translator } from '../i18n'
 import type { StorageStatus } from '../types'
-import { CraftMark } from './workBits'
+import { CraftMark } from './workViews'
 
 /** Quiet splash while the saved session and the storage state load: no default screen may flash. */
 export function BootScreen() {

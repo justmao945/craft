@@ -26,15 +26,15 @@ final class GiftLifecycle {
             throws IOException, JSONException {
         CraftStore.GiftInfo gift = store.registry.createGift(name, squareId);
         try {
-            File workspace = store.workspace.workspaceDir(gift.id);
+            File workspace = store.workspaceFiles.workspaceDir(gift.id);
             Iterator<String> paths = files.keys();
             while (paths.hasNext()) {
                 String path = paths.next();
-                store.workspace.writeFileIn(workspace, path, files.getString(path));
+                store.workspaceFiles.writeFileIn(workspace, path, files.getString(path));
             }
-            String buildId = store.history.saveBuild(gift.id, null, js, css, false);
-            CraftStore.SnapshotInfo snapshot = store.history.createSnapshot(gift.id, message, buildId);
-            return store.history.publish(gift.id, snapshot.id);
+            String buildId = store.artifacts.saveBuild(gift.id, null, js, css, false);
+            CraftStore.SnapshotInfo snapshot = store.artifacts.createSnapshot(gift.id, message, buildId);
+            return store.artifacts.publish(gift.id, snapshot.id);
         } catch (IOException | JSONException | RuntimeException e) {
             try {
                 store.registry.deleteGift(gift.id);
@@ -52,15 +52,15 @@ final class GiftLifecycle {
      */
     public void uninstallGift(String giftId) throws IOException {
         store.registry.requireGift(giftId);
-        String releaseBuild = store.history.pointerBuildId(giftId, "release");
-        String draftBuild = store.history.pointerBuildId(giftId, "draft");
+        String releaseBuild = store.artifacts.pointerBuildId(giftId, "release");
+        String draftBuild = store.artifacts.pointerBuildId(giftId, "draft");
         if (releaseBuild != null && !releaseBuild.equals(draftBuild)) {
-            StoreIo.deleteRecursively(new File(store.history.buildsDir(giftId), releaseBuild));
+            StoreIo.deleteRecursively(new File(store.artifacts.buildsDir(giftId), releaseBuild));
         }
         //noinspection ResultOfMethodCallIgnored
         new File(store.giftDir(giftId), CraftStore.RELEASE_POINTER).delete();
         store.registry.updateGiftRelease(giftId, null);
-        if (!store.workspace.workspaceDir(giftId).isDirectory()) {
+        if (!store.workspaceFiles.workspaceDir(giftId).isDirectory()) {
             store.registry.deleteGift(giftId);
         }
     }
@@ -72,13 +72,13 @@ final class GiftLifecycle {
      */
     public void deleteWorkspace(String giftId) throws IOException {
         CraftStore.GiftInfo gift = store.registry.requireGift(giftId);
-        String draftBuild = store.history.pointerBuildId(giftId, "draft");
-        String releaseBuild = store.history.pointerBuildId(giftId, "release");
+        String draftBuild = store.artifacts.pointerBuildId(giftId, "draft");
+        String releaseBuild = store.artifacts.pointerBuildId(giftId, "release");
         if (draftBuild != null && !draftBuild.equals(releaseBuild)) {
-            StoreIo.deleteRecursively(new File(store.history.buildsDir(giftId), draftBuild));
+            StoreIo.deleteRecursively(new File(store.artifacts.buildsDir(giftId), draftBuild));
         }
         File dir = store.giftDir(giftId);
-        StoreIo.deleteRecursively(store.workspace.workspaceDir(giftId));
+        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(giftId));
         StoreIo.deleteRecursively(new File(dir, CraftStore.SNAPSHOTS_DIR));
         //noinspection ResultOfMethodCallIgnored
         new File(dir, CraftStore.DRAFT_POINTER).delete();
@@ -99,10 +99,10 @@ final class GiftLifecycle {
         if (gift.squareId == null) {
             throw new IllegalArgumentException("Only a Square Gift can restore its workspace: " + giftId);
         }
-        if (store.workspace.workspaceDir(giftId).isDirectory()) {
+        if (store.workspaceFiles.workspaceDir(giftId).isDirectory()) {
             return gift;
         }
-        File workspace = store.workspace.workspaceDir(giftId);
+        File workspace = store.workspaceFiles.workspaceDir(giftId);
         //noinspection ResultOfMethodCallIgnored
         workspace.mkdirs();
         try (Git git = Git.init().setDirectory(workspace).call()) {
@@ -113,9 +113,9 @@ final class GiftLifecycle {
         Iterator<String> paths = files.keys();
         while (paths.hasNext()) {
             String path = paths.next();
-            store.workspace.writeFileIn(workspace, path, files.getString(path));
+            store.workspaceFiles.writeFileIn(workspace, path, files.getString(path));
         }
-        store.history.createSnapshot(giftId, message, null);
+        store.artifacts.createSnapshot(giftId, message, null);
         return store.registry.requireGift(giftId);
     }
 }

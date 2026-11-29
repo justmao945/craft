@@ -13,10 +13,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Live workspace source files (general and per Gift) and the embedded git repository. */
-final class GiftWorkspace {
+final class WorkspaceFiles {
     private final CraftStore store;
 
-    GiftWorkspace(CraftStore store) {
+    WorkspaceFiles(CraftStore store) {
         this.store = store;
     }
 

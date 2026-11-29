@@ -1,5 +1,5 @@
 import { compileProject } from '../compiler/compiler'
-import { generalStore, giftStore, runtime } from '../native/craft'
+import { generalStore, giftStore, preview } from '../native/craft'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, removeMemory, searchMemory, writeMemory } from './memory'
@@ -17,7 +17,7 @@ import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts
 import { noProject, resolveGift } from './gifts'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import type { ToolArguments } from './tools'
-import type { AgentHooks } from './hooks'
+import type { AgentHooks } from './contracts'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
@@ -334,21 +334,21 @@ export class AgentRuntime {
       case 'preview':
         switch (stringArgument(args, 'action')) {
           case 'inspect':
-            return this.withPreview(() => runtime.inspect())
+            return this.withPreview(() => preview.inspect())
           case 'screenshot':
-            return this.withPreview(() => runtime.screenshot())
+            return this.withPreview(() => preview.screenshot())
           case 'click':
             return this.withPreview(async () => {
-              await runtime.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
+              await preview.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
               return { ok: true }
             })
           case 'input':
             return this.withPreview(async () => {
-              await runtime.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
+              await preview.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
               return { ok: true }
             })
           case 'logs':
-            return this.withPreview(async () => ({ logs: await runtime.logs() }))
+            return this.withPreview(async () => ({ logs: await preview.logs() }))
           default:
             throw new Error('Unknown preview action')
         }
@@ -434,7 +434,7 @@ export class AgentRuntime {
     // The first draft build turns the Gift into "unpublished changes" in the lists.
     await this.hooks.onGiftsChanged()
     await this.hooks.beforePreview?.()
-    await runtime.openDraft(gift.id, workspace.gift.name)
+    await preview.openDraft(gift.id, workspace.gift.name)
     return { ok: true, buildId, diagnostics: [] }
   }
 

@@ -3,9 +3,9 @@ package app.craft.android;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 
-/** Argument validation and JSON shapes shared by the CraftGift bridge groups. */
-final class Bridge {
-    private Bridge() {
+/** Argument validation and JSON shapes used by the GiftBridge dispatcher. */
+final class GiftBridgeSupport {
+    private GiftBridgeSupport() {
     }
 
     static String requiredString(PluginCall call, String key, String label) {

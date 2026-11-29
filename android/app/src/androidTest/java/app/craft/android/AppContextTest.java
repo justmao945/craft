@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package app.craft.android;
 
 import static org.junit.Assert.*;
 
@@ -9,18 +9,18 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Instrumented test, which will execute on an Android device.
+ * Checks the instrumented test target is the Craft application.
  *
  * @see <a href="http://d.android.com/tools/testing">Testing documentation</a>
  */
 @RunWith(AndroidJUnit4.class)
-public class ExampleInstrumentedTest {
+public class AppContextTest {
 
     @Test
     public void useAppContext() throws Exception {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.getcapacitor.app", appContext.getPackageName());
+        assertEquals("app.craft.android", appContext.getPackageName());
     }
 }

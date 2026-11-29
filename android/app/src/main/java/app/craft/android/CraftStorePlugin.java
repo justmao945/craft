@@ -14,12 +14,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 
 /**
- * Source control + storage bridge for Craft gifts: workspaces, immutable source
+ * Storage bridge for Gifts and assistant state: workspaces, immutable source
  * snapshots, immutable builds, draft/release pointers, assistant conversation events and model
  * context, per-Gift model context, general memory and agent configuration.
  */
-@CapacitorPlugin(name = "CraftGift")
-public class CraftGiftPlugin extends Plugin {
+@CapacitorPlugin(name = "CraftStore")
+public class CraftStorePlugin extends Plugin {
 
     private CraftStore store;
 
@@ -158,76 +158,76 @@ public class CraftGiftPlugin extends Plugin {
 
     @PluginMethod
     public void setAgentConfig(PluginCall call) {
-        SessionBridge.setAgentConfig(store, call);
+        AssistantBridge.setAgentConfig(store, call);
     }
 
     @PluginMethod
     public void getAgentConfig(PluginCall call) {
-        SessionBridge.getAgentConfig(store, call);
+        AssistantBridge.getAgentConfig(store, call);
     }
 
     @PluginMethod
     public void appendConversationEvent(PluginCall call) {
-        SessionBridge.appendConversationEvent(store, call);
+        AssistantBridge.appendConversationEvent(store, call);
     }
 
     @PluginMethod
     public void getConversationPage(PluginCall call) {
-        SessionBridge.getConversationPage(store, call);
+        AssistantBridge.getConversationPage(store, call);
     }
 
     @PluginMethod
     public void getModelContext(PluginCall call) {
-        SessionBridge.getModelContext(store, call);
+        AssistantBridge.getModelContext(store, call);
     }
 
     @PluginMethod
     public void saveModelContext(PluginCall call) {
-        SessionBridge.saveModelContext(store, call);
+        AssistantBridge.saveModelContext(store, call);
     }
 
     @PluginMethod
     public void getGiftModelContext(PluginCall call) {
-        SessionBridge.getGiftModelContext(store, call);
+        AssistantBridge.getGiftModelContext(store, call);
     }
 
     @PluginMethod
     public void saveGiftModelContext(PluginCall call) {
-        SessionBridge.saveGiftModelContext(store, call);
+        AssistantBridge.saveGiftModelContext(store, call);
     }
 
     @PluginMethod
     public void searchGeneralMemory(PluginCall call) {
-        SessionBridge.searchGeneralMemory(store, call);
+        AssistantBridge.searchGeneralMemory(store, call);
     }
 
     @PluginMethod
     public void readGeneralMemory(PluginCall call) {
-        SessionBridge.readGeneralMemory(store, call);
+        AssistantBridge.readGeneralMemory(store, call);
     }
 
     @PluginMethod
     public void writeGeneralMemory(PluginCall call) {
-        SessionBridge.writeGeneralMemory(store, call);
+        AssistantBridge.writeGeneralMemory(store, call);
     }
 
     @PluginMethod
     public void listGeneralMemoryNotes(PluginCall call) {
-        SessionBridge.listGeneralMemoryNotes(store, call);
+        AssistantBridge.listGeneralMemoryNotes(store, call);
     }
 
     @PluginMethod
     public void removeGeneralMemory(PluginCall call) {
-        SessionBridge.removeGeneralMemory(store, call);
+        AssistantBridge.removeGeneralMemory(store, call);
     }
 
     @PluginMethod
     public void getSession(PluginCall call) {
-        SessionBridge.getSession(store, call);
+        AssistantBridge.getSession(store, call);
     }
 
     @PluginMethod
     public void saveSession(PluginCall call) {
-        SessionBridge.saveSession(store, call);
+        AssistantBridge.saveSession(store, call);
     }
 }

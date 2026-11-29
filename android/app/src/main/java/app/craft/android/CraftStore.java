@@ -39,8 +39,8 @@ import java.util.List;
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
- * {@link CraftDatabase}, {@link EventStore}, {@link GiftRegistry}, {@link GiftWorkspace},
- * {@link GiftHistory}, {@link GiftSessions}, {@link AssistantMemory}, {@link GiftLifecycle} and
+ * {@link CraftDatabase}, {@link EventStore}, {@link GiftRegistry}, {@link WorkspaceFiles},
+ * {@link GiftArtifacts}, {@link StateFiles}, {@link AssistantMemory}, {@link GiftLifecycle} and
  * {@link StoreIo}. Public synchronized methods keep locking on the store instance.
  */
 public class CraftStore {
@@ -137,9 +137,9 @@ public class CraftStore {
     final File rootDir;
     final CraftDatabase database;
     final GiftRegistry registry;
-    final GiftWorkspace workspace;
-    final GiftHistory history;
-    final GiftSessions sessions;
+    final WorkspaceFiles workspaceFiles;
+    final GiftArtifacts artifacts;
+    final StateFiles stateFiles;
     final AssistantMemory memory;
     final EventStore events;
     final GiftLifecycle lifecycle;
@@ -148,9 +148,9 @@ public class CraftStore {
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
         database = new CraftDatabase(rootDir);
         registry = new GiftRegistry(this);
-        workspace = new GiftWorkspace(this);
-        history = new GiftHistory(this);
-        sessions = new GiftSessions(this);
+        workspaceFiles = new WorkspaceFiles(this);
+        artifacts = new GiftArtifacts(this);
+        stateFiles = new StateFiles(this);
         memory = new AssistantMemory(this);
         events = new EventStore(this);
         lifecycle = new GiftLifecycle(this);
@@ -232,33 +232,33 @@ public class CraftStore {
 
     /** All workspace files as {relativePath -> content}. Includes app.json if present. */
     public JSONObject workspaceFiles(String giftId) throws IOException, JSONException {
-        return workspace.workspaceFiles(giftId);
+        return workspaceFiles.workspaceFiles(giftId);
     }
 
     /** Sorted relative workspace paths. */
     public List<String> listWorkspaceFiles(String giftId) throws IOException {
-        return workspace.listWorkspaceFiles(giftId);
+        return workspaceFiles.listWorkspaceFiles(giftId);
     }
 
     public String readFile(String giftId, String path) throws IOException {
-        return workspace.readFile(giftId, path);
+        return workspaceFiles.readFile(giftId, path);
     }
 
     /** Atomic write (temp file + rename) of a single workspace file. Path traversal is rejected. */
     public void writeFile(String giftId, String path, String content) throws IOException {
-        workspace.writeFile(giftId, path, content);
+        workspaceFiles.writeFile(giftId, path, content);
     }
 
     public List<String> listGeneralFiles() throws IOException {
-        return workspace.listGeneralFiles();
+        return workspaceFiles.listGeneralFiles();
     }
 
     public String readGeneralFile(String path) throws IOException {
-        return workspace.readGeneralFile(path);
+        return workspaceFiles.readGeneralFile(path);
     }
 
     public void writeGeneralFile(String path, String content) throws IOException {
-        workspace.writeGeneralFile(path, content);
+        workspaceFiles.writeGeneralFile(path, content);
     }
 
     // ----------------------------------------------------------- conversation
@@ -290,12 +290,12 @@ public class CraftStore {
 
     /** A Gift's development model context; absent files read as empty. */
     public synchronized String getGiftModelContext(String giftId) throws IOException {
-        return sessions.readGiftContext(giftId);
+        return stateFiles.readGiftContext(giftId);
     }
 
     /** Atomically replaces a Gift's development model context file. */
     public synchronized void saveGiftModelContext(String giftId, String jsonl) throws IOException {
-        sessions.writeGiftContext(giftId, jsonl);
+        stateFiles.writeGiftContext(giftId, jsonl);
     }
 
     /** Searches assistant event memories and notes. */
@@ -325,61 +325,61 @@ public class CraftStore {
     }
 
     public synchronized String readSession() throws IOException {
-        return sessions.readSession();
+        return stateFiles.readSession();
     }
 
     public synchronized void writeSession(String json) throws IOException, JSONException {
-        sessions.writeSession(json);
+        stateFiles.writeSession(json);
     }
 
     // ------------------------------------------------------------ snapshots
 
     public SnapshotInfo createSnapshot(String giftId, String message, String buildId) throws IOException, JSONException {
-        return history.createSnapshot(giftId, message, buildId);
+        return artifacts.createSnapshot(giftId, message, buildId);
     }
 
     /** Snapshots (commits), newest first. */
     public List<SnapshotInfo> listSnapshots(String giftId) throws IOException, JSONException {
-        return history.listSnapshots(giftId);
+        return artifacts.listSnapshots(giftId);
     }
 
     public JSONObject readSnapshotMeta(String giftId, String snapshotId) throws IOException, JSONException {
-        return history.readSnapshotMeta(giftId, snapshotId);
+        return artifacts.readSnapshotMeta(giftId, snapshotId);
     }
 
     // --------------------------------------------------------------- builds
 
     public String saveBuild(String giftId, String snapshotId, String js, String css, boolean draft)
             throws IOException, JSONException {
-        return history.saveBuild(giftId, snapshotId, js, css, draft);
+        return artifacts.saveBuild(giftId, snapshotId, js, css, draft);
     }
 
     Build getBuild(String giftId, String buildId) throws IOException {
-        return history.getBuild(giftId, buildId);
+        return artifacts.getBuild(giftId, buildId);
     }
 
     /** draft/release build; rejects clearly when the pointer is missing. */
     public Build getBuildFor(String giftId, String environment) throws IOException, JSONException {
-        return history.getBuildFor(giftId, environment);
+        return artifacts.getBuildFor(giftId, environment);
     }
 
     /** Publishes a snapshot: requires a stored build, updates the release pointer. */
     public GiftInfo publish(String giftId, String snapshotId) throws IOException, JSONException {
-        return history.publish(giftId, snapshotId);
+        return artifacts.publish(giftId, snapshotId);
     }
 
     public RollbackResult rollback(String giftId, String snapshotId) throws IOException, JSONException {
-        return history.rollback(giftId, snapshotId);
+        return artifacts.rollback(giftId, snapshotId);
     }
 
     // -------------------------------------------------------- agent config
 
     public synchronized void setAgentConfig(String apiKey, String baseUrl, String model, String reasoningEffort, Long contextWindow, Double compactionPercent)
             throws IOException, GeneralSecurityException, JSONException {
-        sessions.setAgentConfig(apiKey, baseUrl, model, reasoningEffort, contextWindow, compactionPercent);
+        stateFiles.setAgentConfig(apiKey, baseUrl, model, reasoningEffort, contextWindow, compactionPercent);
     }
 
     public synchronized JSONObject getAgentConfig() throws IOException, GeneralSecurityException, JSONException {
-        return sessions.getAgentConfig();
+        return stateFiles.getAgentConfig();
     }
 }

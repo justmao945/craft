@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Assistant conversation, model context and memory, Gift model context and session plugin methods. */
-final class SessionBridge {
-    private SessionBridge() {
+final class AssistantBridge {
+    private AssistantBridge() {
     }
 
     static void setAgentConfig(CraftStore store, PluginCall call) {

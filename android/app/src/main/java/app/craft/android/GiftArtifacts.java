@@ -16,10 +16,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Snapshots (git commits), immutable builds, draft/release pointers, publish and rollback. */
-final class GiftHistory {
+final class GiftArtifacts {
     private final CraftStore store;
 
-    GiftHistory(CraftStore store) {
+    GiftArtifacts(CraftStore store) {
         this.store = store;
     }
 
@@ -32,7 +32,7 @@ final class GiftHistory {
         String commitMessage = message == null ? "" : message;
         String snapshotId;
         long createdAt;
-        try (Git git = store.workspace.openWorkspaceGit(giftId)) {
+        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
             git.add().addFilepattern(".").call();
             git.add().setUpdate(true).addFilepattern(".").call(); // also stage deletions
             PersonIdent ident = new PersonIdent("Craft", "craft@localhost");
@@ -62,7 +62,7 @@ final class GiftHistory {
     public List<CraftStore.SnapshotInfo> listSnapshots(String giftId) throws IOException, JSONException {
         store.registry.requireGift(giftId);
         List<CraftStore.SnapshotInfo> out = new ArrayList<>();
-        try (Git git = store.workspace.openWorkspaceGit(giftId)) {
+        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
             for (RevCommit commit : git.log().call()) {
                 out.add(snapshotFromCommit(giftId, commit));
             }
@@ -211,7 +211,7 @@ final class GiftHistory {
                 ? targetMeta.optString("buildId")
                 : null;
 
-        try (Git git = store.workspace.openWorkspaceGit(giftId)) {
+        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
             git.checkout().setStartPoint(snapshotId).addPath(".").call();
             git.clean().setCleanDirectories(true).call(); // drop files created after the target
         } catch (IOException | GitAPIException e) {

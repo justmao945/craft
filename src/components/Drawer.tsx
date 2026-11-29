@@ -1,7 +1,7 @@
 import { MessageCircle, Search } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Translator } from '../i18n'
-import { WorkRow } from './workBits'
+import { WorkRow } from './workViews'
 
 /** A Gift row of the drawer; the app resolves its name, status and live work state. */
 export interface DrawerRow {

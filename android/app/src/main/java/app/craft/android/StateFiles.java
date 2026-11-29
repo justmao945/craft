@@ -11,10 +11,10 @@ import org.json.JSONObject;
  * UI session, agent configuration and per-Gift model context, stored as JSON files in the Craft
  * root. Gift model context lives at {@code <giftId>/context.jsonl} and never enters craft.db.
  */
-final class GiftSessions {
+final class StateFiles {
     private final CraftStore store;
 
-    GiftSessions(CraftStore store) {
+    StateFiles(CraftStore store) {
         this.store = store;
     }
 

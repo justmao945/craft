@@ -18,7 +18,7 @@ final class GiftBridge {
         try {
             JSArray gifts = new JSArray();
             for (CraftStore.GiftInfo gift : store.listGifts()) {
-                gifts.put(Bridge.giftJson(gift));
+                gifts.put(GiftBridgeSupport.giftJson(gift));
             }
             JSObject ret = new JSObject();
             ret.put("gifts", gifts);
@@ -37,7 +37,7 @@ final class GiftBridge {
         try {
             CraftStore.GiftInfo gift = store.createGift(name, call.getString("squareId"));
             JSObject ret = new JSObject();
-            ret.put("gift", Bridge.giftJson(gift));
+            ret.put("gift", GiftBridgeSupport.giftJson(gift));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not create gift: " + e.getMessage(), e);
@@ -45,8 +45,8 @@ final class GiftBridge {
     }
 
     static void installSquareWork(CraftStore store, PluginCall call) {
-        String squareId = Bridge.requiredString(call, "squareId", "squareId");
-        String name = Bridge.requiredString(call, "name", "name");
+        String squareId = GiftBridgeSupport.requiredString(call, "squareId", "squareId");
+        String name = GiftBridgeSupport.requiredString(call, "name", "name");
         String js = call.getString("js");
         String css = call.getString("css");
         JSONObject files = call.getObject("files");
@@ -56,14 +56,14 @@ final class GiftBridge {
         }
         try {
             CraftStore.GiftInfo gift = store.installSquareWork(squareId, name, files, js, css, call.getString("message", ""));
-            call.resolve(new JSObject().put("gift", Bridge.giftJson(gift)));
+            call.resolve(new JSObject().put("gift", GiftBridgeSupport.giftJson(gift)));
         } catch (Exception e) {
             call.reject("Could not install Square work: " + e.getMessage(), e);
         }
     }
 
     static void getWorkspace(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) {
             return;
         }
@@ -77,7 +77,7 @@ final class GiftBridge {
                 filesOut.put(key, files.getString(key));
             }
             JSObject ret = new JSObject();
-            ret.put("gift", Bridge.giftJson(gift));
+            ret.put("gift", GiftBridgeSupport.giftJson(gift));
             ret.put("files", filesOut);
             call.resolve(ret);
         } catch (Exception e) {
@@ -86,7 +86,7 @@ final class GiftBridge {
     }
 
     static void listFiles(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) {
             return;
         }
@@ -105,8 +105,8 @@ final class GiftBridge {
     }
 
     static void readFile(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        String path = Bridge.requiredString(call, "path", "path");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
+        String path = GiftBridgeSupport.requiredString(call, "path", "path");
         if (giftId == null || path == null) {
             return;
         }
@@ -121,8 +121,8 @@ final class GiftBridge {
     }
 
     static void writeFile(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        String path = Bridge.requiredString(call, "path", "path");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
+        String path = GiftBridgeSupport.requiredString(call, "path", "path");
         String content = call.getString("content");
         if (giftId == null || path == null || content == null) {
             if (content == null && giftId != null && path != null) {
@@ -149,7 +149,7 @@ final class GiftBridge {
     }
 
     static void readGeneralFile(CraftStore store, PluginCall call) {
-        String path = Bridge.requiredString(call, "path", "path");
+        String path = GiftBridgeSupport.requiredString(call, "path", "path");
         if (path == null) return;
         try {
             call.resolve(new JSObject().put("content", store.readGeneralFile(path)));
@@ -159,7 +159,7 @@ final class GiftBridge {
     }
 
     static void writeGeneralFile(CraftStore store, PluginCall call) {
-        String path = Bridge.requiredString(call, "path", "path");
+        String path = GiftBridgeSupport.requiredString(call, "path", "path");
         String content = call.getString("content");
         if (path == null) return;
         if (content == null) {
@@ -175,7 +175,7 @@ final class GiftBridge {
     }
 
     static void createSnapshot(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) {
             return;
         }
@@ -183,7 +183,7 @@ final class GiftBridge {
         try {
             CraftStore.SnapshotInfo snapshot = store.createSnapshot(giftId, message, null);
             JSObject ret = new JSObject();
-            ret.put("snapshot", Bridge.snapshotJson(snapshot));
+            ret.put("snapshot", GiftBridgeSupport.snapshotJson(snapshot));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not create snapshot: " + e.getMessage(), e);
@@ -191,14 +191,14 @@ final class GiftBridge {
     }
 
     static void listSnapshots(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) {
             return;
         }
         try {
             JSArray arr = new JSArray();
             for (CraftStore.SnapshotInfo snapshot : store.listSnapshots(giftId)) {
-                arr.put(Bridge.snapshotJson(snapshot));
+                arr.put(GiftBridgeSupport.snapshotJson(snapshot));
             }
             JSObject ret = new JSObject();
             ret.put("snapshots", arr);
@@ -209,7 +209,7 @@ final class GiftBridge {
     }
 
     static void saveBuild(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         String js = call.getString("js");
         String css = call.getString("css");
         if (giftId == null || js == null || css == null) {
@@ -231,15 +231,15 @@ final class GiftBridge {
     }
 
     static void publish(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        String snapshotId = Bridge.requiredString(call, "snapshotId", "snapshotId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
+        String snapshotId = GiftBridgeSupport.requiredString(call, "snapshotId", "snapshotId");
         if (giftId == null || snapshotId == null) {
             return;
         }
         try {
             CraftStore.GiftInfo gift = store.publish(giftId, snapshotId);
             JSObject ret = new JSObject();
-            ret.put("gift", Bridge.giftJson(gift));
+            ret.put("gift", GiftBridgeSupport.giftJson(gift));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not publish: " + e.getMessage(), e);
@@ -247,16 +247,16 @@ final class GiftBridge {
     }
 
     static void rollback(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
-        String snapshotId = Bridge.requiredString(call, "snapshotId", "snapshotId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
+        String snapshotId = GiftBridgeSupport.requiredString(call, "snapshotId", "snapshotId");
         if (giftId == null || snapshotId == null) {
             return;
         }
         try {
             CraftStore.RollbackResult result = store.rollback(giftId, snapshotId);
             JSObject ret = new JSObject();
-            ret.put("gift", Bridge.giftJson(result.gift));
-            ret.put("snapshot", Bridge.snapshotJson(result.snapshot));
+            ret.put("gift", GiftBridgeSupport.giftJson(result.gift));
+            ret.put("snapshot", GiftBridgeSupport.snapshotJson(result.snapshot));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not roll back: " + e.getMessage(), e);
@@ -264,7 +264,7 @@ final class GiftBridge {
     }
 
     static void uninstallGift(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) return;
         try {
             store.uninstallGift(giftId);
@@ -275,7 +275,7 @@ final class GiftBridge {
     }
 
     static void deleteWorkspace(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) return;
         try {
             store.deleteWorkspace(giftId);
@@ -286,11 +286,11 @@ final class GiftBridge {
     }
 
     static void restoreSquareWorkspace(CraftStore store, PluginCall call) {
-        String giftId = Bridge.requiredString(call, "giftId", "giftId");
+        String giftId = GiftBridgeSupport.requiredString(call, "giftId", "giftId");
         if (giftId == null) return;
         try {
             CraftStore.GiftInfo gift = store.restoreSquareWorkspace(giftId, call.getObject("files"), call.getString("message", ""));
-            call.resolve(new JSObject().put("gift", Bridge.giftJson(gift)));
+            call.resolve(new JSObject().put("gift", GiftBridgeSupport.giftJson(gift)));
         } catch (Exception e) {
             call.reject("Could not restore workspace: " + e.getMessage(), e);
         }

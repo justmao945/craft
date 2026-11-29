@@ -15,11 +15,11 @@ import org.json.JSONObject;
 import java.lang.ref.WeakReference;
 
 /**
- * Runtime bridge for the native preview. Dispatches to the PreviewActivity's WebView on
+ * Preview bridge for the native Gift runtime. Dispatches to the PreviewActivity's WebView on
  * the main thread and resolves plugin calls asynchronously from the JS result.
  */
-@CapacitorPlugin(name = "CraftRuntime")
-public class CraftRuntimePlugin extends Plugin {
+@CapacitorPlugin(name = "CraftPreview")
+public class CraftPreviewPlugin extends Plugin {
 
     private static final String ENV_DRAFT = "draft";
     private static final String ENV_RELEASE = "release";
@@ -210,7 +210,7 @@ public class CraftRuntimePlugin extends Plugin {
             + "return {ok:true};";
 
     /** The plugin of the app window that is up; the preview window reaches the app through it. */
-    private static WeakReference<CraftRuntimePlugin> loaded = new WeakReference<>(null);
+    private static WeakReference<CraftPreviewPlugin> loaded = new WeakReference<>(null);
 
     @Override
     public void load() {
@@ -223,7 +223,7 @@ public class CraftRuntimePlugin extends Plugin {
      * (the app does the work and shows its own toast), all for the work `giftId`.
      */
     static void emitPreviewAction(String action, String giftId) {
-        CraftRuntimePlugin plugin = loaded.get();
+        CraftPreviewPlugin plugin = loaded.get();
         if (plugin == null) {
             return;
         }
@@ -420,7 +420,7 @@ public class CraftRuntimePlugin extends Plugin {
     private PreviewActivity requirePreview(PluginCall call) {
         PreviewActivity preview = PreviewActivity.peek();
         if (preview == null || preview.isFinishing()) {
-            call.reject("No preview is currently open. Call CraftRuntime.openDraft or openRelease first.");
+            call.reject("No preview is currently open. Call CraftPreview.openDraft or openRelease first.");
             return null;
         }
         return preview;

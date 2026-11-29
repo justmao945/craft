@@ -40,7 +40,7 @@ export interface MemoryNote {
   text: string
 }
 
-export interface CraftGiftPlugin {
+export interface CraftStorePlugin {
   getStorageStatus(): Promise<StorageStatus>
   requestStorageAccess(): Promise<{ ok: boolean }>
   listGifts(): Promise<{ gifts: Gift[] }>
@@ -78,7 +78,7 @@ export interface CraftGiftPlugin {
   getAgentConfig(): Promise<AgentConfig>
 }
 
-export interface RuntimeSnapshot {
+export interface PreviewScreenshot {
   dataUrl: string
 }
 
@@ -88,11 +88,11 @@ export interface Inspection {
   url: string
 }
 
-export interface CraftRuntimePlugin {
+export interface CraftPreviewPlugin {
   openDraft(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
   openRelease(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
-  screenshot(options?: Record<string, never>): Promise<RuntimeSnapshot>
+  screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
@@ -105,8 +105,8 @@ export type PreviewAction = { action: 'pin' | 'unpin' | 'uninstall'; giftId: str
 
 /** The two native plugins. */
 export const bridge = {
-  gift: registerPlugin<CraftGiftPlugin>('CraftGift'),
-  preview: registerPlugin<CraftRuntimePlugin>('CraftRuntime'),
+  store: registerPlugin<CraftStorePlugin>('CraftStore'),
+  preview: registerPlugin<CraftPreviewPlugin>('CraftPreview'),
 }
 
 /** gift.json of a new Gift workspace: entry and permissions the runtime relies on. */
@@ -136,100 +136,100 @@ function assertPath(path: string): void {
 /** Android-native Gift storage; every method rejects on native errors. */
 export const giftStore = {
   async getStorageStatus(): Promise<StorageStatus> {
-    return bridge.gift.getStorageStatus()
+    return bridge.store.getStorageStatus()
   },
 
   async requestStorageAccess(): Promise<void> {
-    await bridge.gift.requestStorageAccess()
+    await bridge.store.requestStorageAccess()
   },
 
   async listGifts(): Promise<Gift[]> {
-    return (await bridge.gift.listGifts()).gifts
+    return (await bridge.store.listGifts()).gifts
   },
 
   async createGift(name: string): Promise<Gift> {
-    return (await bridge.gift.createGift({ name })).gift
+    return (await bridge.store.createGift({ name })).gift
   },
 
   /** Creates a Gift from a Square work: its sources, a release build and the first published snapshot. */
   async installSquareWork(work: { squareId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<Gift> {
-    return (await bridge.gift.installSquareWork(work)).gift
+    return (await bridge.store.installSquareWork(work)).gift
   },
 
   /** Uninstalls the release only; the development workspace survives and can be republished. */
   async uninstallGift(giftId: string): Promise<void> {
-    await bridge.gift.uninstallGift({ giftId })
+    await bridge.store.uninstallGift({ giftId })
   },
 
   /** Deletes the development project only; an installed release keeps running without its sources. */
   async deleteWorkspace(giftId: string): Promise<void> {
-    await bridge.gift.deleteWorkspace({ giftId })
+    await bridge.store.deleteWorkspace({ giftId })
   },
 
   /** Recreates a Square Gift's deleted workspace from the bundled sources; the release is untouched. */
   async restoreSquareWorkspace(giftId: string, files: Record<string, string>, message: string): Promise<Gift> {
-    return (await bridge.gift.restoreSquareWorkspace({ giftId, files, message })).gift
+    return (await bridge.store.restoreSquareWorkspace({ giftId, files, message })).gift
   },
 
   async getWorkspace(giftId: string): Promise<Workspace> {
-    return bridge.gift.getWorkspace({ giftId })
+    return bridge.store.getWorkspace({ giftId })
   },
 
   async listFiles(giftId: string): Promise<string[]> {
-    return (await bridge.gift.listFiles({ giftId })).files
+    return (await bridge.store.listFiles({ giftId })).files
   },
 
   async readFile(giftId: string, path: string): Promise<string> {
     assertPath(path)
-    return (await bridge.gift.readFile({ giftId, path })).content
+    return (await bridge.store.readFile({ giftId, path })).content
   },
 
   async writeFile(giftId: string, path: string, content: string): Promise<void> {
     assertPath(path)
-    await bridge.gift.writeFile({ giftId, path, content })
+    await bridge.store.writeFile({ giftId, path, content })
   },
 
   /** Commits the whole workspace to its git repo; snapshot id is the commit hash. */
   async createSnapshot(giftId: string, message: string): Promise<Snapshot> {
-    return (await bridge.gift.createSnapshot({ giftId, message })).snapshot
+    return (await bridge.store.createSnapshot({ giftId, message })).snapshot
   },
 
   async listSnapshots(giftId: string): Promise<Snapshot[]> {
-    return (await bridge.gift.listSnapshots({ giftId })).snapshots
+    return (await bridge.store.listSnapshots({ giftId })).snapshots
   },
 
   async saveBuild(giftId: string, snapshotId: string | undefined, js: string, css: string, draft: boolean): Promise<string> {
-    return (await bridge.gift.saveBuild({ giftId, snapshotId, js, css, draft })).buildId
+    return (await bridge.store.saveBuild({ giftId, snapshotId, js, css, draft })).buildId
   },
 
   async publish(giftId: string, snapshotId: string): Promise<Gift> {
-    return (await bridge.gift.publish({ giftId, snapshotId })).gift
+    return (await bridge.store.publish({ giftId, snapshotId })).gift
   },
 
   async rollback(giftId: string, snapshotId: string): Promise<void> {
-    await bridge.gift.rollback({ giftId, snapshotId })
+    await bridge.store.rollback({ giftId, snapshotId })
   },
   async getModelContext(giftId: string): Promise<string> {
-    return (await bridge.gift.getGiftModelContext({ giftId })).jsonl
+    return (await bridge.store.getGiftModelContext({ giftId })).jsonl
   },
 
   async saveModelContext(giftId: string, jsonl: string): Promise<void> {
-    await bridge.gift.saveGiftModelContext({ giftId, jsonl })
+    await bridge.store.saveGiftModelContext({ giftId, jsonl })
   },
 
   async getSession(): Promise<SessionState> {
-    const { json } = await bridge.gift.getSession()
+    const { json } = await bridge.store.getSession()
     if (!json) return { drafts: {} }
     const session = JSON.parse(json) as SessionState
     return { ...session, drafts: session.drafts ?? {} }
   },
 
   async saveSession(session: SessionState): Promise<void> {
-    await bridge.gift.saveSession({ json: JSON.stringify(session) })
+    await bridge.store.saveSession({ json: JSON.stringify(session) })
   },
 
   async getAgentConfig(): Promise<AgentConfig> {
-    const config = await bridge.gift.getAgentConfig()
+    const config = await bridge.store.getAgentConfig()
     // Only the key and the thinking level are user choices; everything else follows DeepSeek.
     return {
       apiKey: config.apiKey ?? '',
@@ -242,60 +242,60 @@ export const giftStore = {
   },
 
   async setAgentConfig(config: AgentConfig): Promise<void> {
-    await bridge.gift.setAgentConfig(config)
+    await bridge.store.setAgentConfig(config)
   },
 }
 
 /** Persistent general conversation and its fixed, project-independent workspace. */
 export const generalStore = {
   async listFiles(): Promise<string[]> {
-    return (await bridge.gift.listGeneralFiles()).files
+    return (await bridge.store.listGeneralFiles()).files
   },
 
   async readFile(path: string): Promise<string> {
     assertPath(path)
-    return (await bridge.gift.readGeneralFile({ path })).content
+    return (await bridge.store.readGeneralFile({ path })).content
   },
 
   async writeFile(path: string, content: string): Promise<void> {
     assertPath(path)
-    await bridge.gift.writeGeneralFile({ path, content })
+    await bridge.store.writeGeneralFile({ path, content })
   },
 
   async appendEvent(input: ConversationEventInput): Promise<number> {
-    return (await bridge.gift.appendConversationEvent(input)).seq
+    return (await bridge.store.appendConversationEvent(input)).seq
   },
 
   async page(beforeSeq?: number, limit = 50): Promise<ConversationPage> {
-    return bridge.gift.getConversationPage({ beforeSeq, limit })
+    return bridge.store.getConversationPage({ beforeSeq, limit })
   },
 
   async getModelContext(): Promise<{ snapshot: string; lastSeq: number; tail: string[] }> {
-    return bridge.gift.getModelContext({})
+    return bridge.store.getModelContext({})
   },
 
   async saveModelContext(lastSeq: number, jsonl: string): Promise<void> {
-    await bridge.gift.saveModelContext({ lastSeq, jsonl })
+    await bridge.store.saveModelContext({ lastSeq, jsonl })
   },
 
   async searchMemory(terms: string[], limit: number): Promise<MemorySearchHit[]> {
-    return (await bridge.gift.searchGeneralMemory({ terms, limit })).results
+    return (await bridge.store.searchGeneralMemory({ terms, limit })).results
   },
 
   async readMemory(seq: number, limit: number): Promise<MemoryEvent[]> {
-    return (await bridge.gift.readGeneralMemory({ seq, limit })).events
+    return (await bridge.store.readGeneralMemory({ seq, limit })).events
   },
 
   async writeMemory(text: string, terms: string[], id?: string): Promise<{ note: MemoryNote; updated: boolean }> {
-    return bridge.gift.writeGeneralMemory({ id, text, terms })
+    return bridge.store.writeGeneralMemory({ id, text, terms })
   },
 
   async listMemoryNotes(): Promise<MemoryNote[]> {
-    return (await bridge.gift.listGeneralMemoryNotes()).notes
+    return (await bridge.store.listGeneralMemoryNotes()).notes
   },
 
   async removeMemory(id: string): Promise<boolean> {
-    return (await bridge.gift.removeGeneralMemory({ id })).ok
+    return (await bridge.store.removeGeneralMemory({ id })).ok
   },
 }
 
@@ -305,7 +305,7 @@ async function openPreview(open: () => Promise<{ ok: boolean }>): Promise<void> 
   previewOpened()
 }
 
-export const runtime = {
+export const preview = {
   async openDraft(giftId: string, title: string): Promise<void> {
     await openPreview(() => bridge.preview.openDraft({ giftId, title }))
   },

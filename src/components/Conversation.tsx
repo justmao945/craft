@@ -3,11 +3,11 @@ import type { LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
-import { appearanceOf, giftStatus, statusText } from '../giftLabels'
+import { appearanceOf, giftStatus, statusText } from '../giftPresentation'
 import type { MessageKey, Translator } from '../i18n'
 import type { Gift } from '../types'
 import { Markdown } from './Markdown'
-import { CraftMark, WorkCard } from './workBits'
+import { CraftMark, WorkCard } from './workViews'
 
 type SuggestionKey = 'suggestion.think' | 'suggestion.explain' | 'suggestion.write'
 type Suggestion = { icon: LucideIcon; key: SuggestionKey; prompt: MessageKey }

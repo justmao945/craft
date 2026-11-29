@@ -141,11 +141,11 @@ final class GiftRegistry {
                 : null;
         String squareId = entry.optString("squareId", "");
         String id = entry.optString("id");
-        String draftBuild = store.history.pointerBuildId(id, "draft");
-        boolean hasDraft = draftBuild != null && !draftBuild.equals(store.history.pointerBuildId(id, "release"));
+        String draftBuild = store.artifacts.pointerBuildId(id, "draft");
+        boolean hasDraft = draftBuild != null && !draftBuild.equals(store.artifacts.pointerBuildId(id, "release"));
         return new CraftStore.GiftInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
                 entry.optLong("publishedAt"), entry.optLong("updatedAt"), squareId.isEmpty() ? null : squareId, hasDraft,
-                store.workspace.workspaceDir(id).isDirectory());
+                store.workspaceFiles.workspaceDir(id).isDirectory());
     }
 
     /**
@@ -161,7 +161,7 @@ final class GiftRegistry {
             if (!entry.has("createdAt")) {
                 long createdAt = entry.optLong("updatedAt");
                 try {
-                    List<CraftStore.SnapshotInfo> snapshots = store.history.listSnapshots(id);
+                    List<CraftStore.SnapshotInfo> snapshots = store.artifacts.listSnapshots(id);
                     if (!snapshots.isEmpty()) {
                         createdAt = snapshots.get(snapshots.size() - 1).createdAt;
                     }
@@ -175,7 +175,7 @@ final class GiftRegistry {
             if (published && !entry.has("publishedAt")) {
                 long publishedAt = 0;
                 try {
-                    publishedAt = store.history.readSnapshotMeta(id, entry.optString("releaseSnapshotId")).optLong("createdAt");
+                    publishedAt = store.artifacts.readSnapshotMeta(id, entry.optString("releaseSnapshotId")).optLong("createdAt");
                 } catch (IllegalArgumentException | IOException e) {
                     // a release pointer without its snapshot file: the last change is the closest date
                 }

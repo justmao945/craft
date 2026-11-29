@@ -3,12 +3,12 @@ import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Camera, Check, ImagePlus, Menu, MoreHorizontal } from 'lucide-react'
 import { Conversations } from './conversations'
-import type { GiftLayer } from './agent/hooks'
+import type { GiftLayer } from './agent/contracts'
 import type { Conversation } from './conversations'
 import { PageHeader } from './components/PageHeader'
 import { useBackGesture } from './components/backGesture'
-import type { QuickEntry } from './components/workBits'
-import { BootScreen, StorageGate } from './components/StorageGate'
+import type { QuickEntry } from './components/workViews'
+import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
@@ -17,10 +17,10 @@ import { VersionsSheet } from './components/VersionsSheet'
 import { buildVersionGroups } from './versionGroups'
 import { SettingsPage } from './pages/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftLabels'
+import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { bridge, giftStore, runtime } from './native/craft'
+import { bridge, giftStore, preview } from './native/craft'
 import type { PreviewAction } from './native/craft'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
@@ -176,7 +176,7 @@ export default function App() {
   const removeGift = useCallback(async (gift: Gift, scope: RemovalScope) => {
     const session = conversations.peek(gift.id)
     if (session?.busy || session?.queued) throw new Error(t('notice.stopFirst'))
-    await runtime.closePreview()
+    await preview.closePreview()
     if (scope !== 'project' && (gift.releaseSnapshotId || !gift.hasWorkspace)) await giftStore.uninstallGift(gift.id)
     if (scope !== 'uninstall' && gift.hasWorkspace) await giftStore.deleteWorkspace(gift.id)
     const installed = scope !== 'all' && !!gift.releaseSnapshotId
@@ -272,7 +272,7 @@ export default function App() {
   const runGift = (gift: Gift, environment: 'release' | 'draft' = gift.releaseSnapshotId ? 'release' : 'draft') => {
     if (environment === 'release' ? !gift.releaseSnapshotId : !gift.hasDraft) return Promise.resolve()
     rememberOpened(gift.id)
-    return (environment === 'release' ? runtime.openRelease(gift.id, gift.name) : runtime.openDraft(gift.id, gift.name)).catch(showError)
+    return (environment === 'release' ? preview.openRelease(gift.id, gift.name) : preview.openDraft(gift.id, gift.name)).catch(showError)
   }
 
 

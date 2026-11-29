@@ -1,12 +1,12 @@
 import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
 import { STOP_MESSAGE } from './agent/modelClient'
-import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/hooks'
+import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/contracts'
 import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
 import { assistantContextStore, giftContextStore } from './agent/contextStore'
 import type { ModelContextStore } from './agent/contextStore'
 import { appActive, onAppActiveChange } from './foreground'
-import { generalStore, runtime } from './native/craft'
+import { generalStore, preview } from './native/craft'
 import type { ChatMessage, Gift } from './types'
 
 export const GENERAL_KEY = '__general__'
@@ -216,7 +216,7 @@ export class Conversation {
   requestConfirmation(action: string, kind: ConfirmationKind): Promise<boolean> {
     const { promise, resolve } = Promise.withResolvers<boolean>()
     // The choice is in this conversation; a preview left on top would hide it.
-    void runtime.closePreview().catch(() => {})
+    void preview.closePreview().catch(() => {})
     this.confirmation = { action, kind, resolve }
     this.emit()
     return promise

@@ -4,7 +4,7 @@ import { squareWorks } from '../square/catalog'
 import type { SquareWork } from '../square/catalog'
 import { installSquareWork } from '../square/install'
 import { buildStatus } from './gifts'
-import type { AgentHooks } from './hooks'
+import type { AgentHooks } from './contracts'
 import type { ToolArguments } from './tools'
 import { stringArgument } from './tools'
 

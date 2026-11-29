@@ -3,8 +3,8 @@ import type { FormEvent, RefObject } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Translator } from '../i18n'
 import type { VoiceState } from '../useVoice'
-import { QuickGrid } from './workBits'
-import type { QuickEntry } from './workBits'
+import { QuickGrid } from './workViews'
+import type { QuickEntry } from './workViews'
 
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 export type MatchEntry = { key: string; Icon: LucideIcon; tone: string; name: string; hint: string; run: () => void }

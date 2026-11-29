@@ -53,7 +53,7 @@ final class PreviewMenu {
 
         addRow(content, R.drawable.ic_menu_pin,
                 activity.getString(pinned ? R.string.preview_unpin : R.string.preview_pin), false, view -> {
-                    CraftRuntimePlugin.emitPreviewAction(pinned ? "unpin" : "pin", activity.giftId);
+                    CraftPreviewPlugin.emitPreviewAction(pinned ? "unpin" : "pin", activity.giftId);
                     Toast.makeText(activity, pinned ? R.string.preview_unpinned : R.string.preview_pinned,
                             Toast.LENGTH_SHORT).show();
                     dismiss();
@@ -148,7 +148,7 @@ final class PreviewMenu {
                     // The app removes the release and shows its own toast; close the window first.
                     dismiss();
                     activity.finish();
-                    CraftRuntimePlugin.emitPreviewAction("uninstall", activity.giftId);
+                    CraftPreviewPlugin.emitPreviewAction("uninstall", activity.giftId);
                 });
         labelRef[0] = (TextView) rowRef[0].getChildAt(1);
     }
