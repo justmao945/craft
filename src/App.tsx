@@ -73,7 +73,9 @@ export default function App() {
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
   const showError = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)), [])
-  const { speakingId, speechBusyId, toggleSpeech } = useVoice({ apiKey: config.apiKey, showError })
+  const { voice, speakingId, speechBusyId, toggleSpeech, startVoice, stopVoice } = useVoice({
+    apiKey: config.apiKey, composerRef, setInput, setPlusOpen, notice: setNotice, showError, t,
+  })
 
   const refreshGifts = useCallback(async () => {
     setGifts(await giftStore.listGifts())
@@ -423,6 +425,7 @@ export default function App() {
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
         placeholder={composerPlaceholder} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
+        voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} keptEntries={keptEntries} recentEntries={recentEntries}
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />

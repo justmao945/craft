@@ -19,21 +19,23 @@ export function SettingsPage({ config, onConfig, onSave, onBack, t }: {
       <form className="settings-form" onSubmit={onSave}>
         <section className="settings-group" aria-label={t('settings.service')}>
           <p className="settings-group-title">{t('settings.service')}</p>
-          <div className="settings-fields">
-            <label>API Key<div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
-            <div className="settings-fixed"><span>{t('settings.model')}</span><span className="settings-fixed-value">{DEEPSEEK_MODEL}<small> · {t('settings.contextWindowShort')}</small></span></div>
+          <div className="settings-card">
+            <div className="settings-fields">
+              <label className="settings-field"><span>API Key</span><div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
+              <div className="settings-fixed"><span>{t('settings.model')}</span><span className="settings-fixed-value"><strong>{DEEPSEEK_MODEL}</strong><small>{t('settings.contextWindowShort')}</small></span></div>
+            </div>
+            <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
           </div>
         </section>
         <section className="settings-group" aria-label={t('settings.generation')}>
           <p className="settings-group-title">{t('settings.generation')}</p>
-          <div className="reasoning-setting">
+          <div className="settings-card reasoning-setting">
             <div><strong>{t('settings.effort')}</strong><small>{t('settings.effortHint')}</small></div>
             <div className="effort-options" role="group" aria-label={t('settings.effort')}>
               {(['none', 'low', 'high', 'max'] as const).map((option) => <button key={option} type="button" className={config.reasoningEffort === option ? 'active' : ''} aria-pressed={config.reasoningEffort === option} onClick={() => onConfig({ ...config, reasoningEffort: option })}>{t(`effort.${option}`)}</button>)}
             </div>
           </div>
         </section>
-        <p className="security-note"><ShieldCheck size={15} />{t('settings.keyNote')}</p>
         <button className="save-button" type="submit">{t('settings.save')}<Check size={18} /></button>
       </form>
     </div>
