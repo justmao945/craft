@@ -49,7 +49,6 @@
   --selection: #dcd9ff;
   --shadow: 0 2px 6px rgba(30, 32, 45, .04);
   --shadow-raised: 0 5px 20px rgba(31, 33, 48, .06);
-  --shadow-sheet: 0 -12px 38px rgba(23, 24, 32, .12);
   --shadow-float: 0 16px 45px rgba(24, 25, 36, .16);
 }
 @media (prefers-color-scheme: dark) {
@@ -95,7 +94,6 @@
     --selection: #3f3c78;
     --shadow: 0 2px 6px rgba(0, 0, 0, .3);
     --shadow-raised: 0 5px 20px rgba(0, 0, 0, .35);
-    --shadow-sheet: 0 -12px 38px rgba(0, 0, 0, .5);
     --shadow-float: 0 16px 45px rgba(0, 0, 0, .5);
   }
   .tone-mint { --tone-bg: #1d3326; --tone-ink: #8fd6a6; }
@@ -125,6 +123,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 ::selection { background: var(--selection); }
 .app-shell { position: relative; display: flex; width: 100%; max-width: 720px; height: 100dvh; margin: 0 auto; flex-direction: column; overflow: hidden; background: var(--bg); }
 .screen { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.assistant-menu { position: absolute; z-index: 20; top: 12px; left: 12px; display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); color: var(--ink); box-shadow: var(--shadow); backdrop-filter: blur(18px); }
+.assistant-menu:active { background: var(--soft); }
+.craft-screen .conversation { padding-top: 64px; }
 .craft-mark { display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); box-shadow: 0 5px 14px rgba(91, 85, 231, .18); }
 .craft-mark.normal { width: 32px; height: 32px; }
 .craft-mark.normal svg { width: 18px; height: 18px; }
@@ -306,8 +307,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* Drawer: the assistant, works and model settings use the same row geometry. A tap runs a
-   finished Gift; a hold opens its manage sheet. */
+/* Drawer: Gifts and model settings share the same row geometry. A tap runs a finished Gift. */
 .drawer-dismiss { position: absolute; z-index: 30; inset: 0; border: 0; background: var(--scrim); cursor: default; animation: scrim-in .2s ease-out; }
 @keyframes scrim-in { from { opacity: 0; } }
 .drawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; display: flex; width: min(320px, 86%); flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); padding: max(14px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); box-shadow: var(--shadow-raised); animation: drawer-in .22s ease-out; }
@@ -321,9 +321,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .drawer-works::-webkit-scrollbar { display: none; }
 .drawer-empty { margin: 18px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 .drawer-row { display: flex; min-height: 58px; align-items: stretch; overflow: hidden; border-radius: 13px; user-select: none; -webkit-touch-callout: none; }
-.drawer-row:active, .drawer-row.active { background: var(--accent-soft); }
-.drawer-row.active .drawer-icon { background: var(--accent); color: var(--on-accent); }
-.drawer-row.active .drawer-row-copy strong { color: var(--accent-ink); }
+.drawer-row:active { background: var(--accent-soft); }
 .drawer-row-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 11px; border: 0; background: transparent; padding: 8px 6px 8px 8px; text-align: left; }
 .drawer-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 13px; background: var(--tone-bg); color: var(--tone-ink); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
@@ -333,26 +331,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .drawer-row.disabled:active { background: transparent; }
 .drawer-row.disabled .drawer-icon, .drawer-row.disabled .drawer-row-copy { opacity: .5; }
 .drawer-row-main:disabled { cursor: default; }
-/* Manage sheet: uninstalling the installed release and deleting the development project are
-   separate acts, each confirmed by a second tap. */
-.manage-sheet { display: grid; gap: 10px; }
-.manage-sheet > header { margin-bottom: 8px; }
-.manage-action { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 13px 14px; text-align: left; }
-.manage-action > svg { flex: 0 0 auto; color: var(--muted); }
-.manage-action > span { display: grid; gap: 4px; }
-.manage-action strong { font-size: 14px; font-weight: 600; }
-.manage-action small { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
-.manage-action.confirming { border-color: var(--danger); background: var(--danger-soft); }
-.manage-action.confirming, .manage-action.confirming > svg { color: var(--danger); }
-
-/* Overlays */
-.sheet-backdrop { position: fixed; z-index: 40; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); backdrop-filter: blur(3px); }
-.bottom-sheet { width: 100%; max-width: 720px; max-height: 88dvh; overflow-y: auto; border-radius: 24px 24px 0 0; background: var(--surface); padding: 10px 18px max(22px, env(safe-area-inset-bottom)); box-shadow: var(--shadow-sheet); animation: sheet-in .2s ease-out; }
-@keyframes sheet-in { from { transform: translateY(30px); opacity: .6; } }
-.sheet-handle { width: 38px; height: 4px; margin: 0 auto 17px; border-radius: 4px; background: var(--line-strong); }
-.bottom-sheet > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 20px; }
-.bottom-sheet h2 { margin: 0; font-size: 22px; letter-spacing: -.03em; }
-.bottom-sheet header p { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
 .toast { position: fixed; z-index: 70; bottom: 118px; left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 11px 17px; color: var(--toast-ink); box-shadow: var(--shadow-raised); font-size: 12px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
 
@@ -387,17 +365,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .security-note svg { flex: 0 0 auto; margin-top: 1px; color: var(--accent-ink); }
 .save-button { display: flex; height: 52px; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on-accent); box-shadow: 0 5px 14px rgba(91, 85, 231, .16); font-size: 14px; font-weight: 650; }
 .save-button:active { background: var(--accent-pressed); transform: translateY(1px); }
-.version-list { display: grid; }
-.version-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 11px; border-bottom: 1px solid var(--line); padding: 15px 0; }
-.version-row:last-child { border-bottom: 0; }
-.version-node { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--notice-line); border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); }
-.version-row strong { display: block; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.version-row small { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
-.version-row button { border: 1px solid var(--notice-line); border-radius: 9px; background: var(--surface); padding: 7px 10px; color: var(--accent-ink); font-size: 11px; }
-.empty-versions { display: grid; place-items: center; gap: 8px; padding: 35px; color: var(--muted); }
-.empty-versions p { margin: 0; font-size: 12px; }
-.version-group + .version-group { margin-top: 14px; }
-.version-group-title { margin: 0 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
 
 @media (min-width: 721px) {
   .app-shell { border-right: 1px solid var(--line-strong); border-left: 1px solid var(--line-strong); box-shadow: 0 0 55px rgba(28, 30, 43, .06); }

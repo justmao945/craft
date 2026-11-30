@@ -10,22 +10,18 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
   return <span className="row-working">{waiting ? <i /> : <LoaderCircle className="spin" size={12} />}{text}</span>
 }
 
-/** One Gift in the drawer: a tap runs an available Gift; a hold opens the sheet that manages the
- *  installed release and the development project independently. A Gift still under development is
- *  disabled for direct entry, while its management sheet stays available. */
-export function WorkRow({ icon: Icon, tone, name, status, working, disabled, active, onOpen, onManage }: {
+/** One Gift in the drawer: tapping runs an available Gift. Removal and rollback belong to the
+ *  assistant's confirmed AI tools; an unfinished Gift cannot be opened until it has a build. */
+export function WorkRow({ icon: Icon, tone, name, status, working, disabled, onOpen }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
   working?: { text: string; waiting: boolean }
   disabled?: boolean
-  active?: boolean
   onOpen: () => void
-  onManage?: () => void
 }) {
-  return <div className={`drawer-row${disabled ? ' disabled' : ''}${active ? ' active' : ''}`}
-    onContextMenu={onManage ? (event) => { event.preventDefault(); onManage() } : undefined}>
+  return <div className={`drawer-row${disabled ? ' disabled' : ''}`}>
     <button className="drawer-row-main" onClick={onOpen} disabled={disabled}>
       <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
       <span className="drawer-row-copy">

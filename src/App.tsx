@@ -5,16 +5,12 @@ import { Camera, Check, ImagePlus, Menu } from 'lucide-react'
 import { Conversations } from './conversations'
 import type { GiftLayer } from './agent/contracts'
 import type { Conversation } from './conversations'
-import { PageHeader } from './components/PageHeader'
 import { useBackGesture } from './components/backGesture'
 import type { ActionEntry } from './components/workViews'
 import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
-import { ManageSheet } from './components/ManageSheet'
-import { VersionsSheet } from './components/VersionsSheet'
-import { buildVersionGroups } from './versionGroups'
 import { SettingsPage } from './pages/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftPresentation'
@@ -24,7 +20,7 @@ import { giftStore, preview } from './native/craft'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
-import type { AgentConfig, Gift, Snapshot } from './types'
+import type { AgentConfig, Gift } from './types'
 import './styles.css'
 
 /** What a removal takes away: the installed release, the development project, or the whole Gift. */
@@ -43,15 +39,6 @@ export default function App() {
   const [drawerQuery, setDrawerQuery] = useState('')
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
-  /** Snapshots of the Gift whose version history is open. */
-  const [versions, setVersions] = useState<{ giftId: string; snapshots: Snapshot[] }>()
-  const [versionsTarget, setVersionsTarget] = useState<{ gift: Gift }>()
-  const [rollingBack, setRollingBack] = useState(false)
-  /** The Gift whose installed release and development project the manage sheet acts on. */
-  const [manageTarget, setManageTarget] = useState<Gift>()
-  /** The removal armed for its confirming second tap (manage sheet, Gift menu); resets after 3s. */
-  const [confirmAction, setConfirmAction] = useState<GiftLayer>()
-  const [deleting, setDeleting] = useState(false)
   /** The image attached to the next message, as a data URL. */
   const [pendingImage, setPendingImage] = useState<string>()
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -83,39 +70,24 @@ export default function App() {
   }, [notice])
 
   useEffect(() => {
-    if (!drawerOpen && !plusOpen && !manageTarget && !versionsTarget) return
+    if (!drawerOpen && !plusOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDrawerOpen(false)
       setPlusOpen(false)
-      setManageTarget(undefined)
-      setVersionsTarget(undefined)
-      setConfirmAction(undefined)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [drawerOpen, plusOpen, manageTarget, versionsTarget])
+  }, [drawerOpen, plusOpen])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
     active, input, composerRef, settingsOpen,
   })
 
-
-
-
-  useEffect(() => {
-    if (!versionsTarget) return
-    const gift = versionsTarget.gift
-    if (!gift.hasWorkspace) return
-    void giftStore.listSnapshots(gift.id).then((snapshots) => setVersions({ giftId: gift.id, snapshots })).catch(showError)
-  }, [versionsTarget, showError])
-
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
   useBackGesture(drawerOpen, () => setDrawerOpen(false))
   useBackGesture(settingsOpen, () => setSettingsOpen(false))
-  useBackGesture(versionsTarget !== undefined, () => setVersionsTarget(undefined))
-  useBackGesture(manageTarget !== undefined, () => { setManageTarget(undefined); setConfirmAction(undefined) })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
 
@@ -176,9 +148,6 @@ export default function App() {
       conversations.remove(gift.id)
       forgetDraft(gift.id)
     }
-    setManageTarget((current) => current?.id === gift.id ? undefined : current)
-    setVersionsTarget((current) => current?.gift.id === gift.id ? undefined : current)
-    setConfirmAction(undefined)
     await refreshGifts()
     setNotice(t(scope === 'project' ? 'notice.projectDeleted' : 'notice.uninstalled', { name: gift.name }))
   }, [conversations, refreshGifts, forgetDraft, t])
@@ -220,58 +189,11 @@ export default function App() {
     setNotice(t('notice.configSaved'))
   }
 
-  /** Rolls the managed Gift back to a stored snapshot; the result is reported in the assistant. */
-  const rollback = async (snapshot: Snapshot) => {
-    if (!versionsTarget || rollingBack) return
-    const gift = versionsTarget.gift
-    if (conversations.peek(gift.id)?.busy) { setNotice(t('notice.stopFirst')); return }
-    setRollingBack(true)
-    try {
-      await giftStore.rollback(gift.id, snapshot.id)
-      const snapshots = await giftStore.listSnapshots(gift.id)
-      setVersions({ giftId: gift.id, snapshots })
-      await refreshGifts()
-      setVersionsTarget(undefined)
-      active?.append('assistant', t('rollback.message', { message: snapshot.message }))
-    } catch (error) {
-      showError(error)
-    } finally {
-      setRollingBack(false)
-    }
-  }
-
-
-  /** The manage sheet's and the Gift menu's removal: a first tap arms it, the second within 3s performs it. */
-  const manageGift = async (gift: Gift, action: GiftLayer) => {
-    if (deleting) return
-    if (confirmAction !== action) {
-      setConfirmAction(action)
-      return
-    }
-    setDeleting(true)
-    try {
-      await removeGift(gift, action)
-    } catch (error) {
-      showError(error)
-    } finally {
-      setDeleting(false)
-    }
-  }
-
   /** Opens one of the Gift's builds, the newest by default. */
   const runGift = (gift: Gift, environment: 'release' | 'draft' = gift.releaseSnapshotId ? 'release' : 'draft') => {
     if (environment === 'release' ? !gift.releaseSnapshotId : !gift.hasDraft) return Promise.resolve()
     return (environment === 'release' ? preview.openRelease(gift.id, gift.name) : preview.openDraft(gift.id, gift.name)).catch(showError)
   }
-
-
-  // A removal stays armed for its confirming second tap for 3s only.
-  useEffect(() => {
-    if (!confirmAction) return
-    const timeout = setTimeout(() => setConfirmAction(undefined), 3000)
-    return () => clearTimeout(timeout)
-  }, [confirmAction])
-
 
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
@@ -315,16 +237,9 @@ export default function App() {
   if (!storageStatus?.granted) return <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
 
 
-  const versionGroups = versionsTarget
-    ? buildVersionGroups({ gift: versionsTarget.gift, snapshots: versions?.giftId === versionsTarget.gift.id ? versions.snapshots : [], locale, t, onRollback: (snapshot) => void rollback(snapshot) })
-    : []
-
   return <div className="app-shell">
     {!settingsOpen && active && <main className="screen craft-screen" {...drawerGesture}>
-      <PageHeader
-        title={t('workspace.general')}
-        subtitle={t('workspace.generalHint')}
-        leading={<button className="page-back" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={24} /></button>} />
+      <button className="assistant-menu" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={22} /></button>
 
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -353,12 +268,6 @@ export default function App() {
         const gift = gifts.find((candidate) => candidate.id === id)
         if (gift && runnable(gift)) void runGift(gift)
       }}
-      onManageGift={(id) => {
-        const gift = gifts.find((candidate) => candidate.id === id)
-        if (!gift) return
-        setManageTarget(gift)
-        setConfirmAction(undefined)
-      }}
       onClose={() => setDrawerOpen(false)}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />}
@@ -370,25 +279,6 @@ export default function App() {
       onSave={(event) => void saveSettings(event)}
       onBack={() => setSettingsOpen(false)}
       t={t} />}
-    {versionsTarget && <VersionsSheet
-      title={t('versions.title')}
-      subtitle={versionsTarget.gift.name}
-      groups={versionGroups}
-      busy={rollingBack}
-      empty={t('versions.empty')}
-      onClose={() => setVersionsTarget(undefined)}
-      t={t} />}
-
-
-    {manageTarget && <ManageSheet
-      gift={manageTarget}
-      confirmAction={confirmAction}
-      busy={deleting}
-      onAction={(action) => void manageGift(manageTarget, action)}
-      onVersions={() => { setVersionsTarget({ gift: manageTarget }); setManageTarget(undefined); setConfirmAction(undefined) }}
-      onClose={() => { setManageTarget(undefined); setConfirmAction(undefined) }}
-      t={t} />}
-
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>
 }

@@ -2,5 +2,4 @@
 <resources>
     <string name="app_name">Craft</string>
     <string name="title_activity_main">Craft</string>
-    <string name="preview_back">Back</string>
 </resources>

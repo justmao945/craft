@@ -2,29 +2,33 @@ package app.craft.android;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.os.Bundle;
-import android.widget.TextView;
-
-import androidx.core.content.ContextCompat;
-import androidx.core.widget.ImageViewCompat;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 
 import java.lang.ref.WeakReference;
 
 /**
- * Standalone native preview under a back bar. {@link PreviewRenderer} owns the Gift page and its
- * driver operations, so the same code also serves off-screen agent debugging.
+ * Standalone native Gift runtime. A left swipe backgrounds the task without destroying the page;
+ * a Gift left in the background is finished after ten minutes to release its WebView.
  */
 public class PreviewActivity extends Activity {
-
 
     public static final String EXTRA_GIFT_ID = "giftId";
     public static final String EXTRA_ENVIRONMENT = "environment";
     public static final String EXTRA_TITLE = "title";
-
+    private static final long AUTO_EXIT_MS = 10 * 60 * 1000L;
+    private static final float SWIPE_DISTANCE_DP = 64f;
+    private static final float SWIPE_DIRECTION_RATIO = 1.4f;
 
     private static WeakReference<PreviewActivity> currentRef;
+    private final Handler backgroundHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoExit = this::finish;
+    private float swipeStartX;
+    private float swipeStartY;
+    private int swipePointerId = MotionEvent.INVALID_POINTER_ID;
     PreviewRenderer renderer;
     CraftStore store;
 
@@ -41,8 +45,6 @@ public class PreviewActivity extends Activity {
         store = new CraftStore(getApplicationContext());
         setContentView(R.layout.activity_preview);
         renderer = new PreviewRenderer(this, findViewById(R.id.preview_web), store);
-        findViewById(R.id.preview_back).setOnClickListener(view -> finish());
-        applyBarTheme();
         SystemBars.insetContent(findViewById(R.id.preview_root));
         applyIntent(getIntent());
     }
@@ -55,14 +57,66 @@ public class PreviewActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        backgroundHandler.removeCallbacks(autoExit);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isFinishing() && !isChangingConfigurations()) {
+            backgroundHandler.postDelayed(autoExit, AUTO_EXIT_MS);
+        }
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         SystemBars.followTheme(this);
-        applyBarTheme();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                swipePointerId = event.getPointerId(0);
+                swipeStartX = event.getX();
+                swipeStartY = event.getY();
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+                swipePointerId = MotionEvent.INVALID_POINTER_ID;
+                break;
+            case MotionEvent.ACTION_UP:
+                int index = event.findPointerIndex(swipePointerId);
+                if (index >= 0) {
+                    float dx = event.getX(index) - swipeStartX;
+                    float dy = event.getY(index) - swipeStartY;
+                    float distance = SWIPE_DISTANCE_DP * getResources().getDisplayMetrics().density;
+                    boolean backgroundSwipe = dx < -distance
+                            && Math.abs(dx) > Math.abs(dy) * SWIPE_DIRECTION_RATIO;
+                    swipePointerId = MotionEvent.INVALID_POINTER_ID;
+                    if (backgroundSwipe) {
+                        // Do not deliver a click to the Gift after the navigation gesture.
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        moveTaskToBack(true);
+                        return true;
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
     protected void onDestroy() {
+        backgroundHandler.removeCallbacksAndMessages(null);
         renderer.destroy();
         if (currentRef != null && currentRef.get() == this) {
             currentRef.clear();
@@ -75,20 +129,8 @@ public class PreviewActivity extends Activity {
         String giftId = intent.getStringExtra(EXTRA_GIFT_ID);
         String environment = intent.getStringExtra(EXTRA_ENVIRONMENT);
         String title = intent.getStringExtra(EXTRA_TITLE);
-        String name = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
-        setTitle(name);
-        ((TextView) findViewById(R.id.preview_title)).setText(name);
+        setTitle(title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
         renderer.load(giftId, environment);
     }
-
-
-    /** Colours of the bar carry night qualifiers, and the window lives through a theme change. */
-    private void applyBarTheme() {
-        findViewById(R.id.preview_bar).setBackgroundColor(ContextCompat.getColor(this, R.color.boot_bg));
-        ((TextView) findViewById(R.id.preview_title)).setTextColor(ContextCompat.getColor(this, R.color.preview_ink));
-        ImageViewCompat.setImageTintList(findViewById(R.id.preview_back),
-                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.preview_ink)));
-    }
-
 
 }

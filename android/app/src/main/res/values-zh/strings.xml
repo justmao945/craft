@@ -1,5 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<!-- Chinese for every Chinese locale; the default strings are English for everything else. -->
-<resources>
-    <string name="preview_back">返回</string>
-</resources>
