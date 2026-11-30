@@ -16,15 +16,15 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String build(PreviewActivity activity, CraftStore.Build build) {
-        String runtimeJs = readAsset(activity, RUNTIME_ASSET);
+    static String build(PreviewRenderer renderer, CraftStore.Build build) {
+        String runtimeJs = readAsset(renderer, RUNTIME_ASSET);
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">");
         sb.append("<style>").append(escapeScript(BASE_CSS)).append("</style>");
         sb.append("<style>").append(escapeScript(build.css)).append("</style>");
         sb.append("</head><body><div id=\"root\"></div>");
-        sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(activity))).append(";</script>");
+        sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(renderer))).append(";</script>");
         sb.append("<script>").append(escapeScript(ERROR_HOOKS_JS)).append("</script>");
         sb.append("<script>").append(escapeScript(runtimeJs)).append("</script>");
         sb.append("<script>").append(escapeScript(build.js)).append("</script>");
@@ -32,23 +32,23 @@ final class PreviewHtml {
         return sb.toString();
     }
 
-    static String error(PreviewActivity activity, String message) {
+    static String error(PreviewRenderer renderer, String message) {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">");
         sb.append("<style>body{background:#101418;color:#f28b82;font-family:monospace;padding:24px;white-space:pre-wrap;}</style>");
         sb.append("</head><body><div id=\"root\"></div>");
-        sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(activity))).append(";</script>");
+        sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(renderer))).append(";</script>");
         sb.append("<pre id=\"craft-error\">").append(escapeHtml(message)).append("</pre>");
         sb.append("</body></html>");
         return sb.toString();
     }
 
-    private static String contextJson(PreviewActivity activity) {
+    private static String contextJson(PreviewRenderer renderer) {
         JSONObject ctx = new JSONObject();
         try {
-            ctx.put("activity.giftId", activity.giftId == null ? "" : activity.giftId);
-            ctx.put("activity.environment", activity.environment == null ? "draft" : activity.environment);
+            ctx.put("activity.giftId", renderer.giftId == null ? "" : renderer.giftId);
+            ctx.put("activity.environment", renderer.environment == null ? "draft" : renderer.environment);
         } catch (Exception ignored) {
             // giftId/environment are plain strings; put cannot fail
         }
@@ -79,10 +79,10 @@ final class PreviewHtml {
                 .replace("\"", "&quot;");
     }
 
-    private static String readAsset(PreviewActivity activity, String path) {
+    private static String readAsset(PreviewRenderer renderer, String path) {
         InputStream is = null;
         try {
-            is = activity.getAssets().open(path);
+            is = renderer.context.getAssets().open(path);
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int read;
@@ -91,7 +91,7 @@ final class PreviewHtml {
             }
             return new String(bos.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            activity.addLog("[preview] runtime script not found in android assets: " + path + " (run cap sync)");
+            renderer.addLog("[preview] runtime script not found in android assets: " + path + " (run cap sync)");
             return "";
         } finally {
             if (is != null) {

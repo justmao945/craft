@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -43,6 +44,22 @@ final class StateFiles {
     public void writeSession(String json) throws IOException, JSONException {
         new JSONObject(json);
         StoreIo.atomicWriteString(new File(store.rootDir, CraftStore.SESSION_FILE), json);
+    }
+
+    /** The shared plan of one assistant or Gift conversation; absent plans read empty. */
+    public JSONArray readTodo(String key) throws IOException, JSONException {
+        File file = new File(store.rootDir, CraftStore.TODO_FILE);
+        if (!file.isFile()) return new JSONArray();
+        JSONArray items = new JSONObject(StoreIo.readString(file)).optJSONArray(key);
+        return items == null ? new JSONArray() : items;
+    }
+
+    /** Atomically replaces one conversation's plan without touching the other plans. */
+    public void writeTodo(String key, JSONArray items) throws IOException, JSONException {
+        File file = new File(store.rootDir, CraftStore.TODO_FILE);
+        JSONObject all = file.isFile() ? new JSONObject(StoreIo.readString(file)) : new JSONObject();
+        all.put(key, items);
+        StoreIo.atomicWriteString(file, all.toString());
     }
 
     /**

@@ -2,6 +2,7 @@ package app.craft.android;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.webkit.WebView;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -12,7 +13,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
-import java.lang.ref.WeakReference;
 
 /**
  * Preview bridge for the native Gift runtime. Dispatches to the PreviewActivity's WebView on
@@ -23,7 +23,8 @@ public class CraftPreviewPlugin extends Plugin {
 
     private static final String ENV_DRAFT = "draft";
     private static final String ENV_RELEASE = "release";
-
+    /** Off-screen page used by agent probes; independent of any preview the user has open. */
+    private volatile PreviewRenderer background;
     // Semantic summary of the visible DOM: testid, role, labels, text, input types.
     private static final String INSPECT_JS = "(function(){"
             + "var SKIP={SCRIPT:1,STYLE:1,HEAD:1,META:1,LINK:1,TITLE:1,NOSCRIPT:1,TEMPLATE:1};"
@@ -209,27 +210,6 @@ public class CraftPreviewPlugin extends Plugin {
             + "el.dispatchEvent(new Event('change',{bubbles:true}));"
             + "return {ok:true};";
 
-    /** The plugin of the app window that is up; the preview window reaches the app through it. */
-    private static WeakReference<CraftPreviewPlugin> loaded = new WeakReference<>(null);
-
-    @Override
-    public void load() {
-        loaded = new WeakReference<>(this);
-    }
-
-    /**
-     * Sends a choice made in the preview window's menu to the app as a `previewAction` event:
-     * `pin` and `unpin` change quick access, and `uninstall` removes the installed release
-     * (the app does the work and shows its own toast), all for the work `giftId`.
-     */
-    static void emitPreviewAction(String action, String giftId) {
-        CraftPreviewPlugin plugin = loaded.get();
-        if (plugin == null) {
-            return;
-        }
-        plugin.getBridge().executeOnMainThread(() ->
-                plugin.notifyListeners("previewAction", new JSObject().put("action", action).put("giftId", giftId)));
-    }
 
     // ---------------------------------------------------------------- preview
 
@@ -249,7 +229,6 @@ public class CraftPreviewPlugin extends Plugin {
             call.reject("giftId is required");
             return;
         }
-        // Fail early with a clear message when the requested build does not exist.
         CraftStore store = new CraftStore(getContext());
         try {
             store.requireGift(giftId);
@@ -258,7 +237,21 @@ public class CraftPreviewPlugin extends Plugin {
             call.reject(e.getMessage(), e);
             return;
         }
-        show(call, previewIntent(giftId, environment, call.getString("title")));
+        boolean offscreen = call.getBoolean("background") != null && call.getBoolean("background");
+        if (!offscreen) {
+            show(call, previewIntent(giftId, environment, call.getString("title")));
+            return;
+        }
+        getBridge().executeOnMainThread(() -> {
+            try {
+                destroyBackground();
+                background = new PreviewRenderer(getContext(), new WebView(getContext()), store);
+                background.load(giftId, environment);
+                call.resolve(new JSObject().put("ok", true));
+            } catch (Exception e) {
+                call.reject("Could not start background preview: " + e.getMessage(), e);
+            }
+        });
     }
 
     private Intent previewIntent(String giftId, String environment, String title) {
@@ -283,73 +276,49 @@ public class CraftPreviewPlugin extends Plugin {
 
     @PluginMethod
     public void closePreview(PluginCall call) {
-        final PreviewActivity preview = PreviewActivity.peek();
-        if (preview != null && !preview.isFinishing()) {
-            preview.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    preview.finish();
-                }
-            });
-        }
+        getBridge().executeOnMainThread(() -> {
+            destroyBackground();
+            PreviewActivity preview = PreviewActivity.peek();
+            if (preview != null && !preview.isFinishing()) preview.finish();
+        });
         call.resolve(new JSObject().put("ok", true));
+    }
+
+    private void destroyBackground() {
+        PreviewRenderer renderer = background;
+        background = null;
+        if (renderer != null) renderer.destroy();
     }
 
     // ------------------------------------------------------------------ probe
 
     @PluginMethod
     public void screenshot(PluginCall call) {
-        final PreviewActivity preview = requirePreview(call);
-        if (preview == null) {
-            return;
-        }
-        preview.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                preview.captureScreenshot(new PreviewActivity.StringCallback() {
-                    @Override
-                    public void onResult(String dataUrl) {
-                        if (dataUrl == null) {
-                            call.reject("Could not capture screenshot: preview view has no size yet");
-                        } else {
-                            call.resolve(new JSObject().put("dataUrl", dataUrl));
-                        }
-                    }
-                });
-            }
-        });
+        PreviewRenderer preview = requirePreview(call);
+        if (preview == null) return;
+        getBridge().executeOnMainThread(() -> preview.captureScreenshot(dataUrl -> {
+            if (dataUrl == null) call.reject("Could not capture screenshot: preview view has no size yet");
+            else call.resolve(new JSObject().put("dataUrl", dataUrl));
+        }));
     }
 
     @PluginMethod
     public void inspect(PluginCall call) {
-        final PreviewActivity preview = requirePreview(call);
-        if (preview == null) {
-            return;
-        }
-        preview.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                preview.evaluateJs(INSPECT_JS, new PreviewActivity.StringCallback() {
-                    @Override
-                    public void onResult(String value) {
-                        try {
-                            if (value == null || "null".equals(value)) {
-                                call.reject("Inspect failed: preview returned no result");
-                                return;
-                            }
-                            JSONObject result = new JSONObject(value);
-                            JSObject ret = new JSObject();
-                            ret.put("tree", result.optString("tree", ""));
-                            ret.put("title", result.optString("title", ""));
-                            ret.put("url", result.optString("url", ""));
-                            call.resolve(ret);
-                        } catch (Exception e) {
-                            call.reject("Inspect failed: " + e.getMessage(), e);
-                        }
-                    }
-                });
+        PreviewRenderer preview = requirePreview(call);
+        if (preview == null) return;
+        getBridge().executeOnMainThread(() -> preview.evaluateJs(INSPECT_JS, value -> {
+            try {
+                if (value == null || "null".equals(value)) {
+                    call.reject("Inspect failed: preview returned no result");
+                    return;
+                }
+                JSONObject result = new JSONObject(value);
+                call.resolve(new JSObject().put("tree", result.optString("tree", ""))
+                        .put("title", result.optString("title", "")).put("url", result.optString("url", "")));
+            } catch (Exception e) {
+                call.reject("Inspect failed: " + e.getMessage(), e);
             }
-        });
+        }));
     }
 
     @PluginMethod
@@ -404,58 +373,45 @@ public class CraftPreviewPlugin extends Plugin {
 
     @PluginMethod
     public void logs(PluginCall call) {
-        final PreviewActivity preview = requirePreview(call);
-        if (preview == null) {
-            return;
-        }
+        PreviewRenderer preview = requirePreview(call);
+        if (preview == null) return;
         JSArray arr = new JSArray();
-        for (String line : preview.getLogsSnapshot()) {
-            arr.put(line);
-        }
+        for (String line : preview.getLogsSnapshot()) arr.put(line);
         call.resolve(new JSObject().put("logs", arr));
     }
 
     // -------------------------------------------------------------- helpers
 
-    private PreviewActivity requirePreview(PluginCall call) {
-        PreviewActivity preview = PreviewActivity.peek();
-        if (preview == null || preview.isFinishing()) {
-            call.reject("No preview is currently open. Call CraftPreview.openDraft or openRelease first.");
+    private PreviewRenderer requirePreview(PluginCall call) {
+        PreviewRenderer renderer = background;
+        if (renderer == null) {
+            PreviewActivity activity = PreviewActivity.peek();
+            renderer = activity == null || activity.isFinishing() ? null : activity.renderer;
+        }
+        if (renderer == null) {
+            call.reject("No preview is available. Build the Gift first or open a preview.");
             return null;
         }
-        return preview;
+        return renderer;
     }
 
     /** Runs an ok/error JS action script on the UI thread and resolves/rejects the call. */
-    private void dispatchAction(final PluginCall call, final String script) {
-        final PreviewActivity preview = requirePreview(call);
-        if (preview == null) {
-            return;
-        }
-        preview.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                preview.evaluateJs(script, new PreviewActivity.StringCallback() {
-                    @Override
-                    public void onResult(String value) {
-                        try {
-                            if (value == null || "null".equals(value)) {
-                                call.reject("Preview action failed: no result");
-                                return;
-                            }
-                            JSONObject result = new JSONObject(value);
-                            if (result.optBoolean("ok", false)) {
-                                call.resolve(new JSObject().put("ok", true));
-                            } else {
-                                call.reject(result.optString("error", "Preview action failed"));
-                            }
-                        } catch (Exception e) {
-                            call.reject("Preview action failed: " + e.getMessage(), e);
-                        }
-                    }
-                });
+    private void dispatchAction(PluginCall call, String script) {
+        PreviewRenderer preview = requirePreview(call);
+        if (preview == null) return;
+        getBridge().executeOnMainThread(() -> preview.evaluateJs(script, value -> {
+            try {
+                if (value == null || "null".equals(value)) {
+                    call.reject("Preview action failed: no result");
+                    return;
+                }
+                JSONObject result = new JSONObject(value);
+                if (result.optBoolean("ok", false)) call.resolve(new JSObject().put("ok", true));
+                else call.reject(result.optString("error", "Preview action failed"));
+            } catch (Exception e) {
+                call.reject("Preview action failed: " + e.getMessage(), e);
             }
-        });
+        }));
     }
 
     /** Wraps an action body so it can read the serialized args object. */

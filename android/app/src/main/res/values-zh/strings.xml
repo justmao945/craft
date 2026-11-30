@@ -2,11 +2,4 @@
 <!-- Chinese for every Chinese locale; the default strings are English for everything else. -->
 <resources>
     <string name="preview_back">返回</string>
-    <string name="preview_menu">菜单</string>
-    <string name="preview_pin">加到快捷访问</string>
-    <string name="preview_unpin">从快捷访问移除</string>
-    <string name="preview_pinned">已加到快捷访问</string>
-    <string name="preview_unpinned">已从快捷访问移除</string>
-    <string name="preview_uninstall">卸载作品</string>
-    <string name="preview_uninstall_confirm">再点一次确认卸载</string>
 </resources>

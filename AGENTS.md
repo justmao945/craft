@@ -19,7 +19,7 @@ APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk
 - A source file passing **500 lines** (`wc -l`, comments included) starts getting split by responsibility: components, hooks, pure helpers, constants/prompts, native layers. One split need not finish the job; below 500, leave files alone. Generated output (`src/square/works/`, `dist/`) is exempt.
 - Moving code must not change behaviour; run `npm run build` and `npm run lint` after a split.
 - Never rewrite a whole file for a local change: targeted edits (hashline ranges or unique anchors) keep diffs reviewable.
-- Done: `AgentRuntime.ts` 644→483 (`prompts/tools/gifts/contracts.ts`), `App.tsx` 1002→511 (`useBootstrap/useVoice/useSquareWorks/useConversationScroll.ts`, `giftPresentation.ts`, `versionGroups.ts`, `components/{Conversation,Composer,StorageGate}.tsx`). Java is all under 500 too: `CraftStore.java` 1210→376 is a facade over `GiftRegistry/WorkspaceFiles/GiftArtifacts/StateFiles/GiftLifecycle/StoreIo` (public API and store-level `synchronized` unchanged); `CraftStorePlugin.java` 651→247 delegates to `GiftBridge/AssistantBridge` (+`GiftBridgeSupport` helpers); `PreviewActivity.java` 547→251 with `PreviewMenu`/`PreviewHtml`.
+- Done: `AgentRuntime.ts` 644→483 (`prompts/tools/gifts/contracts.ts`), `App.tsx` 1002→511 (`useBootstrap/useVoice/useConversationScroll.ts`, `giftPresentation.ts`, `versionGroups.ts`, `components/{Conversation,Composer,Startup}.tsx`). Java is all under 500 too: `CraftStore.java` is a facade over `GiftRegistry/WorkspaceFiles/GiftArtifacts/StateFiles/GiftLifecycle/StoreIo`; `CraftStorePlugin.java` delegates to `GiftBridge/AssistantBridge` (+`GiftBridgeSupport`); `PreviewRenderer.java` serves `PreviewActivity` and off-screen agent debugging.
 
 ## Launch animation (three cold-start stages)
 
@@ -50,7 +50,7 @@ APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk
 - Theme `adb shell cmd uimode night yes|no`; app language `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN` (omit `--locales` to follow the system; no `reset-app-locales` on API 35). **The app ignores theme/language changes while backgrounded** — bring it to the front before judging.
 - Model config from the console: `Capacitor.Plugins.CraftStore.setAgentConfig({...})`; only the API key and thinking level are editable (endpoint, `deepseek-flash`, 1M window, 30% compaction fixed in `src/native/craft.ts`). The key survives `adb install -r` (Keystore).
 - `adb shell input text` is ASCII-only, spaces are `%s`, quotes/apostrophes get swallowed: write prompts in English and **screenshot the composer before sending** (busy emulators drop spaces). The emulator mic is silent, so ASR returns empty → "Nothing was heard"; the full TTS→ASR round trip can be tested with two `fetch` calls in the console.
-- Dispatch paths to exercise with the real model: "Open <work>" (`open_gift` → PreviewActivity + work card), "Make <work> title blue" (`start_gift` on an existing work), "Build a tiny dice roller Gift" (`start_gift` on a new one). The assistant also runs Gift-scoped tools itself (`list_files`/`build_gift`/`publish_gift` with `gift`, `uninstall_gift`/`delete_gift_project` behind a confirmation card).
+- Dispatch paths to exercise with the real model: "Open <work>" (`gift open` → visible PreviewActivity + work card), "Make <work> title blue" (`work send` on an existing work), "Build a tiny dice roller Gift" (`work start` on a new one). Development agents render/probe through the off-screen `CraftPreview` page and keep progress in `todo`; `work status` returns that plan.
 
 ## Android resources / dependencies
 
@@ -66,10 +66,12 @@ vivo iQOO over MTP; **adb cannot see it** (USB debugging off) — don't retry ad
 - Cold start: boot screen until `restored`; `SplashScreen.hide` only on restored / permission gate / error, else the default screen flashes.
 - **No CSS safe-area-inset in the WebView**: MainActivity and PreviewActivity use `SystemBars.insetContent` for status/nav/IME margins.
 - The main agent writes `context.jsonl` **at the end of every round** (`afterRound` in `runLoop`); `create_gift` writes `conversation.json` on binding. Writing only at the end of a run loses whole conversations (has happened).
-- `beforePreview` waits for "conversation visible + app in front"; the agent keeps running in the background meanwhile.
-- `CraftStore.publish` writes both release and draft pointers (`hasDraft` = they differ); `closePreview` before a confirmation card, or the card hides behind the preview.
-- Layers: `uninstallGift` removes release.json + its build + registry dates (a build shared with the draft pointer survives); `deleteWorkspace` removes sources, snapshots, draft, conversation, context. Either removes the registry entry once the other layer is gone. `restoreSquareWorkspace` rebuilds a Square Gift's sources; the preview's Develop opens/restores the project, back reopens the running work (`previewOrigin`).
-- Two-step removals (manage sheet, dev menu, run menu, Square) arm for **3s only**: issue both adb taps in one command. A drawer tap *runs* a Gift; its project conversation is reached via the run menu's Develop.
+- Agent `build`/`preview` use an off-screen `PreviewRenderer`, never a foreground Activity and never wait for conversation visibility. User `gift open` and drawer taps still open the visible `PreviewActivity`.
+- `todos.json` holds shared plans by Gift/conversation key. Development agents write them; the assistant reads them with `todo` or `work status`. Every model round injects the current plan outside model history.
+- Compaction digests and native memory index only user/assistant visible dialogue. Tool calls/results, reasoning, reminders, compaction notes and screenshot prompts are excluded.
+- `CraftStore.publish` writes both release and draft pointers (`hasDraft` = they differ); `closePreview` before a confirmation card, or the card hides behind a visible preview.
+- Layers: `uninstallGift` removes release.json + its build + registry dates (a build shared with the draft pointer survives); `deleteWorkspace` removes sources, snapshots, draft, conversation, context. Either removes the registry entry once the other layer is gone. `restoreSquareWorkspace` rebuilds a Square Gift's sources.
+- Two-step removals in the manage sheet arm for **3s only**: issue both adb taps in one command. A drawer tap runs a Gift; a long-press opens its manage sheet.
 
 ## Committing
 

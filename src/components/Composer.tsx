@@ -3,16 +3,16 @@ import type { FormEvent, RefObject } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Translator } from '../i18n'
 import type { VoiceState } from '../useVoice'
-import { QuickGrid } from './workViews'
-import type { QuickEntry } from './workViews'
+import { ActionGrid } from './workViews'
+import type { ActionEntry } from './workViews'
 
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 export type MatchEntry = { key: string; Icon: LucideIcon; tone: string; name: string; hint: string; run: () => void }
 
-/** The composer and what sits above it: typed-work matches, the plus panel (image, camera and quick
- *  access), the voice status and the attachment. The trailing button stops the agent while one runs,
- *  sends when there is something to send, and records voice input while the input is blank. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, keptEntries, recentEntries, composerRef, imageInputRef, t }: {
+/** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
+ * the voice status and the attachment. The trailing button stops the agent while one runs, sends
+ * when there is something to send, and records voice input while the input is blank. */
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -28,9 +28,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, pl
   onPickImage: (file: File | undefined) => void
   onRemoveImage: () => void
   matches: MatchEntry[]
-  plusEntries: QuickEntry[]
-  keptEntries: QuickEntry[]
-  recentEntries: QuickEntry[]
+  plusEntries: ActionEntry[]
   composerRef: RefObject<HTMLTextAreaElement | null>
   imageInputRef: RefObject<HTMLInputElement | null>
   t: Translator
@@ -47,9 +45,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, pl
     {plusOpen && <>
       <button className="plus-dismiss" aria-label={t('menu.close')} onClick={() => onPlusOpen(false)} />
       <section className="plus-panel" role="dialog" aria-label={t('composer.plus')}>
-        <QuickGrid entries={plusEntries} onPick={() => onPlusOpen(false)} />
-        {keptEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.title')}</p><QuickGrid entries={keptEntries} onPick={() => onPlusOpen(false)} /></div>}
-        {recentEntries.length > 0 && <div className="quick-group"><p className="quick-group-title">{t('quick.recent')}</p><QuickGrid entries={recentEntries} onPick={() => onPlusOpen(false)} /></div>}
+        <ActionGrid entries={plusEntries} onPick={() => onPlusOpen(false)} />
       </section>
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>

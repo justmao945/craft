@@ -60,6 +60,8 @@ final class CraftDatabase {
             opened.execSQL(CREATE_EVENTS);
             opened.execSQL(CREATE_SNAPSHOTS);
             opened.execSQL(CREATE_MEMORY);
+            // Tool results and reasoning were indexed before memory became dialogue-only.
+            opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
         } catch (RuntimeException e) {
             opened.close();
             throw e;

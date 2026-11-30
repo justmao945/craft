@@ -31,6 +31,16 @@ export function messageText(message: ModelMessage): string {
     : message.content.map((part) => part.type === 'text' ? part.text : '[image]').join('\n')
 }
 
+/** Only the user's words and the assistant's visible replies belong in durable recollection. */
+export function dialogueBlocks(messages: ModelMessage[]): string[] {
+  return messages.flatMap((message) => {
+    if (message.role !== 'user' && message.role !== 'assistant') return []
+    const text = messageText(message).trim()
+    if (!text || text.startsWith('[Context compacted]') || text.startsWith('Latest real Craft preview screenshot')) return []
+    return [`[${message.role}]\n${text}`]
+  })
+}
+
 export function encodeContextJsonl(messages: ModelMessage[]): string {
   return messages.map((message) => JSON.stringify(message)).join('\n')
 }
@@ -67,16 +77,7 @@ export function contextChars(messages: ModelMessage[]): number {
 }
 
 export function summarizeContext(messages: ModelMessage[], maxChars = 12_000): string {
-  const blocks = messages.flatMap((message) => {
-    if (message.role === 'latest_reminder') return []
-    let text = messageText(message)
-    if (message.role === 'assistant' && message.tool_calls?.length) {
-      text += `\n${message.tool_calls.map((call) => `${call.function.name}(${call.function.arguments})`).join('\n')}`
-    }
-    if (message.role === 'tool' && text.length > 800) text = `${text.slice(0, 500)}\n…\n${text.slice(-200)}`
-    return text ? [`[${message.role}]\n${text}`] : []
-  })
-  const digest = blocks.join('\n\n')
+  const digest = dialogueBlocks(messages).join('\n\n')
   if (digest.length <= maxChars) return digest
   const head = Math.floor(maxChars / 3)
   return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided …]\n\n${digest.slice(-(maxChars - head))}`

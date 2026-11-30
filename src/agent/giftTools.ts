@@ -6,7 +6,7 @@ import { stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
 /** Assistant Gift management. Development itself belongs to the asynchronous work mailbox. */
-export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, selectGift?: (gift: Gift) => void): Promise<unknown> {
+export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, selectGift?: (gift: Gift) => void | Promise<void>): Promise<unknown> {
   switch (stringArgument(args, 'action')) {
     case 'list': {
       const gifts = await giftStore.listGifts()
@@ -15,7 +15,7 @@ export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, se
     case 'create': {
       const gift = await giftStore.createGift(stringArgument(args, 'name').trim())
       await giftStore.writeFile(gift.id, 'gift.json', giftManifest(gift))
-      selectGift?.(gift)
+      await selectGift?.(gift)
       await hooks.onGiftsChanged()
       return { ok: true, gift, note: selectGift ? 'This work session is now bound to the Gift.' : 'Empty Gift created. Use work start with its id to develop it.' }
     }

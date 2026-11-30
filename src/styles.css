@@ -162,8 +162,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .page-back:active:not(:disabled) { background: var(--soft); }
 .page-header-side { display: flex; min-width: 0; align-items: center; }
 .page-header-side.end { justify-content: flex-end; }
-.workspace-more { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); }
-.workspace-more:active { background: var(--soft); }
 
 .conversation-wrap { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; }
 /* Loading older pages restores the reader's position itself; native anchor adjustments would
@@ -202,6 +200,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .message-image { display: block; max-width: 100%; margin-bottom: 8px; border-radius: 12px; }
 .markdown img { max-width: 100%; border-radius: 10px; }
 .attachment { position: relative; align-self: flex-start; margin: 0 0 10px 4px; }
+
+/* Persistent agent plan; progress stays visible while tool traffic remains transient. */
+.plan-card { margin: 0 0 22px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.plan-card > header { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 11px 13px; color: var(--accent-ink); }
+.plan-card > header span { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plan-card > header strong { font-size: 12px; }
+.plan-card > div { display: grid; max-height: 220px; overflow-y: auto; padding: 6px 13px; }
+.plan-item { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.plan-item.in_progress { color: var(--accent-ink); font-weight: 600; }
+.plan-item.completed { color: var(--muted); }
+.plan-item.completed > span:last-child { text-decoration: line-through; }
+.plan-state { display: grid; width: 17px; height: 17px; flex: 0 0 auto; place-items: center; color: var(--accent-ink); }
+.plan-state i { width: 6px; height: 6px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
 .attachment img { display: block; width: 72px; height: 72px; border: 1px solid var(--line); border-radius: 14px; object-fit: cover; }
 .attachment button { position: absolute; top: -7px; right: -7px; display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2); }
 /* Voice input under way: a clip being recorded (pulsing dot) or transcribed. */
@@ -260,24 +271,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .send-button.mic { background: var(--accent); color: var(--on-accent); }
 .send-button.stop { background: var(--stop-bg); color: var(--stop-ink); }
 .send-button.recording { background: var(--danger); color: var(--on-accent); animation: voice-pulse 1.2s ease-in-out infinite; }
-/* Plus: the one button left of the composer opens a panel above it with image and camera actions
-   and the quick access works, kept works first and then recently opened ones in a fixed order. */
+/* Plus opens image and camera actions above the composer. */
 .composer-plus { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
 /* Above the panel's dismiss layer only while it is open; the drawer (z-index 31) must cover it otherwise. */
 .composer-plus.active { position: relative; z-index: 36; background: var(--accent-soft); color: var(--accent-ink); }
 .composer-plus.recording { background: var(--danger-soft); color: var(--danger); animation: voice-pulse 1.2s ease-in-out infinite; }
 .plus-dismiss { position: fixed; z-index: 34; inset: 0; border: 0; background: var(--scrim); cursor: default; animation: scrim-in .2s ease-out; }
 .plus-panel { position: relative; z-index: 35; display: grid; gap: 14px; max-height: min(44dvh, 320px); overflow-y: auto; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px 10px; box-shadow: var(--shadow-raised); animation: menu-in .14s ease-out; }
-.quick-group { display: grid; gap: 8px; }
-.quick-group-title { margin: 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
-.quick-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
-.quick-item { display: grid; min-width: 0; justify-items: center; gap: 7px; border: 0; border-radius: 14px; background: transparent; padding: 8px 2px 7px; }
-.quick-item:active { background: var(--soft); }
-.quick-item-icon { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 16px; background: var(--tone-bg); color: var(--tone-ink); }
-.quick-item > span:last-child { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-/* The action tiles stand apart from the quick access groups below them; a tile in effect is lit. */
-.plus-panel > .quick-grid + .quick-group { padding-top: 8px; }
-.quick-item.active > span:last-child { color: var(--accent-ink); }
+.action-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.action-item { display: grid; min-width: 0; justify-items: center; gap: 7px; border: 0; border-radius: 14px; background: transparent; padding: 8px 2px 7px; }
+.action-item:active { background: var(--soft); }
+.action-item-icon { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 16px; background: var(--tone-bg); color: var(--tone-ink); }
+.action-item > span:last-child { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 /* What the text being typed would open, offered above the composer before anything is sent */
 .match-list { display: grid; gap: 2px; margin: 0 2px 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-raised); animation: menu-in .14s ease-out; }
 .match { display: flex; width: 100%; min-height: 50px; align-items: center; gap: 11px; border: 0; background: transparent; padding: 7px 12px; text-align: left; }
@@ -301,27 +306,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* Drawer: the assistant and the works behind its chat. A tap on a finished Gift runs it; a hold
-   opens its manage sheet. Unfinished Gifts only show their status. */
+/* Drawer: the assistant, works and model settings use the same row geometry. A tap runs a
+   finished Gift; a hold opens its manage sheet. */
 .drawer-dismiss { position: absolute; z-index: 30; inset: 0; border: 0; background: var(--scrim); cursor: default; animation: scrim-in .2s ease-out; }
 @keyframes scrim-in { from { opacity: 0; } }
 .drawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; display: flex; width: min(320px, 86%); flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); padding: max(14px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); box-shadow: var(--shadow-raised); animation: drawer-in .22s ease-out; }
 @keyframes drawer-in { from { transform: translateX(-24px); opacity: 0; } }
-.drawer-link { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 11px; border: 0; border-radius: 12px; background: transparent; color: var(--ink-2); padding: 0 12px; text-align: left; }
-.drawer-link { margin-top: 6px; }
-.drawer-link:active { background: var(--soft); }
-.drawer-link.active, .drawer-link.active svg { color: var(--accent-ink); }
-.drawer-link.active span { font-weight: 600; }
-.drawer-search { display: flex; height: 40px; flex: 0 0 auto; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-top: 12px; padding: 0 12px; color: var(--muted); }
+.drawer-search { display: flex; height: 40px; flex: 0 0 auto; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-top: 6px; padding: 0 12px; color: var(--muted); }
 .drawer-search:focus-within { border-color: var(--focus); }
 .drawer-search input { min-width: 0; height: 100%; flex: 1; border: 0; background: transparent; color: var(--ink); font-size: 14px; }
 .drawer-search input:focus-visible { outline: 0; }
 .drawer-search input::placeholder { color: var(--placeholder); }
-.drawer-works { min-height: 0; flex: 1; overflow-y: auto; margin-top: 8px; scrollbar-width: none; }
+.drawer-works { min-height: 0; flex: 1; overflow-y: auto; margin-top: 4px; scrollbar-width: none; }
 .drawer-works::-webkit-scrollbar { display: none; }
 .drawer-empty { margin: 18px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 .drawer-row { display: flex; min-height: 58px; align-items: stretch; overflow: hidden; border-radius: 13px; user-select: none; -webkit-touch-callout: none; }
-.drawer-row:active { background: var(--soft); }
+.drawer-row:active, .drawer-row.active { background: var(--accent-soft); }
+.drawer-row.active .drawer-icon { background: var(--accent); color: var(--on-accent); }
+.drawer-row.active .drawer-row-copy strong { color: var(--accent-ink); }
 .drawer-row-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 11px; border: 0; background: transparent; padding: 8px 6px 8px 8px; text-align: left; }
 .drawer-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 13px; background: var(--tone-bg); color: var(--tone-ink); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }

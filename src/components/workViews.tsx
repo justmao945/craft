@@ -13,17 +13,18 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
 /** One Gift in the drawer: a tap runs an available Gift; a hold opens the sheet that manages the
  *  installed release and the development project independently. A Gift still under development is
  *  disabled for direct entry, while its management sheet stays available. */
-export function WorkRow({ icon: Icon, tone, name, status, working, disabled, onOpen, onManage }: {
+export function WorkRow({ icon: Icon, tone, name, status, working, disabled, active, onOpen, onManage }: {
   icon: LucideIcon
   tone: string
   name: string
   status: string
   working?: { text: string; waiting: boolean }
   disabled?: boolean
+  active?: boolean
   onOpen: () => void
   onManage?: () => void
 }) {
-  return <div className={`drawer-row${disabled ? ' disabled' : ''}`}
+  return <div className={`drawer-row${disabled ? ' disabled' : ''}${active ? ' active' : ''}`}
     onContextMenu={onManage ? (event) => { event.preventDefault(); onManage() } : undefined}>
     <button className="drawer-row-main" onClick={onOpen} disabled={disabled}>
       <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
@@ -35,15 +36,14 @@ export function WorkRow({ icon: Icon, tone, name, status, working, disabled, onO
   </div>
 }
 
-/** A tile of the composer's plus panel: a work quick access opens (a Gift's newest build, or a Square
- *  work installed on first use), or an action such as attaching an image. `active` lights the tile. */
-export type QuickEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void; active?: boolean }
+/** A tile of the composer's plus panel, such as attaching or capturing an image. */
+export type ActionEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void }
 
-/** Tiles of one group, four to a row. */
-export function QuickGrid({ entries, onPick }: { entries: QuickEntry[]; onPick: () => void }) {
-  return <div className="quick-grid">
-    {entries.map(({ key, Icon, tone, name, run, active }) => <button className={`quick-item ${active ? 'active' : ''}`} key={key} onClick={() => { onPick(); run() }}>
-      <span className={`quick-item-icon tone-${tone}`}><Icon size={24} /></span>
+/** Action tiles, four to a row. */
+export function ActionGrid({ entries, onPick }: { entries: ActionEntry[]; onPick: () => void }) {
+  return <div className="action-grid">
+    {entries.map(({ key, Icon, tone, name, run }) => <button className="action-item" key={key} onClick={() => { onPick(); run() }}>
+      <span className={`action-item-icon tone-${tone}`}><Icon size={24} /></span>
       <span>{name}</span>
     </button>)}
   </div>

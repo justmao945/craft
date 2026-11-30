@@ -222,6 +222,16 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void readTodo(PluginCall call) {
+        AssistantBridge.readTodo(store, call);
+    }
+
+    @PluginMethod
+    public void writeTodo(PluginCall call) {
+        AssistantBridge.writeTodo(store, call);
+    }
+
+    @PluginMethod
     public void getSession(PluginCall call) {
         AssistantBridge.getSession(store, call);
     }

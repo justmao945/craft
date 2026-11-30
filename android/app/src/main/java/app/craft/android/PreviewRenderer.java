@@ -1,0 +1,230 @@
+package app.craft.android;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.util.Base64OutputStream;
+import android.view.View;
+import android.webkit.ConsoleMessage;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.WebSettingsCompat;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** One Gift page, either attached to PreviewActivity or kept off-screen for agent debugging. */
+final class PreviewRenderer {
+    interface StringCallback {
+        void onResult(String value);
+    }
+
+    private static final String BASE_URL = "https://craft.local/";
+    private static final int MAX_LOGS = 500;
+    private static final int SCREENSHOT_MAX_EDGE = 1280;
+    private static final int SCREENSHOT_JPEG_QUALITY = 82;
+
+    final Context context;
+    private final CraftStore store;
+    private final WebView webView;
+    private final Object logLock = new Object();
+    private final ArrayList<String> logs = new ArrayList<>();
+    private final ArrayDeque<Runnable> readyOperations = new ArrayDeque<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean pageReady;
+    String giftId;
+    String environment;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    PreviewRenderer(Context context, WebView webView, CraftStore store) {
+        this.context = context;
+        this.webView = webView;
+        this.store = store;
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setLoadsImagesAutomatically(true);
+        webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                addLog(formatConsole(message));
+                return true;
+            }
+        });
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // React commits after the page's scripts; a main-loop turn includes that commit.
+                mainHandler.post(() -> {
+                    layoutForScreenshot();
+                    pageReady = true;
+                    flushReady();
+                });
+            }
+        });
+    }
+
+    /** Loads a stored build, or the error page when its pointer or files are missing. */
+    void load(String giftId, String environment) {
+        this.giftId = giftId;
+        this.environment = environment;
+        pageReady = false;
+        synchronized (logs) {
+            logs.clear();
+        }
+        CraftStore.Build build;
+        try {
+            build = store.getBuildFor(giftId, environment);
+        } catch (Exception e) {
+            String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
+            addLog("[preview] " + message);
+            webView.loadDataWithBaseURL(BASE_URL, PreviewHtml.error(this, message), "text/html", "utf-8", null);
+            return;
+        }
+        webView.loadDataWithBaseURL(BASE_URL, PreviewHtml.build(this, build), "text/html", "utf-8", null);
+    }
+
+    /** UI-thread capture. An off-screen page is laid out at display size before it is drawn. */
+    void captureScreenshot(StringCallback callback) {
+        whenReady(() -> {
+            layoutForScreenshot();
+            int width = webView.getWidth();
+            int height = webView.getHeight();
+            if (width <= 0 || height <= 0) {
+                callback.onResult(null);
+                return;
+            }
+            Bitmap rendered = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Bitmap scaled = null;
+            try {
+                Canvas canvas = new Canvas(rendered);
+                webView.draw(canvas);
+                scaled = scaleForScreenshot(rendered);
+                if (scaled != rendered) rendered.recycle();
+                callback.onResult("data:image/jpeg;base64," + encodeJpegBase64(scaled));
+            } finally {
+                if (scaled != null && scaled != rendered) scaled.recycle();
+                rendered.recycle();
+            }
+        });
+    }
+
+    /** UI-thread JS evaluation; queued until the page and its first frame are ready. */
+    void evaluateJs(String script, StringCallback callback) {
+        whenReady(() -> webView.evaluateJavascript(script, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                callback.onResult(value);
+            }
+        }));
+    }
+
+    List<String> getLogsSnapshot() {
+        synchronized (logLock) {
+            return new ArrayList<>(logs);
+        }
+    }
+
+    void destroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        readyOperations.clear();
+        webView.destroy();
+    }
+
+    private void layoutForScreenshot() {
+        // The visible Activity's layout owns its WebView; only an unattached page needs one.
+        if (webView.isAttachedToWindow()) return;
+        int width = webView.getWidth();
+        int height = webView.getHeight();
+        if (width <= 0) width = context.getResources().getDisplayMetrics().widthPixels;
+        if (height <= 0) height = context.getResources().getDisplayMetrics().heightPixels;
+        if (width <= 0 || height <= 0) return;
+        webView.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        webView.layout(0, 0, width, height);
+    }
+
+    private void whenReady(Runnable operation) {
+        if (pageReady) {
+            operation.run();
+        } else {
+            readyOperations.add(operation);
+        }
+    }
+
+    private void flushReady() {
+        while (!readyOperations.isEmpty()) readyOperations.removeFirst().run();
+    }
+
+    private static Bitmap scaleForScreenshot(Bitmap source) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        int longest = Math.max(width, height);
+        if (longest <= SCREENSHOT_MAX_EDGE) return source;
+        float scale = SCREENSHOT_MAX_EDGE / (float) longest;
+        return Bitmap.createScaledBitmap(source, Math.max(1, Math.round(width * scale)),
+                Math.max(1, Math.round(height * scale)), true);
+    }
+
+    private static String encodeJpegBase64(Bitmap bitmap) {
+        ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+        Base64OutputStream base64 = new Base64OutputStream(encoded, Base64.NO_WRAP);
+        try {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, SCREENSHOT_JPEG_QUALITY, base64);
+        } finally {
+            try {
+                base64.close();
+            } catch (IOException ignored) {
+                // A ByteArrayOutputStream cannot fail to close.
+            }
+        }
+        try {
+            return encoded.toString(StandardCharsets.US_ASCII.name());
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException("US-ASCII is always supported", e);
+        }
+    }
+
+    void addLog(String line) {
+        synchronized (logLock) {
+            if (logs.size() >= MAX_LOGS) logs.remove(0);
+            logs.add(line);
+        }
+    }
+
+    private String formatConsole(ConsoleMessage message) {
+        ConsoleMessage.MessageLevel level = message.messageLevel();
+        String levelName = level == null ? "log" : level.toString().toLowerCase(Locale.US);
+        String line = "[" + levelName + "] " + (message.message() == null ? "" : message.message());
+        if (level == ConsoleMessage.MessageLevel.ERROR && message.sourceId() != null && !message.sourceId().isEmpty()) {
+            line += " (" + shortSource(message.sourceId()) + ":" + message.lineNumber() + ")";
+        }
+        return line;
+    }
+
+    private static String shortSource(String sourceId) {
+        int slash = Math.max(sourceId.lastIndexOf('/'), sourceId.lastIndexOf('\\'));
+        return slash >= 0 ? sourceId.substring(slash + 1) : sourceId;
+    }
+}

@@ -1,11 +1,11 @@
-import { BookOpen, Check, ChevronRight, Lightbulb, LoaderCircle, NotebookPen, Rocket, Square, Volume2 } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Lightbulb, ListTodo, LoaderCircle, NotebookPen, Rocket, Square, Volume2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
 import { appearanceOf, giftStatus, statusText } from '../giftPresentation'
+import type { Gift, TodoItem } from '../types'
 import type { MessageKey, Translator } from '../i18n'
-import type { Gift } from '../types'
 import { Markdown } from './Markdown'
 import { CraftMark, WorkCard } from './workViews'
 
@@ -183,12 +183,20 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
     void loadOlder()
   }
 
+  const plan = active.todos.length > 0 && <section className="plan-card" aria-label={t('todo.title')}>
+    <header><ListTodo size={16} /><strong>{t('todo.title')}</strong><span>{active.todos.filter((item) => item.status === 'completed').length}/{active.todos.length}</span></header>
+    <div>{active.todos.map((item: TodoItem) => <div className={`plan-item ${item.status}`} key={item.id}>
+      <span className="plan-state">{item.status === 'completed' ? <Check size={13} /> : item.status === 'in_progress' ? <LoaderCircle className="spin" size={13} /> : <i />}</span>
+      <span>{item.content}</span>
+    </div>)}</div>
+  </section>
   return <section className="conversation-wrap">
     <div ref={conversationRef} className={`conversation ${isWelcome ? 'welcome-conversation' : ''}`} onScroll={onConversationScroll}>
       {isWelcome ? <div className="welcome">
         <CraftMark size="large" />
         <h1>{t('welcome.generalTitle')}</h1>
         <p>{t('welcome.generalSubtitle')}</p>
+        {plan}
         <p className="suggestion-label">{t('welcome.generalSuggestions')}</p>
         <div className="suggestion-list">
           {generalSuggestions.map(({ key, icon: Icon, prompt }) => <button className="suggestion" key={key} onClick={() => onSuggestion(t(prompt))}>
@@ -196,6 +204,7 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
           </button>)}
         </div>
       </div> : <div className="message-list">
+        {plan}
         {(active.hasOlder || active.loadingOlder) && <div className="older-slot" aria-hidden="true">
           {active.loadingOlder
             ? <LoaderCircle className="spin" size={15} />

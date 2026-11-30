@@ -70,12 +70,15 @@ export interface ChatMessage {
   giftId?: string
 }
 
+/** One step of an agent's persistent task plan. */
+export interface TodoItem {
+  id: string
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
 /** App-level UI session: what to restore on cold start. */
 export interface SessionState {
   /** Unsent assistant composer text under conversations.ts's general key. */
   drafts: Record<string, string>
-  /** Gift id → when it was first opened. Set once, so the recent works keep their order. */
-  opened?: Record<string, number>
-  /** Works the user keeps in quick access, in the order they were added: Gift ids. */
-  pinned?: string[]
 }

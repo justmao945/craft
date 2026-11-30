@@ -3,11 +3,4 @@
     <string name="app_name">Craft</string>
     <string name="title_activity_main">Craft</string>
     <string name="preview_back">Back</string>
-    <string name="preview_menu">Menu</string>
-    <string name="preview_pin">Add to quick access</string>
-    <string name="preview_unpin">Remove from quick access</string>
-    <string name="preview_pinned">Added to quick access</string>
-    <string name="preview_unpinned">Removed from quick access</string>
-    <string name="preview_uninstall">Uninstall</string>
-    <string name="preview_uninstall_confirm">Tap again to uninstall</string>
 </resources>

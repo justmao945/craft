@@ -82,21 +82,21 @@ function toProviderMessage(message: ModelMessage): ModelMessage {
 
 /** Adds a generated manifest to the wire system prompt so capability answers use this request's
  *  actual tools, never a stale hard-coded list or an assistant's earlier claim in the history. */
-function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolList): ModelMessage[] {
+function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolList, plan?: string): ModelMessage[] {
   const wire = messages.map(toProviderMessage)
   const system = wire[0]
   if (system?.role !== 'system' || typeof system.content !== 'string') return wire
   const manifest = activeTools.map((tool) => `- ${tool.function.name}: ${tool.function.description}`).join('\n')
   wire[0] = {
     ...system,
-    content: `${system.content}\n\n<available_tools>\nThis is the complete, current tool list, generated from the tools attached to this request. Total tools: ${activeTools.length}. When asked what tools or capabilities you have, answer from this list and use this total instead of recounting; ignore earlier claims about tool availability.\n${manifest}\n</available_tools>`,
+    content: `${system.content}\n\n<available_tools>\nThis is the complete, current tool list, generated from the tools attached to this request. Total tools: ${activeTools.length}. When asked what tools or capabilities you have, answer from this list and use this total instead of recounting; ignore earlier claims about tool availability.\n${manifest}\n</available_tools>${plan ? `\n\n<todo>\nCurrent shared task plan. Keep it current with the todo tool after verified steps; never infer progress from old messages.\n${plan}\n</todo>` : ''}`,
   }
   return wire
 }
 
-function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, stream: boolean) {
+function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, stream: boolean, plan?: string) {
   return {
-    model: config.model, messages: messagesWithToolManifest(messages, activeTools), reasoning_effort: config.reasoningEffort,
+    model: config.model, messages: messagesWithToolManifest(messages, activeTools, plan), reasoning_effort: config.reasoningEffort,
     ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
     ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
   }
@@ -116,7 +116,7 @@ async function modelError(status: number, payload: unknown): Promise<Error> {
  * chat shows the reply as it is written. When fetch cannot even start (CORS, no streaming stack)
  * the request never reached the provider and the native one-shot request answers instead.
  */
-export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl): Promise<AssistantMessage> {
+export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
   // Unlike CapacitorHttp, fetch cancels for real: stop aborts the request itself.
@@ -127,13 +127,13 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     response = await fetch(config.baseUrl, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody(config, messages, activeTools, true)),
+      body: JSON.stringify(requestBody(config, messages, activeTools, true, plan)),
       signal: controller.signal,
     })
   } catch {
     clearInterval(timer)
     if (control.aborted()) throw new Error(STOP_MESSAGE)
-    return requestBuffered(config, messages, activeTools, usage, control)
+    return requestBuffered(config, messages, activeTools, usage, control, plan)
   }
   try {
     if (response.status < 200 || response.status >= 300) throw await modelError(response.status, await response.json())
@@ -189,7 +189,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
 }
 
 /** The native one-shot request, used when WebView fetch cannot start. */
-async function requestBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl): Promise<AssistantMessage> {
+async function requestBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
   // CapacitorHttp bypasses WebView CORS and keeps all traffic on the native stack.
@@ -198,7 +198,7 @@ async function requestBuffered(config: AgentConfig, messages: ModelMessage[], ac
   const httpPromise = CapacitorHttp.post({
     url: config.baseUrl,
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-    data: requestBody(config, messages, activeTools, false),
+    data: requestBody(config, messages, activeTools, false, plan),
   })
   const { promise: stopPromise, reject: rejectStop } = Promise.withResolvers<never>()
   const timer = setInterval(() => {

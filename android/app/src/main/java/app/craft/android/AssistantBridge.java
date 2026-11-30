@@ -257,6 +257,31 @@ final class AssistantBridge {
         }
     }
 
+    static void readTodo(CraftStore store, PluginCall call) {
+        try {
+            String key = nonBlankString(call, "key", "key").trim();
+            call.resolve(new JSObject().put("items", store.readTodo(key)));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        } catch (Exception e) {
+            call.reject("Could not read todo plan: " + e.getMessage(), e);
+        }
+    }
+
+    static void writeTodo(CraftStore store, PluginCall call) {
+        try {
+            String key = nonBlankString(call, "key", "key").trim();
+            JSONArray items = call.getData().optJSONArray("items");
+            if (items == null) throw new IllegalArgumentException("items is required");
+            store.writeTodo(key, items);
+            call.resolve(new JSObject().put("items", items));
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        } catch (Exception e) {
+            call.reject("Could not save todo plan: " + e.getMessage(), e);
+        }
+    }
+
     static void getSession(CraftStore store, PluginCall call) {
         try {
             call.resolve(new JSObject().put("json", store.readSession()));

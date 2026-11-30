@@ -1,5 +1,5 @@
 import { generalStore } from '../native/craft'
-import { messageText } from './context'
+import { dialogueBlocks } from './context'
 import type { ModelMessage } from './context'
 
 /** System ICU word segmentation, with a regex fallback for older WebViews. */
@@ -14,18 +14,12 @@ export function memoryTerms(input: string): string[] {
   return [...new Set(tokens)].filter(Boolean)
 }
 
-/** Searchable text of a model event; Gift events are never passed here for long-term indexing. */
+/** Index user requests and visible assistant replies; tools, reasoning and reminders are transient. */
 export function memoryForModels(models: ModelMessage[]): { role: string; text: string; terms: string[] } | undefined {
-  const meaningful = models.filter((message) => message.role !== 'latest_reminder')
-  const text = meaningful.flatMap((message) => {
-    const content = messageText(message)
-    const calls = message.role === 'assistant'
-      ? message.tool_calls?.map((call) => `${call.function.name}(${call.function.arguments})`).join('\n') ?? ''
-      : ''
-    return [[content, calls].filter(Boolean).join('\n')]
-  }).filter(Boolean).join('\n')
+  const dialogue = models.filter((message) => message.role === 'user' || message.role === 'assistant')
+  const text = dialogueBlocks(dialogue).join('\n')
   if (!text) return undefined
-  return { role: meaningful[0]?.role ?? 'event', text, terms: memoryTerms(text) }
+  return { role: dialogue[0]?.role ?? 'event', text, terms: memoryTerms(text) }
 }
 
 /** SQLite FTS4 performs OR recall; native matchinfo computes BM25 and keeps only the best hits. */

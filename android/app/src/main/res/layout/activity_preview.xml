@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The preview window: a bar that goes back and offers a menu, over the Gift's WebView.
-     Colours are applied by PreviewActivity.applyBarTheme, since the window lives through a
-     system theme change and inflated values would stay behind. -->
+<!-- The preview window: a back bar over the Gift's WebView. Colours are applied by
+     PreviewActivity.applyBarTheme, which follows system theme changes. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/preview_root"
     android:layout_width="match_parent"
@@ -37,14 +36,6 @@
             android:textFontWeight="600"
             android:textSize="16sp" />
 
-        <ImageButton
-            android:id="@+id/preview_menu"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/preview_menu"
-            android:padding="8dp"
-            android:src="@drawable/ic_preview_menu" />
     </LinearLayout>
 
     <WebView

@@ -7,6 +7,7 @@ import android.os.Environment;
 
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -28,7 +29,8 @@ import java.util.List;
  *   Documents/Craft/<giftId>/draft.json               { buildId }
  *   Documents/Craft/<giftId>/release.json             { buildId }
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
- *   Documents/Craft/session.json                     UI session: { conversation, drafts, opened, pinned }
+ *   Documents/Craft/session.json                     UI session: { drafts }
+ *   Documents/Craft/todos.json                      shared task plans keyed by conversation or Gift id
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
  * Layers: a Square bundle is an installable package; release.json + builds/<id> are the installed
@@ -60,6 +62,8 @@ public class CraftStore {
     static final String RELEASE_POINTER = "release.json";
     static final String AGENT_CONFIG_FILE = "agent-config.json";
     static final String SESSION_FILE = "session.json";
+    /** Plans keyed by assistant conversation or Gift id, outside model context and memory. */
+    static final String TODO_FILE = "todos.json";
     /** Per-Gift development model context; JSONL, one model message batch per line. */
     static final String MODEL_CONTEXT_FILE = "context.jsonl";
     static final String META_FILE = "meta.json";
@@ -330,6 +334,14 @@ public class CraftStore {
 
     public synchronized void writeSession(String json) throws IOException, JSONException {
         stateFiles.writeSession(json);
+    }
+
+    public synchronized JSONArray readTodo(String key) throws IOException, JSONException {
+        return stateFiles.readTodo(key);
+    }
+
+    public synchronized void writeTodo(String key, JSONArray items) throws IOException, JSONException {
+        stateFiles.writeTodo(key, items);
     }
 
     // ------------------------------------------------------------ snapshots

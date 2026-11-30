@@ -1,13 +1,12 @@
-import { AgentRuntime, AWAITING_PREVIEW_STATUS } from './agent/AgentRuntime'
-import { STOP_MESSAGE } from './agent/modelClient'
+import { AgentRuntime } from './agent/AgentRuntime'
 import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/contracts'
 import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
 import { assistantContextStore, giftContextStore } from './agent/contextStore'
 import type { ModelContextStore } from './agent/contextStore'
-import { appActive, onAppActiveChange } from './foreground'
 import { generalStore, preview } from './native/craft'
-import type { ChatMessage, Gift } from './types'
+import type { ChatMessage, Gift, TodoItem } from './types'
+import { readTodo, writeTodo } from './agent/plan'
 
 export const GENERAL_KEY = '__general__'
 export const NEW_GIFT_KEY = '__new__'
@@ -41,14 +40,12 @@ export class Conversation {
   hasOlder = false
   loadingOlder = false
   status = ''
+  /** The persistent shared task plan; never appended to model context or memory. */
+  todos: TodoItem[] = []
   /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
   liveText = ''
   busy = false
   confirmation: Confirmation | undefined
-  /** Its screen is the one on show. */
-  visible = false
-
-  private readonly previewWaiters = new Set<() => void>()
   private readonly outbox: string[] = []
   private history: Promise<void> | undefined
   private firstSeq: number | undefined
@@ -76,9 +73,14 @@ export class Conversation {
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
     },
-    onGiftSelected: (gift) => {
+    onGiftSelected: async (gift) => {
+      const previousKey = this.key
       this.gift = gift
       this.contextStore = giftContextStore(gift.id)
+      if (this.todos.length) {
+        await writeTodo(this.key, this.todos)
+        await writeTodo(previousKey, [])
+      }
       this.owner.bound(this, gift)
       this.owner.general().showWork(gift)
       this.emit()
@@ -89,7 +91,11 @@ export class Conversation {
     onContext: async (jsonl, lastSeq) => {
       await this.contextStore?.save(jsonl, lastSeq)
     },
-    beforePreview: () => this.awaitPreviewable(),
+    onTodo: async (items) => {
+      await writeTodo(this.key, items)
+      this.todos = items
+      this.emit()
+    },
     onWork: (action, brief, gift) => this.owner.work(action, brief, gift),
     onWorkOpened: (gift) => this.owner.general().showWork(gift),
     onManageGift: (gift, layer) => this.owner.manageGift(gift, layer),
@@ -120,6 +126,7 @@ export class Conversation {
   /** Only the assistant has persisted UI messages; Gift work reports live in the assistant chat. */
   load(): Promise<void> {
     this.history ??= (async () => {
+      this.todos = await readTodo(this.key)
       if (!this.isGeneral) return
       const page = await generalStore.page(undefined, 50)
       this.messages = page.messages
@@ -277,15 +284,6 @@ export class Conversation {
     return operation.then(() => seq)
   }
 
-  setVisible(visible: boolean): void {
-    this.visible = visible
-    this.resumePreview()
-  }
-
-  /** The app came back to the front: a waiting preview may now open. */
-  appInFront(): void {
-    this.resumePreview()
-  }
 
   /** A deleted Gift takes its conversation with it; a pending question counts as declined. */
   discard(): void {
@@ -323,37 +321,6 @@ export class Conversation {
     return this.runtimeReady
   }
 
-  /**
-   * A preview takes the whole screen. The assistant opens one only while it is on show; a
-   * background work session may open one whenever Craft is in front. A stop ends the wait.
-   */
-  private async awaitPreviewable(): Promise<void> {
-    if (appActive() && (this.visible || !this.isGeneral)) return
-    const previous = this.status
-    const { promise, resolve } = Promise.withResolvers<void>()
-    this.previewWaiters.add(resolve)
-    this.status = AWAITING_PREVIEW_STATUS
-    this.emit()
-    const stopped = setInterval(() => {
-      if (this.stopRequested) resolve()
-    }, 200)
-    try {
-      await promise
-    } finally {
-      clearInterval(stopped)
-      this.previewWaiters.delete(resolve)
-      this.status = previous
-      this.emit()
-    }
-    if (this.stopRequested) throw new Error(STOP_MESSAGE)
-  }
-
-  private resumePreview(): void {
-    if (!(appActive() && (this.visible || !this.isGeneral))) return
-    const waiters = [...this.previewWaiters]
-    this.previewWaiters.clear()
-    waiters.forEach((resolve) => resolve())
-  }
 }
 
 export class Conversations {
@@ -366,9 +333,6 @@ export class Conversations {
   /** How the app hears what an agent did; connected once the app is mounted. */
   private host: ConversationHost | undefined
 
-  constructor() {
-    onAppActiveChange(() => this.items.forEach((conversation) => conversation.appInFront()))
-  }
 
   connect(host: ConversationHost): void {
     this.host = host
@@ -403,6 +367,7 @@ export class Conversations {
   remove(key: string): void {
     this.items.get(key)?.discard()
     this.items.delete(key)
+    void writeTodo(key, []).catch((error: unknown) => console.error('Could not clear todo plan', error))
     this.changed()
   }
 
@@ -426,10 +391,15 @@ export class Conversations {
   workFinished(gift: Gift): void {
     const conversation = this.peek(gift.id)
     const report = conversation?.messages.slice().reverse().find((message) => message.role === 'assistant')?.text
-    if (!report) return
+    if (!report || !conversation) return
+    const todos = conversation.todos
+    const remaining = todos.filter((item) => item.status !== 'completed')
+    const progress = todos.length
+      ? `\n\nTask plan: ${todos.length - remaining.length}/${todos.length} completed.${remaining.length ? ` Remaining: ${remaining.map((item) => item.content).join('; ')}` : ''}`
+      : ''
     const general = this.general()
     general.showStatus('')
-    this.reportDelivery = this.reportDelivery.then(() => general.receiveWorkReport(gift, report)).catch((error: unknown) => {
+    this.reportDelivery = this.reportDelivery.then(() => general.receiveWorkReport(gift, report + progress)).catch((error: unknown) => {
       general.append('assistant', `Could not deliver ${gift.name}'s work report: ${error instanceof Error ? error.message : String(error)}`)
     })
   }

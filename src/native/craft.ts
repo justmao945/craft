@@ -1,7 +1,5 @@
-import type { PluginListenerHandle } from '@capacitor/core'
 import { registerPlugin } from '@capacitor/core'
-import { previewOpened } from '../foreground'
-import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, Workspace } from '../types'
+import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../types'
 
 export interface ConversationEventInput {
   id: string
@@ -69,6 +67,8 @@ export interface CraftStorePlugin {
   writeGeneralFile(options: { path: string; content: string }): Promise<{ ok: boolean }>
   searchGeneralMemory(options: { terms: string[]; limit: number }): Promise<{ results: MemorySearchHit[] }>
   readGeneralMemory(options: { seq: number; limit: number }): Promise<{ events: MemoryEvent[] }>
+  readTodo(options: { key: string }): Promise<{ items: TodoItem[] }>
+  writeTodo(options: { key: string; items: TodoItem[] }): Promise<{ items: TodoItem[] }>
   writeGeneralMemory(options: { id?: string; text: string; terms: string[] }): Promise<{ note: MemoryNote; updated: boolean }>
   listGeneralMemoryNotes(): Promise<{ notes: MemoryNote[] }>
   removeGeneralMemory(options: { id: string }): Promise<{ ok: boolean }>
@@ -89,19 +89,15 @@ export interface Inspection {
 }
 
 export interface CraftPreviewPlugin {
-  openDraft(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
-  openRelease(options: { giftId: string; title: string }): Promise<{ ok: boolean }>
+  openDraft(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
+  openRelease(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
   logs(options?: Record<string, never>): Promise<{ logs: string[] }>
-  /** Choices made in the preview window's menu for the Gift `giftId`: quick access or uninstall. */
-  addListener(eventName: 'previewAction', listener: (action: PreviewAction) => void): Promise<PluginListenerHandle>
 }
-
-export type PreviewAction = { action: 'pin' | 'unpin' | 'uninstall'; giftId: string }
 
 /** The two native plugins. */
 export const bridge = {
@@ -299,18 +295,12 @@ export const generalStore = {
   },
 }
 
-/** The preview covers this window once open; foreground.ts keeps that apart from the user leaving the app. */
-async function openPreview(open: () => Promise<{ ok: boolean }>): Promise<void> {
-  await open()
-  previewOpened()
-}
-
 export const preview = {
-  async openDraft(giftId: string, title: string): Promise<void> {
-    await openPreview(() => bridge.preview.openDraft({ giftId, title }))
+  async openDraft(giftId: string, title: string, background = false): Promise<void> {
+    await bridge.preview.openDraft({ giftId, title, background })
   },
-  async openRelease(giftId: string, title: string): Promise<void> {
-    await openPreview(() => bridge.preview.openRelease({ giftId, title }))
+  async openRelease(giftId: string, title: string, background = false): Promise<void> {
+    await bridge.preview.openRelease({ giftId, title, background })
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})

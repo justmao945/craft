@@ -1,5 +1,5 @@
 import { Blocks } from 'lucide-react'
-import { AGENT_ROUND_STATUS_PREFIX, AWAITING_PREVIEW_STATUS, SUBAGENT_STATUS_PREFIX } from './agent/AgentRuntime'
+import { AGENT_ROUND_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './agent/AgentRuntime'
 import { COMPACTION_STATUS } from './agent/context'
 import type { Conversation } from './conversations'
 import { isMessageKey } from './i18n'
@@ -43,7 +43,11 @@ export function statusText(status: string, t: Translator): string {
 export function workingLabel(conversation: Conversation, t: Translator): { text: string; waiting: boolean } | undefined {
   if (!conversation.busy) return undefined
   if (conversation.confirmation) return { text: t('status.awaitingConfirm'), waiting: true }
-  if (conversation.status === AWAITING_PREVIEW_STATUS) return { text: t('status.awaiting_preview'), waiting: true }
+  const current = conversation.todos.find((item) => item.status === 'in_progress') ?? conversation.todos.find((item) => item.status === 'pending')
+  if (current) {
+    const completed = conversation.todos.filter((item) => item.status === 'completed').length
+    return { text: `${completed}/${conversation.todos.length} · ${current.content}`, waiting: false }
+  }
   return { text: statusText(conversation.status, t), waiting: false }
 }
 

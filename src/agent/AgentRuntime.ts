@@ -18,12 +18,11 @@ import { noProject, resolveGift } from './gifts'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import type { ToolArguments } from './tools'
 import type { AgentHooks } from './contracts'
+import { GENERAL_PLAN_KEY, NEW_GIFT_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
-/** Status of a run waiting for Craft to come back before it may open a preview. */
-export const AWAITING_PREVIEW_STATUS = 'awaiting_preview'
 
 /** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
 function isContextOverflow(error: unknown): boolean {
@@ -57,9 +56,6 @@ export class AgentRuntime {
   private subagentRunning = false
   /** The Gift the running subagent works on; every Gift-scoped call it makes is its own. */
   private subagentGift: Gift | undefined
-  /** Cumulative file operations for the omp-style <files> section in compaction notes. */
-  private readonly filesRead = new Set<string>()
-  private readonly filesModified = new Set<string>()
 
   /** omp-style user abort: stop the active run (nested subagents included) at the next round boundary. */
   abort(): void {
@@ -152,9 +148,10 @@ export class AgentRuntime {
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
       await this.compactIfNeeded(messages, usage, triggerTokens)
+      const plan = todoPrompt(await readTodo(this.planKey()))
       this.hooks.onStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
-      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens)
+      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, plan)
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
       if (!assistant.tool_calls?.length) return assistant
@@ -200,23 +197,23 @@ export class AgentRuntime {
    * (output/context cap), compact locally (no model call involved) and retry once. Without
    * progress — nothing archivable — the original failure or truncated message stands.
    */
-  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number): Promise<AssistantMessage> {
+  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, plan?: string): Promise<AssistantMessage> {
     // A subagent's partial report is not chat content; only the main conversation streams deltas.
     const control: RequestControl = {
       aborted: () => this.abortRequested,
       onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
     }
     try {
-      const assistant = await requestAssistant(config, messages, activeTools, usage, control)
+      const assistant = await requestAssistant(config, messages, activeTools, usage, control, plan)
       if (usage.finishReason !== 'length') return assistant
       if (await this.compactIfNeeded(messages, usage, triggerTokens, true)) {
-        return await requestAssistant(config, messages, activeTools, usage, control)
+        return await requestAssistant(config, messages, activeTools, usage, control, plan)
       }
       return assistant
     } catch (error) {
       if (!isContextOverflow(error)) throw error
       if (!(await this.compactIfNeeded(messages, usage, triggerTokens, true))) throw error
-      return await requestAssistant(config, messages, activeTools, usage, control)
+      return await requestAssistant(config, messages, activeTools, usage, control, plan)
     }
   }
 
@@ -229,31 +226,14 @@ export class AgentRuntime {
     if (!force && contextChars(earlier) < MIN_COMPACTION_CHARS) return false
     usage.promptTokens = 0
     this.hooks.onStatus(COMPACTION_STATUS)
-    const files = this.fileOperationLines()
     const recall = this.mode === 'general'
-      ? ' Earlier events remain in SQLite; use memory search/read to recall exact details.'
-      : ' Earlier model messages are represented by this digest; current sources and snapshots remain on disk.'
-    const note = `[Context compacted] ${earlier.length} earlier messages are summarized below.${recall}`
-      + (files.length ? `\n\n<files>\n${files.join('\n')}\n</files>` : '')
-      + `\n\n<context-digest>\n${summarizeContext(earlier)}\n</context-digest>`
+      ? ' Earlier events remain in SQLite; use memory search/read to recall exact dialogue.'
+      : ' Current sources and snapshots remain on disk.'
+    const note = `[Context compacted] Earlier conversation is summarized below; only user and assistant dialogue is retained.${recall}\n\n<context-digest>\n${summarizeContext(earlier)}</context-digest>`
     messages.splice(1, cut - 1, { role: 'user', content: note })
     return true
   }
 
-  /** omp-style cumulative file-operation list: (Read) never modified, (Write) modified unread, (RW) both. */
-  private fileOperationLines(): string[] {
-    const paths = [...new Set([...this.filesRead, ...this.filesModified])].sort()
-    const lines: string[] = []
-    for (const path of paths) {
-      if (lines.length >= 20) {
-        lines.push(`[…${paths.length - 20} files elided…]`)
-        break
-      }
-      const modified = this.filesModified.has(path)
-      lines.push(`${path} (${modified ? this.filesRead.has(path) ? 'RW' : 'Write' : 'Read'})`)
-    }
-    return lines
-  }
 
   private async runSubagent(task: string, config: AgentConfig, gift: Gift): Promise<unknown> {
     const messages: ModelMessage[] = [
@@ -302,7 +282,6 @@ export class AgentRuntime {
           case 'read': {
             const path = stringArgument(args, 'path')
             const content = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
-            this.filesRead.add(path)
             return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
           }
           case 'write': {
@@ -310,7 +289,6 @@ export class AgentRuntime {
             const content = stringArgument(args, 'content', true)
             if (target.giftId) await giftStore.writeFile(target.giftId, path, content)
             else await generalStore.writeFile(path, content)
-            this.filesModified.add(path)
             return { ok: true, path, workspace: target.name }
           }
           case 'edit': {
@@ -319,7 +297,6 @@ export class AgentRuntime {
             const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
             if (target.giftId) await giftStore.writeFile(target.giftId, path, edit.content)
             else await generalStore.writeFile(path, edit.content)
-            this.filesModified.add(path)
             return { ok: true, path, workspace: target.name, replacements: edit.replacements }
           }
           default:
@@ -334,24 +311,33 @@ export class AgentRuntime {
       case 'preview':
         switch (stringArgument(args, 'action')) {
           case 'inspect':
-            return this.withPreview(() => preview.inspect())
+            return preview.inspect()
           case 'screenshot':
-            return this.withPreview(() => preview.screenshot())
+            return preview.screenshot()
           case 'click':
-            return this.withPreview(async () => {
-              await preview.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
-              return { ok: true }
-            })
+            await preview.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
+            return { ok: true }
           case 'input':
-            return this.withPreview(async () => {
-              await preview.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
-              return { ok: true }
-            })
+            await preview.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
+            return { ok: true }
           case 'logs':
-            return this.withPreview(async () => ({ logs: await preview.logs() }))
+            return { logs: await preview.logs() }
           default:
             throw new Error('Unknown preview action')
         }
+      case 'todo': {
+        const action = stringArgument(args, 'action')
+        if (action !== 'read' && action !== 'write') throw new Error('Unknown todo action')
+        const named = this.mode === 'general' && args.gift !== undefined ? await resolveGift(stringArgument(args, 'gift')) : undefined
+        if (action === 'write' && this.mode === 'general' && args.gift !== undefined) {
+          throw new Error('The assistant only reads Gift plans; use work send to change one')
+        }
+        const key = named?.id ?? this.planKey()
+        if (action === 'read') return { items: await readTodo(key) }
+        const items = todoItems(args.items)
+        await this.hooks.onTodo(items)
+        return { ok: true, items }
+      }
       case 'memory':
         if (this.mode !== 'general') throw new Error('Long-term memory belongs only to the assistant')
         switch (stringArgument(args, 'action')) {
@@ -409,19 +395,24 @@ export class AgentRuntime {
     return gift
   }
 
+  private planKey(): string {
+    if (this.mode === 'general') return GENERAL_PLAN_KEY
+    return this.subagentGift?.id ?? this.currentGiftId ?? NEW_GIFT_PLAN_KEY
+  }
+
   private giftId(): string {
     if (!this.currentGiftId) throw new Error('Create a Gift first')
     return this.currentGiftId
   }
 
-  private selectGift(gift: Gift): void {
+  private async selectGift(gift: Gift): Promise<void> {
     this.currentGiftId = gift.id
     this.currentGiftName = gift.name
     this.messages[0] = {
       role: 'system',
       content: `${giftSystemPrompt}\nThis conversation is bound to Gift "${gift.name}" (id: ${gift.id}). Work only on this Gift.`,
     }
-    this.hooks.onGiftSelected(gift)
+    await this.hooks.onGiftSelected(gift)
   }
 
   private async buildGift(gift: Gift): Promise<unknown> {
@@ -433,14 +424,7 @@ export class AgentRuntime {
     this.lastBuild = { giftId: gift.id, artifact: { buildId, js: result.js, css: result.css } }
     // The first draft build turns the Gift into "unpublished changes" in the lists.
     await this.hooks.onGiftsChanged()
-    await this.hooks.beforePreview?.()
-    await preview.openDraft(gift.id, workspace.gift.name)
+    await preview.openDraft(gift.id, workspace.gift.name, true)
     return { ok: true, buildId, diagnostics: [] }
-  }
-
-  /** The preview tools act on the screen, so they wait until this conversation is the one on show. */
-  private async withPreview<T>(tool: () => Promise<T>): Promise<T> {
-    await this.hooks.beforePreview?.()
-    return tool()
   }
 }

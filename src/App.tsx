@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
-import { Camera, Check, ImagePlus, Menu, MoreHorizontal } from 'lucide-react'
+import { Camera, Check, ImagePlus, Menu } from 'lucide-react'
 import { Conversations } from './conversations'
 import type { GiftLayer } from './agent/contracts'
 import type { Conversation } from './conversations'
 import { PageHeader } from './components/PageHeader'
 import { useBackGesture } from './components/backGesture'
-import type { QuickEntry } from './components/workViews'
+import type { ActionEntry } from './components/workViews'
 import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
@@ -20,10 +20,10 @@ import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { bridge, giftStore, preview } from './native/craft'
-import type { PreviewAction } from './native/craft'
+import { giftStore, preview } from './native/craft'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
+import { useDrawerGesture } from './useDrawerGesture'
 import type { AgentConfig, Gift, Snapshot } from './types'
 import './styles.css'
 
@@ -41,11 +41,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
   const [drawerQuery, setDrawerQuery] = useState('')
-  /** Work id → when it was first opened; the recent works of quick access keep this order. */
-  const [opened, setOpened] = useState<Record<string, number>>({})
-  /** Works the user keeps in quick access: Gift ids or Square work ids. */
-  const [pinned, setPinned] = useState<string[]>([])
-  /** The plus panel (attachments and quick access) is on show above the composer. */
+  /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
   /** Snapshots of the Gift whose version history is open. */
   const [versions, setVersions] = useState<{ giftId: string; snapshots: Snapshot[] }>()
@@ -74,8 +70,8 @@ export default function App() {
 
   const [conversations] = useState(() => new Conversations())
   useSyncExternalStore(conversations.subscribe, () => drawerOpen ? conversations.revision : active?.revision ?? conversations.revision)
-  const { storageStatus, storageError, restored, rememberOpened, savePinned, forgetDraft, forgetOpened, requestSharedStorage } = useBootstrap({
-    input, conversations, setActive, setInput, setGifts, setConfig, setOpened, setPinned, showError,
+  const { storageStatus, storageError, restored, forgetDraft, requestSharedStorage } = useBootstrap({
+    input, conversations, setActive, setInput, setGifts, setConfig, showError,
   })
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
@@ -104,13 +100,6 @@ export default function App() {
     active, input, composerRef, settingsOpen,
   })
 
-  // The assistant on screen may have a preview open over it; background work sessions wait only for Craft.
-  const conversationOpen = !!active && !settingsOpen && !drawerOpen
-  useEffect(() => {
-    if (!active) return
-    active.setVisible(conversationOpen)
-    return () => active.setVisible(false)
-  }, [active, conversationOpen])
 
 
 
@@ -136,6 +125,8 @@ export default function App() {
     setDrawerOpen(true)
   }
 
+  const drawerGesture = useDrawerGesture(openDrawer)
+
   /** Persistent Gift mailbox: post returns immediately; completion reports arrive through Conversations. */
   const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, gift?: Gift) => {
     if (action !== 'start' && !gift) throw new Error('Name the Gift work session')
@@ -150,6 +141,7 @@ export default function App() {
       return {
         status: conversation.busy ? 'running' as const : conversation.queued ? 'queued' as const : 'idle' as const,
         giftId: target.id, gift: target.name, queued: conversation.queued,
+        todos: conversation.todos,
         report: conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
       }
     }
@@ -179,19 +171,17 @@ export default function App() {
     await preview.closePreview()
     if (scope !== 'project' && (gift.releaseSnapshotId || !gift.hasWorkspace)) await giftStore.uninstallGift(gift.id)
     if (scope !== 'uninstall' && gift.hasWorkspace) await giftStore.deleteWorkspace(gift.id)
-    const installed = scope !== 'all' && !!gift.releaseSnapshotId
     const workspace = scope === 'uninstall' && gift.hasWorkspace
     if (!workspace) {
       conversations.remove(gift.id)
       forgetDraft(gift.id)
     }
-    if (!installed && !workspace) forgetOpened(gift.id)
     setManageTarget((current) => current?.id === gift.id ? undefined : current)
     setVersionsTarget((current) => current?.gift.id === gift.id ? undefined : current)
     setConfirmAction(undefined)
     await refreshGifts()
     setNotice(t(scope === 'project' ? 'notice.projectDeleted' : 'notice.uninstalled', { name: gift.name }))
-  }, [conversations, refreshGifts, forgetDraft, forgetOpened, t])
+  }, [conversations, refreshGifts, forgetDraft, t])
 
   // Agents report to the app through the store; the report targets are wired once mounted.
   useEffect(() => {
@@ -268,10 +258,9 @@ export default function App() {
     }
   }
 
-  /** Opens one of the Gift's builds, the newest by default, and remembers the first time it was opened. */
+  /** Opens one of the Gift's builds, the newest by default. */
   const runGift = (gift: Gift, environment: 'release' | 'draft' = gift.releaseSnapshotId ? 'release' : 'draft') => {
     if (environment === 'release' ? !gift.releaseSnapshotId : !gift.hasDraft) return Promise.resolve()
-    rememberOpened(gift.id)
     return (environment === 'release' ? preview.openRelease(gift.id, gift.name) : preview.openDraft(gift.id, gift.name)).catch(showError)
   }
 
@@ -283,25 +272,6 @@ export default function App() {
     return () => clearTimeout(timeout)
   }, [confirmAction])
 
-  // The preview window's menu reports through the native plugin; the handler lives in a ref so the
-  // listener is registered once.
-  const previewActionRef = useRef<(action: PreviewAction) => void>(() => {})
-  useEffect(() => {
-    const registered = bridge.preview.addListener('previewAction', (action) => previewActionRef.current(action))
-    return () => { void registered.then((handle) => handle.remove()) }
-  }, [])
-  useEffect(() => {
-    previewActionRef.current = (action) => {
-      if (action.action === 'uninstall') {
-        const gift = gifts.find((candidate) => candidate.id === action.giftId)
-        if (gift) void removeGift(gift, 'uninstall').catch(showError)
-        return
-      }
-      const next = action.action === 'unpin' ? pinned.filter((id) => id !== action.giftId)
-        : pinned.includes(action.giftId) ? pinned : [...pinned, action.giftId]
-      savePinned(next)
-    }
-  })
 
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
@@ -315,15 +285,6 @@ export default function App() {
     ? gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((gift) => ({ key: gift.id, ...appearanceOf(gift, gifts), name: gift.name, hint: t('match.open'), run: () => void runGift(gift) })).slice(0, 4)
     : []
-  // Quick access lists the works the user kept and, apart from those, the ones opened so far in the
-  // order of their first open. A Square work opens as the Gift it was installed as.
-  const quickEntry = (id: string): QuickEntry | undefined => {
-    const gift = gifts.find((candidate) => candidate.id === id)
-    return gift && runnable(gift) ? { key: id, ...appearanceOf(gift, gifts), name: gift.name, run: () => void runGift(gift) } : undefined
-  }
-  const keptEntries = pinned.map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined)
-  const recentEntries = Object.keys(opened).filter((id) => !pinned.includes(id)).sort((a, b) => opened[b] - opened[a])
-    .map(quickEntry).filter((entry): entry is QuickEntry => entry !== undefined).slice(0, 8)
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
   const takePhoto = async () => {
     try {
@@ -336,7 +297,7 @@ export default function App() {
     }
   }
   // The plus panel's actions attach an existing image or capture one with the camera.
-  const plusEntries: QuickEntry[] = [
+  const plusEntries: ActionEntry[] = [
     { key: 'image', Icon: ImagePlus, tone: 'accent', name: t('composer.attach'), run: () => imageInputRef.current?.click() },
     { key: 'camera', Icon: Camera, tone: 'accent', name: t('composer.camera'), run: () => void takePhoto() },
   ]
@@ -359,12 +320,11 @@ export default function App() {
     : []
 
   return <div className="app-shell">
-    {!settingsOpen && active && <main className="screen craft-screen">
+    {!settingsOpen && active && <main className="screen craft-screen" {...drawerGesture}>
       <PageHeader
         title={t('workspace.general')}
         subtitle={t('workspace.generalHint')}
-        leading={<button className="page-back" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={24} /></button>}
-        trailing={<button className="workspace-more" aria-label={t('profile.model')} onClick={() => setSettingsOpen(true)}><MoreHorizontal size={24} /></button>} />
+        leading={<button className="page-back" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={24} /></button>} />
 
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -375,13 +335,13 @@ export default function App() {
         placeholder={composerPlaceholder} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
-        matches={quickMatches} plusEntries={plusEntries} keptEntries={keptEntries} recentEntries={recentEntries}
+        matches={quickMatches} plusEntries={plusEntries}
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
 
 
     {drawerOpen && <Drawer
-      query={drawerQuery}
+      query={drawerQuery} modelLabel={config.model} onOpenSettings={() => { setDrawerOpen(false); setSettingsOpen(true) }}
       showSearch={gifts.length > 5}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)

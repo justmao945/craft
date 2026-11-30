@@ -40,7 +40,7 @@ const giftDefinition = {
 }
 const workDefinition = {
   name: 'work',
-  description: 'Talk to persistent Gift work sessions asynchronously. start: create a Gift when gift is omitted, or resume the named Gift; send: queue a follow-up for a running/idle session; status: inspect current/queued work and its latest report; stop: stop it and clear its queue. start/send return immediately and address the durable session by Gift id. Completion reports arrive in the assistant conversation automatically.',
+  description: 'Talk to persistent Gift work sessions asynchronously. start: create a Gift when gift is omitted, or resume the named Gift; send: queue a follow-up for a running/idle session; status: inspect current/queued work, its latest report and shared todo progress; stop: stop it and clear its queue. start/send return immediately and address the durable session by Gift id. Completion reports arrive in the assistant conversation automatically.',
   parameters: { type: 'object', properties: {
     action: actions(['start', 'send', 'status', 'stop'], 'Mailbox operation'),
     gift: giftArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
@@ -62,15 +62,26 @@ const fileDefinition = {
 }
 const buildDefinition = {
   name: 'build',
-  description: 'Compile the current Gift, save a draft and open its real preview. Build before preview testing or publish.',
+  description: 'Compile the current Gift, save a draft and render it off-screen for preview checks without covering the app. Build before preview testing or publish.',
   parameters: emptyParameters,
 }
 const previewDefinition = {
   name: 'preview',
-  description: 'Verify the current real preview. inspect: semantic UI tree. screenshot: actual screen. click: control by testId or visible text. input: enter value by testId or label. logs: console/runtime errors.',
+  description: 'Verify the current real off-screen preview. inspect: semantic UI tree. screenshot: actual rendered screen. click: control by testId or visible text. input: enter value by testId or label. logs: console/runtime errors.',
   parameters: { type: 'object', properties: {
     action: actions(['inspect', 'screenshot', 'click', 'input', 'logs'], 'Preview operation'),
     testId: { type: 'string' }, text: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
+  }, required: ['action'] },
+}
+
+const todoDefinition = {
+  name: 'todo',
+  description: 'Read or replace the shared task plan. write takes the complete ordered items array (empty clears it); content is required, id/status are optional, and at most one item is in_progress. The assistant may read a Gift plan by gift id or exact name; development agents update their own plan after verified steps.',
+  parameters: { type: 'object', properties: {
+    action: actions(['read', 'write'], 'Plan operation'), gift: giftArgument,
+    items: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string' }, content: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+    }, required: ['content'] } },
   }, required: ['action'] },
 }
 const memoryDefinition = {
@@ -101,7 +112,7 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -110,6 +121,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'memory', 'web'])
-export const projectTools = toolsNamed(['file', 'build', 'preview', 'delegate', 'publish', 'web'])
-export const subagentTools = toolsNamed(['file', 'build', 'preview', 'web'])
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web'])
+export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
+export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])
