@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
-import { appearanceOf, giftStatus, statusText } from '../giftPresentation'
+import { appearanceOf, giftStatus, runnable, statusText } from '../giftPresentation'
 import type { Gift, TodoItem } from '../types'
 import type { MessageKey, Translator } from '../i18n'
 import { Markdown } from './Markdown'
@@ -220,7 +220,8 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
             // A deleted Gift leaves no card behind.
             if (!gift) return null
             const { Icon, tone } = appearanceOf(gift, gifts)
-            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} onOpen={() => onRunGift(gift)} openLabel={t('work.open')} /></Fragment>
+            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)}
+              onOpen={runnable(gift) ? () => onRunGift(gift) : undefined} /></Fragment>
           }
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
             {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}

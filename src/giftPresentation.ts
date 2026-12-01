@@ -18,14 +18,27 @@ export function appearanceOf(gift: Gift, gifts: Gift[]) {
   return { Icon: work?.icon ?? Blocks, tone: work?.tone ?? tones[gifts.indexOf(gift) % tones.length] as string }
 }
 
+/** A calendar day, without its year while that is the current one. */
 export const day = (locale: string, time: number): string =>
-  new Date(time).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })
+  new Date(time).toLocaleDateString(locale, new Date(time).getFullYear() === new Date().getFullYear()
+    ? { month: 'short', day: 'numeric' }
+    : { year: 'numeric', month: 'short', day: 'numeric' })
 
-/** One-line status in lists and headers: unpublished changes, published with its date, or in development. */
-export function giftStatus(gift: Gift, t: Translator, locale: string): string {
-  return gift.hasDraft ? t('gift.draft')
-    : gift.publishedAt ? t('gift.publishedOn', { date: day(locale, gift.publishedAt) })
-      : gift.releaseSnapshotId ? t('gift.published') : t('gift.developing')
+/** A Gift's publication state: nothing built yet, a draft build only, a release, or a release with newer changes. */
+export type GiftState = 'developing' | 'draft' | 'published' | 'changed'
+export const giftState = (gift: Gift): GiftState =>
+  gift.releaseSnapshotId ? (gift.hasDraft ? 'changed' : 'published') : gift.hasDraft ? 'draft' : 'developing'
+
+/** What lists and cards show under a Gift's name: its state word and the date that belongs to it,
+  the publication date, the draft's last change, or when the empty project was created. */
+export function giftStatus(gift: Gift, t: Translator, locale: string): { state: GiftState; text: string; detail: string } {
+  const state = giftState(gift)
+  const date = day(locale, state === 'published' ? gift.publishedAt ?? gift.updatedAt : state === 'developing' ? gift.createdAt : gift.updatedAt)
+  return {
+    state,
+    text: t(`gift.${state}`),
+    detail: state === 'developing' ? t('gift.createdOn', { date }) : date,
+  }
 }
 
 /** A live agent status as text the user reads, including subagent and compaction states. */

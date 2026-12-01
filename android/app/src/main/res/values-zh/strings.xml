@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="title_activity_main">Craft</string>
+    <string name="agent_channel">后台运行</string>
+    <string name="agent_working">正在后台工作</string>
+    <string name="agent_stop">停止</string>
+    <string name="agent_done">任务已完成，点此查看</string>
+</resources>

@@ -413,6 +413,15 @@ export class Conversations {
     this.items.forEach((conversation) => conversation.stop())
   }
 
+  /** An agent is computing, or has briefs waiting, and not all of that rests on the user's
+   *  confirmation: the app keeps running in the background while so. */
+  get working(): boolean {
+    let busy = 0
+    for (const item of this.items.values()) if (item.busy || item.queued) busy++
+    // The conversation that asked for a confirmation is parked until the user answers.
+    return busy > (this.items.get(GENERAL_KEY)?.confirmation ? 1 : 0)
+  }
+
   private create(unboundKey?: string, gift?: Gift): Conversation {
     const conversation = new Conversation(unboundKey ?? NEW_GIFT_KEY, gift, this)
     this.items.set(conversation.key, conversation)

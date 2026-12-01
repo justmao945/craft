@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
-import { Camera, Check, ImagePlus, Menu } from 'lucide-react'
+import { Camera, Check, ImagePlus } from 'lucide-react'
 import { Conversations } from './conversations'
 import type { GiftLayer } from './agent/contracts'
 import type { Conversation } from './conversations'
@@ -16,7 +16,7 @@ import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { giftStore, preview } from './native/craft'
+import { foreground, giftStore, preview } from './native/craft'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
@@ -28,7 +28,6 @@ type RemovalScope = GiftLayer | 'all'
 
 export default function App() {
   const [gifts, setGifts] = useState<Gift[]>([])
-  const [drawerOpen, setDrawerOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [language, setLanguage] = useState<Language>(detectLanguage)
   /** The open conversation. Leaving its screen does not stop its agent. */
@@ -44,6 +43,12 @@ export default function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
+  // Revealing the drawer drops the keyboard and the plus panel; the composer's text stays.
+  const { open: drawerOpen, setOpen: setDrawerOpen, dragging: drawerDragging, shellRef, drawerRef, touchHandlers } = useDrawerGesture(() => {
+    composerRef.current?.blur()
+    setPlusOpen(false)
+  })
+
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
   const showError = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)), [])
@@ -57,6 +62,16 @@ export default function App() {
 
   const [conversations] = useState(() => new Conversations())
   useSyncExternalStore(conversations.subscribe, () => drawerOpen ? conversations.revision : active?.revision ?? conversations.revision)
+  // Agents keep working with the app in the background: a foreground service holds the process and
+  // the CPU while any of them works, and lets go once all are idle.
+  const working = useSyncExternalStore(conversations.subscribe, useCallback(() => conversations.working, [conversations]))
+  useEffect(() => {
+    void foreground.setActive(working, t('notice.backgroundWorking')).catch(() => {})
+  }, [working, t])
+  useEffect(() => {
+    const listener = foreground.onStop(() => conversations.stopAll())
+    return () => { void listener.then((handle) => handle.remove()) }
+  }, [conversations])
   const { storageStatus, storageError, restored, forgetDraft, requestSharedStorage } = useBootstrap({
     input, conversations, setActive, setInput, setGifts, setConfig, showError,
   })
@@ -78,7 +93,7 @@ export default function App() {
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [drawerOpen, plusOpen])
+  }, [drawerOpen, plusOpen, setDrawerOpen])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
     active, input, composerRef, settingsOpen,
@@ -91,13 +106,6 @@ export default function App() {
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
 
-  const openDrawer = () => {
-    composerRef.current?.blur()
-    setPlusOpen(false)
-    setDrawerOpen(true)
-  }
-
-  const drawerGesture = useDrawerGesture(openDrawer)
 
   /** Persistent Gift mailbox: post returns immediately; completion reports arrive through Conversations. */
   const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, gift?: Gift) => {
@@ -237,10 +245,9 @@ export default function App() {
   if (!storageStatus?.granted) return <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
 
 
-  return <div className="app-shell">
-    {!settingsOpen && active && <main className="screen craft-screen" {...drawerGesture}>
-      <button className="assistant-menu" aria-label={t('drawer.title')} aria-expanded={drawerOpen} onClick={openDrawer}><Menu size={22} /></button>
-
+  return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
+    {!settingsOpen && active && <>
+    <main className="screen craft-screen" inert={drawerOpen}>
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunGift={(gift) => void runGift(gift)} onSuggestion={startSuggestion}
@@ -252,25 +259,20 @@ export default function App() {
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries}
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
-    </main>}
-
-
-    {drawerOpen && <Drawer
+    </main>
+    <Drawer drawerRef={drawerRef} inert={!drawerOpen && !drawerDragging}
       query={drawerQuery} modelLabel={config.model} onOpenSettings={() => { setDrawerOpen(false); setSettingsOpen(true) }}
       showSearch={gifts.length > 5}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
         const live = conversations.peek(gift.id)
-        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale), disabled: !runnable(gift), working: live && workingLabel(live, t) }
+        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale), working: live && workingLabel(live, t),
+          onOpen: runnable(gift) ? () => { setDrawerOpen(false); void runGift(gift) } : undefined }
       })}
       onQuery={setDrawerQuery}
-      onOpenGift={(id) => {
-        const gift = gifts.find((candidate) => candidate.id === id)
-        if (gift && runnable(gift)) void runGift(gift)
-      }}
-      onClose={() => setDrawerOpen(false)}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
-      t={t} />}
+      t={t} />
+    </>}
 
 
     {settingsOpen && <SettingsPage

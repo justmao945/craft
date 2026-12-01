@@ -1,43 +1,46 @@
 import { Search, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import type { RefObject } from 'react'
+import type { GiftState } from '../giftPresentation'
 import type { Translator } from '../i18n'
-import { WorkRow } from './workViews'
+import { StatusLine, WorkRow } from './workViews'
 
-/** A Gift row of the drawer; the app resolves its name, status and live work state. */
+/** A Gift row of the drawer; the app resolves its name, state and live work state. */
 export interface DrawerRow {
   id: string
   icon: LucideIcon
   tone: string
   name: string
-  status: string
+  status: { state: GiftState; text: string; detail: string }
   working?: { text: string; waiting: boolean }
-  /** An unfinished Gift: shown, but it cannot be entered by tapping. */
-  disabled?: boolean
+  /** Tapping runs the Gift; absent while it has no build. */
+  onOpen?: () => void
 }
 
-/** The side drawer lists Gifts and model settings. Returning home always returns to the assistant. */
-export function Drawer({ query, rows, showSearch, onQuery, onOpenGift, onClose, onOpenSettings, modelLabel, emptyLabel, t }: {
+/** The drawer beside the chat: the Gifts with their states, and the model settings. It stays
+ *  mounted; the app's swipe moves it and the chat as one plane. */
+export function Drawer({ drawerRef, inert, query, rows, showSearch, onQuery, onOpenSettings, modelLabel, emptyLabel, t }: {
+  drawerRef: RefObject<HTMLElement | null>
+  /** Closed and at rest: nothing in it takes focus. */
+  inert: boolean
   query: string
   rows: DrawerRow[]
   showSearch: boolean
   onQuery: (query: string) => void
-  onOpenGift: (id: string) => void
-  onClose: () => void
   onOpenSettings: () => void
   modelLabel: string
   emptyLabel: string
   t: Translator
 }) {
-  return <>
-    <button className="drawer-dismiss" aria-label={t('menu.close')} onClick={onClose} />
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')}>
-      {showSearch && <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>}
-      <div className="drawer-works">
-        {rows.map(({ id, icon: Icon, tone, name, status, working, disabled }) => <WorkRow key={id} icon={Icon} tone={tone} name={name} status={status} working={working} disabled={disabled}
-          onOpen={() => onOpenGift(id)} />)}
-        {rows.length === 0 && <p className="drawer-empty">{emptyLabel}</p>}
-      </div>
-      <WorkRow icon={SlidersHorizontal} tone="accent" name={t('profile.model')} status={modelLabel} onOpen={onOpenSettings} />
-    </aside>
-  </>
+  return <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')} inert={inert}>
+    {showSearch && <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>}
+    <h2 className="drawer-label">{t('drawer.works')}<span>{rows.length}</span></h2>
+    <div className="drawer-works">
+      {rows.map(({ id, status, ...row }) => <WorkRow key={id} {...row} status={<StatusLine {...status} />} />)}
+      {rows.length === 0 && <p className="drawer-empty">{emptyLabel}</p>}
+    </div>
+    <div className="drawer-footer">
+      <WorkRow icon={SlidersHorizontal} tone="accent" name={t('profile.model')} status={<StatusLine text={modelLabel} />} onOpen={onOpenSettings} />
+    </div>
+  </aside>
 }

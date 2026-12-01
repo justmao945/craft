@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">Craft</string>
     <string name="title_activity_main">Craft</string>
+    <!-- The foreground service that keeps an agent working in the background. -->
+    <string name="agent_channel">Background work</string>
+    <string name="agent_working">Working in the background</string>
+    <string name="agent_stop">Stop</string>
+    <string name="agent_done">Done. Tap to catch up</string>
 </resources>

@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../types'
 
 export interface ConversationEventInput {
@@ -78,6 +79,14 @@ export interface CraftStorePlugin {
   getAgentConfig(): Promise<AgentConfig>
 }
 
+export interface CraftForegroundPlugin {
+  /** Keeps the process and its model work running in the background while `active`: a foreground
+   *  service with its notification, released once nothing works any more. `text` is its line. */
+  setActive(options: { active: boolean; text?: string }): Promise<void>
+  /** The user pressed Stop on the notification. */
+  addListener(eventName: 'agentStop', listenerFunc: () => void): Promise<PluginListenerHandle>
+}
+
 export interface PreviewScreenshot {
   dataUrl: string
 }
@@ -103,6 +112,18 @@ export interface CraftPreviewPlugin {
 export const bridge = {
   store: registerPlugin<CraftStorePlugin>('CraftStore'),
   preview: registerPlugin<CraftPreviewPlugin>('CraftPreview'),
+  foreground: registerPlugin<CraftForegroundPlugin>('CraftForeground'),
+}
+
+/** The page's hold on background execution; see CraftForegroundPlugin. */
+export const foreground = {
+  setActive(active: boolean, text: string): Promise<void> {
+    return bridge.foreground.setActive({ active, text })
+  },
+  /** The user pressed Stop on the notification: every agent stops. */
+  onStop(handler: () => void): Promise<PluginListenerHandle> {
+    return bridge.foreground.addListener('agentStop', handler)
+  },
 }
 
 /** gift.json of a new Gift workspace: entry and permissions the runtime relies on. */
