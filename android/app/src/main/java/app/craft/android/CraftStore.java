@@ -145,6 +145,7 @@ public class CraftStore {
     final CraftDatabase database;
     final GiftRegistry registry;
     final SourceRepo sourceRepo;
+    final GitHubAuth gitHubAuth;
     final WorkspaceFiles workspaceFiles;
     final GiftArtifacts artifacts;
     final StateFiles stateFiles;
@@ -157,6 +158,7 @@ public class CraftStore {
         database = new CraftDatabase(rootDir);
         registry = new GiftRegistry(this);
         sourceRepo = new SourceRepo(this);
+        gitHubAuth = new GitHubAuth(this);
         workspaceFiles = new WorkspaceFiles(this);
         artifacts = new GiftArtifacts(this);
         stateFiles = new StateFiles(this);
@@ -410,9 +412,14 @@ public class CraftStore {
         return sourceRepo.sync();
     }
 
-    /** Pushes main to the user's fork (origin), creating/updating the remote. */
-    public void pushSourceRepo(String url, String token) throws IOException {
-        sourceRepo.push(url, token);
+    /** Pushes main to the GitHub repository selected by the authorized user. */
+    public JSONObject pushSourceRepo() throws IOException, GeneralSecurityException, JSONException {
+        return sourceRepo.pushSelected();
+    }
+
+    /** Pulls the selected GitHub repository with fast-forward-only semantics. */
+    public JSONObject pullSourceRepo() throws IOException, GeneralSecurityException, JSONException {
+        return sourceRepo.pullSelected();
     }
 
     public JSONObject sourceRepoStatus() throws IOException, JSONException {

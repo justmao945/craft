@@ -11,15 +11,15 @@ import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
+import { GitHubPage } from './components/GitHubPage'
 import { SettingsPage } from './components/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, giftStatus, runnable, workingLabel } from './giftPresentation'
-import { refreshSquareWorks } from './square'
+import { installSquareWork, refreshSquareWorks, reloadSquareWorks } from './square'
+import type { SquareWork } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { foreground, giftStore, preview, appSettings } from './native'
-import { currentPersona, defaultPersona } from './personas'
-import type { PersonaSettings } from './personas'
+import { foreground, giftStore, preview } from './native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
@@ -37,9 +37,8 @@ export default function App() {
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [gitHubOpen, setGitHubOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
-  const [persona, setPersona] = useState<PersonaSettings>(defaultPersona)
-  useEffect(() => { void currentPersona().then(setPersona).catch(() => {}) }, [])
   const [drawerQuery, setDrawerQuery] = useState('')
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
@@ -84,11 +83,26 @@ export default function App() {
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
 
   // No works ship in the package: sync the shared source clone, then show its catalog.
-  const [, setSquareRevision] = useState(0)
+  const [squareWorks, setSquareWorks] = useState<SquareWork[]>([])
+  const [squareState, setSquareState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [installingSquareId, setInstallingSquareId] = useState<string>()
+  const loadSquareWorks = useCallback(async () => {
+    try {
+      setSquareWorks(await refreshSquareWorks())
+      setSquareState('ready')
+    } catch {
+      setSquareState('error')
+    }
+  }, [setSquareWorks, setSquareState])
   useEffect(() => {
     let cancelled = false
-    const loaded = () => { if (!cancelled) setSquareRevision((revision) => revision + 1) }
-    void refreshSquareWorks().then(loaded, () => {})
+    void refreshSquareWorks().then((loaded) => {
+      if (cancelled) return
+      setSquareWorks(loaded)
+      setSquareState('ready')
+    }, () => {
+      if (!cancelled) setSquareState('error')
+    })
     return () => { cancelled = true }
   }, [])
 
@@ -110,13 +124,14 @@ export default function App() {
   }, [drawerOpen, plusOpen, setDrawerOpen])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
-    active, input, composerRef, settingsOpen,
+    active, input, composerRef, settingsOpen: settingsOpen || gitHubOpen,
   })
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
   useBackGesture(drawerOpen, () => setDrawerOpen(false))
   useBackGesture(settingsOpen, () => setSettingsOpen(false))
+  useBackGesture(gitHubOpen, () => setGitHubOpen(false))
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
 
@@ -205,9 +220,23 @@ export default function App() {
   const saveSettings = async (event: FormEvent) => {
     event.preventDefault()
     await giftStore.setAgentConfig(config)
-    await appSettings.set('persona', persona)
     setSettingsOpen(false)
     setNotice(t('notice.configSaved'))
+  }
+
+  /** Compiles and installs a repository work, then moves it into the installed Gift list. */
+  const installFromSquare = async (work: SquareWork) => {
+    if (installingSquareId) return
+    setInstallingSquareId(work.id)
+    try {
+      const gift = await installSquareWork(work)
+      await refreshGifts()
+      setNotice(t('notice.installed', { name: gift.name }))
+    } catch (error) {
+      showError(error)
+    } finally {
+      setInstallingSquareId(undefined)
+    }
   }
 
   /** Opens one of the Gift's builds, the newest by default. */
@@ -221,6 +250,9 @@ export default function App() {
   const isHome = !!active?.isGeneral
   const needle = gifts.length > 5 ? drawerQuery.trim().toLocaleLowerCase(locale) : ''
   const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
+  const repositoryWorks = squareWorks.filter((work) =>
+    !gifts.some((gift) => gift.squareId === work.id && gift.releaseSnapshotId) &&
+    (!needle || work.name[language].toLocaleLowerCase(locale).includes(needle)))
   // What the text being typed would open: own Gifts by name. Matched here, without the model;
   // the message goes out only when nothing fits.
   const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
@@ -259,7 +291,7 @@ export default function App() {
 
 
   return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
-    {!settingsOpen && active && <>
+    {!settingsOpen && !gitHubOpen && active && <>
     <main className="screen craft-screen" inert={drawerOpen}>
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -276,6 +308,7 @@ export default function App() {
     </main>
     <Drawer drawerRef={drawerRef} inert={!drawerOpen && !drawerDragging}
       query={drawerQuery} modelLabel={config.model} onOpenSettings={() => { setDrawerOpen(false); setSettingsOpen(true) }}
+      onOpenGitHub={() => { setDrawerOpen(false); setGitHubOpen(true) }}
       showSearch={gifts.length > 5}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
@@ -284,16 +317,29 @@ export default function App() {
           onOpen: runnable(gift) ? () => { setDrawerOpen(false); void runGift(gift) } : undefined }
       })}
       onQuery={setDrawerQuery}
+      repositoryState={squareState}
+      repositoryRows={repositoryWorks.map((work) => ({
+        id: work.id, icon: work.icon, tone: work.tone, name: work.name[language], description: work.description[language],
+        installing: installingSquareId === work.id, disabled: installingSquareId !== undefined,
+        onInstall: () => void installFromSquare(work),
+      }))}
+      onRetryRepository={() => { setSquareState('loading'); void loadSquareWorks() }}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
     </>}
 
 
+    {gitHubOpen && <GitHubPage
+      onBack={() => setGitHubOpen(false)}
+      onPulled={async () => {
+        setSquareWorks(await reloadSquareWorks())
+        setSquareState('ready')
+        await refreshGifts()
+      }}
+      t={t} />}
     {settingsOpen && <SettingsPage
       config={config}
       onConfig={setConfig}
-      persona={persona}
-      onPersona={setPersona}
       onSave={(event) => void saveSettings(event)}
       onBack={() => setSettingsOpen(false)}
       t={t} />}

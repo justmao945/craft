@@ -19,16 +19,18 @@ final class RepoBridge {
     }
 
     static void push(CraftStore store, PluginCall call) {
-        String url = call.getString("url");
-        if (url == null || url.trim().isEmpty()) {
-            call.reject("url is required");
-            return;
-        }
         try {
-            store.pushSourceRepo(url, call.getString("token"));
-            call.resolve(new JSObject().put("ok", true));
+            call.resolve(new JSObject().put("status", store.pushSourceRepo().toString()));
         } catch (Exception e) {
             call.reject("Could not push source repository: " + e.getMessage(), e);
+        }
+    }
+
+    static void pull(CraftStore store, PluginCall call) {
+        try {
+            call.resolve(new JSObject().put("status", store.pullSourceRepo().toString()));
+        } catch (Exception e) {
+            call.reject("Could not pull source repository: " + e.getMessage(), e);
         }
     }
 

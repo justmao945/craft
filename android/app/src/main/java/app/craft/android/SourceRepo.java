@@ -2,6 +2,7 @@ package app.craft.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.util.Collections;
 
 import org.eclipse.jgit.api.Git;
@@ -11,6 +12,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 
@@ -135,28 +137,60 @@ final class SourceRepo {
         }
     }
 
-    /** Points origin at the user's fork and pushes main. Token = GitHub personal access token. */
-    synchronized void push(String url, String token) throws IOException {
-        if (url == null || url.trim().isEmpty()) {
-            throw new IllegalArgumentException("Fork URL is required");
-        }
+    /** Pushes local main to the selected GitHub repository's default branch, never force-pushing. */
+    synchronized JSONObject pushSelected() throws IOException, GeneralSecurityException, JSONException {
+        GitHubAuth.Credentials credentials = store.gitHubAuth.credentials();
         try (Git git = open()) {
             try {
-                if (git.getRepository().findRef("HEAD") == null || git.getRepository().resolve("HEAD") == null) {
-                    throw new IOException("Nothing to push yet");
-                }
-                URIish uri = new URIish(url.trim());
-                if (git.getRepository().getConfig().getString("remote", ORIGIN, "url") == null) {
-                    git.remoteAdd().setName(ORIGIN).setUri(uri).call();
-                } else {
-                    git.remoteSetUrl().setRemoteName(ORIGIN).setRemoteUri(uri).call();
-                }
-                git.push().setRemote(ORIGIN).add(BRANCH).setTimeout(NETWORK_TIMEOUT_SECONDS)
-                        .setCredentialsProvider(new UsernamePasswordCredentialsProvider("git", token == null ? "" : token))
+                if (git.getRepository().resolve("HEAD") == null) throw new IOException("Nothing to push yet");
+                setOrigin(git, new URIish(credentials.url));
+                git.push().setRemote(ORIGIN).setRefSpecs(new RefSpec(BRANCH + ":" + credentials.branch))
+                        .setTimeout(NETWORK_TIMEOUT_SECONDS)
+                        .setCredentialsProvider(new UsernamePasswordCredentialsProvider("x-access-token", credentials.token))
                         .call();
+                return status("pushed");
             } catch (GitAPIException | java.net.URISyntaxException e) {
-                throw new IOException("Could not push to fork: " + e.getMessage(), e);
+                throw new IOException("Could not push to " + credentials.repository + ": " + e.getMessage(), e);
             }
+        }
+    }
+
+    /** Fetches the selected repository and fast-forwards local main; unrelated or dirty work is untouched. */
+    synchronized JSONObject pullSelected() throws IOException, GeneralSecurityException, JSONException {
+        GitHubAuth.Credentials credentials = store.gitHubAuth.credentials();
+        try (Git git = open()) {
+            try {
+                setOrigin(git, new URIish(credentials.url));
+                git.fetch().setRemote(ORIGIN).setTimeout(NETWORK_TIMEOUT_SECONDS)
+                        .setCredentialsProvider(new UsernamePasswordCredentialsProvider("x-access-token", credentials.token))
+                        .call();
+                ObjectId remoteHead = git.getRepository().resolve("FETCH_HEAD");
+                if (remoteHead == null) return status("up-to-date");
+                ObjectId head = git.getRepository().resolve("HEAD");
+                String result = "up-to-date";
+                if (head == null) {
+                    git.checkout().setName(BRANCH).setStartPoint(remoteHead.getName())
+                            .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
+                            .setForced(true).call();
+                    result = "updated";
+                } else if (!head.equals(remoteHead)) {
+                    org.eclipse.jgit.api.MergeResult merged = git.merge().include(remoteHead)
+                            .setFastForward(MergeCommand.FastForwardMode.FF_ONLY).call();
+                    result = merged.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.ALREADY_UP_TO_DATE
+                            ? "up-to-date" : merged.getMergeStatus().isSuccessful() ? "updated" : "diverged";
+                }
+                return status(result);
+            } catch (GitAPIException | java.net.URISyntaxException e) {
+                throw new IOException("Could not pull " + credentials.repository + ": " + e.getMessage(), e);
+            }
+        }
+    }
+
+    private static void setOrigin(Git git, URIish uri) throws GitAPIException {
+        if (git.getRepository().getConfig().getString("remote", ORIGIN, "url") == null) {
+            git.remoteAdd().setName(ORIGIN).setUri(uri).call();
+        } else {
+            git.remoteSetUrl().setRemoteName(ORIGIN).setRemoteUri(uri).call();
         }
     }
 

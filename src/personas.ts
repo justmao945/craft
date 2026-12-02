@@ -4,8 +4,8 @@ import { appSettings } from './native'
  * Persona presets change the general assistant's tone only: tools, safety rules and Gift
  * development prompts are untouched. Display names/descriptions are the i18n keys
  * `persona.<id>.name|description`; 'custom' uses the user's own prompt text. The current
- * persona lives in craft.db settings under 'persona' and is re-read at every run, so the
- * settings tool and the settings page both take effect on the next message.
+ * persona lives in craft.db settings under 'persona' and is re-read at every run, so changes
+ * made through the memory tool take effect on the next message.
  */
 export const personaPresets = [
   {

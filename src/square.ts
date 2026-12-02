@@ -129,6 +129,11 @@ export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
   return inflight
 }
 
+/** Re-reads the selected repository's catalog after a pull, without syncing official upstream. */
+export async function reloadSquareWorks(): Promise<SquareWork[]> {
+  return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('catalog.json'))))
+}
+
 /** Publishes a Square work that kept only its project: the workspace as it stands is built and released. */
 async function republish(gift: Gift, message: string): Promise<Gift> {
   const workspace = await giftStore.getWorkspace(gift.id)

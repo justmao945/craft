@@ -79,7 +79,15 @@ export interface CraftStorePlugin {
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   syncSourceRepo(): Promise<{ status: string }>
-  pushSourceRepo(options: { url: string; token?: string }): Promise<{ ok: boolean }>
+  pushSourceRepo(options: Record<string, never>): Promise<{ status: string }>
+  pullSourceRepo(options: Record<string, never>): Promise<{ status: string }>
+  startGitHubAuth(): Promise<{ session: string }>
+  pollGitHubAuth(): Promise<{ result: string }>
+  cancelGitHubAuth(options: Record<string, never>): Promise<{ ok: boolean }>
+  getGitHubAuthStatus(): Promise<{ status: string }>
+  listGitHubRepositories(): Promise<{ repositories: string }>
+  selectGitHubRepository(options: { repository: string }): Promise<{ status: string }>
+  disconnectGitHub(options: Record<string, never>): Promise<{ ok: boolean }>
   getSourceRepoStatus(): Promise<{ status: string }>
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
@@ -144,13 +152,10 @@ export interface SourceRepoStatus {
   sync?: string
 }
 
-/** The one big source repo: every Gift's sources, cloned from upstream, pushed to the user's fork. */
+/** The one big source repo: every Gift's sources, cloned from upstream and linked to the user's repository. */
 export const sourceRepo = {
   async sync(): Promise<SourceRepoStatus> {
     return JSON.parse((await bridge.store.syncSourceRepo()).status) as SourceRepoStatus
-  },
-  async push(url: string, token?: string): Promise<void> {
-    await bridge.store.pushSourceRepo({ url, token })
   },
   async status(): Promise<SourceRepoStatus> {
     return JSON.parse((await bridge.store.getSourceRepoStatus()).status) as SourceRepoStatus
@@ -160,6 +165,64 @@ export const sourceRepo = {
   },
   async files(directory: string): Promise<Record<string, string>> {
     return JSON.parse((await bridge.store.getSourceRepoFiles({ directory })).files) as Record<string, string>
+  },
+}
+
+export interface GitHubAuthSession {
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export interface GitHubStatus {
+  connected: boolean
+  login?: string
+  avatarUrl?: string
+  repository?: string
+  branch?: string
+}
+
+export interface GitHubRepository {
+  fullName: string
+  url: string
+  private: boolean
+  defaultBranch: string
+  selected: boolean
+}
+
+export interface GitHubPollResult extends Partial<GitHubStatus> {
+  status?: 'authorization_pending' | 'slow_down'
+}
+
+/** GitHub App device flow. Token exchange, refresh and git authentication stay in Android. */
+export const gitHub = {
+  async start(): Promise<GitHubAuthSession> {
+    return JSON.parse((await bridge.store.startGitHubAuth()).session) as GitHubAuthSession
+  },
+  async poll(): Promise<GitHubPollResult> {
+    return JSON.parse((await bridge.store.pollGitHubAuth()).result) as GitHubPollResult
+  },
+  async cancel(): Promise<void> {
+    await bridge.store.cancelGitHubAuth({})
+  },
+  async status(): Promise<GitHubStatus> {
+    return JSON.parse((await bridge.store.getGitHubAuthStatus()).status) as GitHubStatus
+  },
+  async repositories(): Promise<GitHubRepository[]> {
+    return JSON.parse((await bridge.store.listGitHubRepositories()).repositories) as GitHubRepository[]
+  },
+  async select(repository: string): Promise<GitHubStatus> {
+    return JSON.parse((await bridge.store.selectGitHubRepository({ repository })).status) as GitHubStatus
+  },
+  async disconnect(): Promise<void> {
+    await bridge.store.disconnectGitHub({})
+  },
+  async pull(): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.pullSourceRepo({})).status) as SourceRepoStatus
+  },
+  async push(): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.pushSourceRepo({})).status) as SourceRepoStatus
   },
 }
 

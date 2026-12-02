@@ -12,6 +12,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 
 /**
  * Storage bridge for Gifts and assistant state: workspaces, immutable source
@@ -22,10 +25,17 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class CraftStorePlugin extends Plugin {
 
     private CraftStore store;
+    /** Git network operations must not block Capacitor's single plugin thread during startup. */
+    private final ExecutorService repoExecutor = Executors.newSingleThreadExecutor();
 
     @Override
     public void load() {
         store = new CraftStore(getContext());
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        repoExecutor.shutdown();
     }
 
     @PluginMethod
@@ -173,12 +183,52 @@ public class CraftStorePlugin extends Plugin {
 
     @PluginMethod
     public void syncSourceRepo(PluginCall call) {
-        RepoBridge.sync(store, call);
+        repoExecutor.execute(() -> RepoBridge.sync(store, call));
     }
 
     @PluginMethod
     public void pushSourceRepo(PluginCall call) {
-        RepoBridge.push(store, call);
+        repoExecutor.execute(() -> RepoBridge.push(store, call));
+    }
+
+    @PluginMethod
+    public void pullSourceRepo(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.pull(store, call));
+    }
+
+    @PluginMethod
+    public void startGitHubAuth(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.start(store, call));
+    }
+
+    @PluginMethod
+    public void pollGitHubAuth(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.poll(store, call));
+    }
+
+    @PluginMethod
+    public void cancelGitHubAuth(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.cancel(store, call));
+    }
+
+    @PluginMethod
+    public void getGitHubAuthStatus(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.status(store, call));
+    }
+
+    @PluginMethod
+    public void listGitHubRepositories(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.repositories(store, call));
+    }
+
+    @PluginMethod
+    public void selectGitHubRepository(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.select(store, call));
+    }
+
+    @PluginMethod
+    public void disconnectGitHub(PluginCall call) {
+        repoExecutor.execute(() -> GitHubBridge.disconnect(store, call));
     }
 
     @PluginMethod

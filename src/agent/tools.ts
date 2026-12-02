@@ -48,12 +48,10 @@ const workDefinition = {
 }
 const squareDefinition = {
   name: 'square',
-  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. sync: fetch upstream and fast-forward. push: push all sources, including the user\'s own Gifts, to their fork (url, GitHub token; the URL is remembered, the token never). work is the id or localized name from list.',
+  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. sync: fetch official upstream and fast-forward. push: push local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted. work is the id or localized name from list.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'install', 'remove', 'sync', 'push'], 'Operation'),
     work: { type: 'string' },
-    url: { type: 'string', description: 'Fork git URL for push' },
-    token: { type: 'string', description: 'GitHub personal access token for push; never stored' },
   }, required: ['action'] },
 }
 const fileDefinition = {
@@ -91,11 +89,13 @@ const todoDefinition = {
 }
 const memoryDefinition = {
   name: 'memory',
-  description: 'Assistant-only long-term memory. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read returns raw events around a hit by seq. write creates an explicit note, or updates one when id is supplied; use only when the user asks to remember something durable. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
+  description: 'Assistant-only long-term memory and persona. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read with seq returns raw events around a hit; read with key returns a durable JSON value. write with text creates an explicit note, or updates one when id is supplied; use notes only when the user asks to remember something durable. write with key and value stores a durable JSON value. The persona key holds {id, custom}; reading it also lists presets, and writing a preset id or custom prompt applies from the next message. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
   parameters: { type: 'object', properties: {
     action: actions(['search', 'read', 'write', 'list', 'remove'], 'Memory operation'),
     query: { type: 'string' }, seq: { type: 'integer', minimum: 1 }, id: { type: 'string' }, text: { type: 'string' },
     limit: { type: 'integer', minimum: 1, maximum: 100 },
+    key: { type: 'string', description: 'Durable key for read/write, e.g. persona' },
+    value: { description: 'Any JSON value for key write; persona uses {id: preset id or custom, custom: prompt text}' },
   }, required: ['action'] },
 }
 const webDefinition = {
@@ -117,17 +117,7 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const settingsDefinition = {
-  name: 'settings',
-  description: 'Read or change your own persona (tone only). get lists the presets and the current persona; set switches to a preset id, or to custom with customPersona text the user asked for. Applies from the next message.',
-  parameters: { type: 'object', properties: {
-    action: actions(['get', 'set'], 'Settings operation'),
-    persona: { type: 'string', description: 'Preset id from get, or custom' },
-    customPersona: { type: 'string', description: 'Persona prompt text for custom' },
-  }, required: ['action'] },
-}
-
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition, settingsDefinition] as const
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -136,6 +126,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web', 'settings'])
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web'])
 export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
 export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])

@@ -2,7 +2,7 @@ import { compileProject } from '../compiler/compiler'
 import { generalStore, giftStore, preview } from '../native'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
-import { listMemory, readMemory, removeMemory, searchMemory, writeMemory } from './memory'
+import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
 import type { AgentConfig, Gift, BuildArtifact } from '../types'
 import { COMPACTION_STATUS } from './context'
@@ -14,7 +14,6 @@ import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
 import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
-import { executeSettingsTool } from './settingsTools'
 import { currentPersona, personaInstruction } from '../personas'
 import { noProject, resolveGift } from './gifts'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
@@ -108,7 +107,7 @@ export class AgentRuntime {
       this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
       const config = await giftStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
-      // The persona may have changed in settings or through the settings tool since the last run.
+      // The persona may have changed through the memory tool since the last run.
       if (this.mode === 'general') {
         this.messages[0] = { role: 'system', content: generalSystemPrompt + personaInstruction(await currentPersona()) }
       }
@@ -271,8 +270,6 @@ export class AgentRuntime {
       }
       case 'square':
         return executeSquareTool(args, this.hooks)
-      case 'settings':
-        return executeSettingsTool(args)
       case 'web':
         switch (stringArgument(args, 'action')) {
           case 'search':
@@ -352,9 +349,13 @@ export class AgentRuntime {
           case 'search':
             return { results: await searchMemory(stringArgument(args, 'query')) }
           case 'read':
-            return readMemory(Math.floor(optionalNumber(args, 'seq') ?? 0), optionalNumber(args, 'limit') ?? 12)
+            return args.key === undefined
+              ? readMemory(Math.floor(optionalNumber(args, 'seq') ?? 0), optionalNumber(args, 'limit') ?? 12)
+              : readMemoryKey(stringArgument(args, 'key'))
           case 'write':
-            return writeMemory(stringArgument(args, 'text'), optionalString(args, 'id'))
+            return args.key === undefined
+              ? writeMemory(stringArgument(args, 'text'), optionalString(args, 'id'))
+              : writeMemoryKey(stringArgument(args, 'key'), args.value)
           case 'list':
             return listMemory()
           case 'remove':

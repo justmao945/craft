@@ -1,11 +1,11 @@
 import { detectLanguage } from '../i18n'
-import { appSettings, giftStore, sourceRepo } from '../native'
+import { giftStore, gitHub, sourceRepo } from '../native'
 import { installSquareWork, refreshSquareWorks } from '../square'
 import type { SquareWork } from '../square'
 import { buildStatus } from './gifts'
 import type { AgentHooks } from './contracts'
 import type { ToolArguments } from './tools'
-import { optionalString, stringArgument } from './tools'
+import { stringArgument } from './tools'
 
 /** The Square work named by its id or localized display name. */
 async function squareWork(args: ToolArguments): Promise<SquareWork> {
@@ -53,13 +53,8 @@ export async function executeSquareTool(args: ToolArguments, hooks: AgentHooks):
       return { ok: true, status, works: works.length }
     }
     case 'push': {
-      // The fork URL is remembered; the token never is.
-      const fork = await appSettings.get<{ url?: string }>('gitFork', {})
-      const url = optionalString(args, 'url') ?? fork.url
-      if (!url) throw new Error('url is required: your gifts fork, e.g. https://github.com/<you>/gifts.git')
-      await sourceRepo.push(url, optionalString(args, 'token'))
-      if (url !== fork.url) await appSettings.set('gitFork', { url })
-      return { ok: true, origin: url }
+      const status = await gitHub.push()
+      return { ok: true, origin: status.origin, status: status.sync }
     }
     default:
       throw new Error('Unknown square action')

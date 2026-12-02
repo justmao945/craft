@@ -1,4 +1,8 @@
-import { generalStore } from '../native'
+import { detectLanguage, translate } from '../i18n'
+import type { MessageKey } from '../i18n'
+import { appSettings, generalStore } from '../native'
+import { currentPersona, personaPresets } from '../personas'
+import type { PersonaId, PersonaSettings } from '../personas'
 import { dialogueBlocks } from './context'
 import type { ModelMessage } from './context'
 
@@ -59,4 +63,49 @@ export async function listMemory() {
 
 export async function removeMemory(id: string) {
   return { ok: await generalStore.removeMemory(id) }
+}
+
+const personaName = (id: PersonaId) => translate(detectLanguage(), `persona.${id}.name` as MessageKey)
+
+/** Reads a durable key. General keys are namespaced; persona shares the runtime's setting. */
+export async function readMemoryKey(key: string) {
+  if (key === 'persona') {
+    return {
+      key,
+      value: await currentPersona(),
+      presets: [
+        ...personaPresets.map((preset) => ({
+          id: preset.id as string,
+          name: personaName(preset.id),
+          description: translate(detectLanguage(), `persona.${preset.id}.description` as MessageKey),
+        })),
+        { id: 'custom', name: personaName('custom'), description: translate(detectLanguage(), 'persona.custom.description') },
+      ],
+    }
+  }
+  return { key, value: await appSettings.get(`memory.${key}`, null) }
+}
+
+async function setPersona(idValue: string | undefined, customPersona?: string) {
+  const id = idValue as PersonaId | undefined
+  if (!id) throw new Error('persona value requires an id: a preset id or custom')
+  if (id !== 'custom' && !personaPresets.some((preset) => preset.id === id)) throw new Error(`Unknown persona: ${id}`)
+  const previous = await currentPersona()
+  const next: PersonaSettings = { id, custom: (customPersona ?? previous.custom).trim() }
+  if (next.id === 'custom' && !next.custom) throw new Error('persona custom text is required for a custom persona')
+  await appSettings.set('persona', next)
+  return { ok: true, value: next, name: personaName(next.id), applied: 'next message' }
+}
+
+/** Writes any JSON value under a durable key; the persona key validates its known shape. */
+export async function writeMemoryKey(key: string, value: unknown) {
+  if (value === undefined) throw new Error('value is required when writing a memory key')
+  if (key !== 'persona') {
+    await appSettings.set(`memory.${key}`, value)
+    return { ok: true, key, value }
+  }
+  if (typeof value !== 'object' || value === null) throw new Error('persona value must be an object with id and custom')
+  const persona = value as Record<string, unknown>
+  if (persona.custom !== undefined && typeof persona.custom !== 'string') throw new Error('persona custom must be a string')
+  return { key, ...await setPersona(typeof persona.id === 'string' ? persona.id : undefined, persona.custom as string | undefined) }
 }
