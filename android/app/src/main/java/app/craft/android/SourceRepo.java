@@ -73,7 +73,7 @@ final class SourceRepo {
     }
 
     /** A file at the repo root or inside any directory (catalog.json, per-Gift sources). */
-    String readRepoFile(String path) throws IOException {
+    synchronized String readRepoFile(String path) throws IOException {
         File file = StoreIo.resolveWorkspaceFile(repoDir(), path);
         if (!file.isFile()) {
             throw new IOException("File not found in source repository: " + path);
@@ -82,7 +82,7 @@ final class SourceRepo {
     }
 
     /** Every file under one repo directory (usually a Square work's) as {path -> content}. */
-    JSONObject filesIn(String directory) throws IOException, JSONException {
+    synchronized JSONObject filesIn(String directory) throws IOException, JSONException {
         JSONObject files = new JSONObject();
         StoreIo.collectFiles(StoreIo.resolveWorkspaceFile(repoDir(), directory), "", files);
         return files;
@@ -179,7 +179,7 @@ final class SourceRepo {
     }
 
     /** Stages exactly this Gift's directory (including deletions) and commits it. */
-    RevCommit commitGift(String giftId, String message) throws IOException {
+    synchronized RevCommit commitGift(String giftId, String message) throws IOException {
         try (Git git = open()) {
             String path = giftPath(giftId) + "/";
             git.add().addFilepattern(path).call();
@@ -193,7 +193,7 @@ final class SourceRepo {
     }
 
     /** Restores the Gift's directory to a snapshot without touching any other Gift. */
-    void checkoutGift(String giftId, String commit) throws IOException {
+    synchronized void checkoutGift(String giftId, String commit) throws IOException {
         try (Git git = open()) {
             git.checkout().setStartPoint(commit).addPath(giftPath(giftId) + "/").call();
             git.clean().setCleanDirectories(true).setPaths(Collections.singleton(giftPath(giftId) + "/")).call();
@@ -203,13 +203,13 @@ final class SourceRepo {
     }
 
     /** Deletes a Gift's sources as a commit, so history stays recoverable in the shared repo. */
-    void deleteGiftSources(String giftId, String name) throws IOException {
+    synchronized void deleteGiftSources(String giftId, String name) throws IOException {
         StoreIo.deleteRecursively(giftDir(giftId));
         commitGift(giftId, "Remove " + (name == null ? giftId : name));
     }
 
     /** Restores a Square work's directory from the fetched upstream history (offline-friendly). */
-    void restoreFromUpstream(String squareId) throws IOException {
+    synchronized void restoreFromUpstream(String squareId) throws IOException {
         try (Git git = open()) {
             if (git.getRepository().findRef(UPSTREAM_HEAD) == null) {
                 throw new IOException("No upstream history yet; sync the gifts repository first");

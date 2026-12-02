@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { compileProject } from './compiler/compiler'
 import { detectLanguage, translate } from './i18n'
 import type { Language } from './i18n'
-import { giftStore, sourceRepo } from './native'
+import { appSettings, giftStore, sourceRepo } from './native'
 import type { Gift } from './types'
 
 /** Sources and compiled output of one work, ready for installation. */
@@ -71,6 +71,7 @@ const catalogSchema = z.object({
 
 let works: SquareWork[] = []
 let syncedAt = 0
+let stampLoaded = false
 let inflight: Promise<SquareWork[]> | undefined
 
 /** Square metadata by work id, for Gift icons and workspace restores. Mutated in place on every
@@ -93,19 +94,28 @@ function adopt(catalog: z.infer<typeof catalogSchema>): SquareWork[] {
   return works
 }
 
-/** The catalog from the local clone, syncing first when empty or stale. An offline device with
- *  a clone just reads it; only a Square that has never been cloned throws the sync error. */
+/** The catalog from the local clone. A cold start within the sync TTL reads only local files;
+ *  a sync happens when stale or forced, and never blocks the rest of the app (no store lock).
+ *  An offline device with a clone just reads it; only a Square never cloned throws the sync error. */
 export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
   if (!inflight) {
-    if (works.length && !force && Date.now() - syncedAt < SYNC_TTL_MS) return Promise.resolve(works)
     inflight = (async () => {
-      let syncError: unknown
-      try {
-        await sourceRepo.sync()
-      } catch (error) {
-        syncError = error
+      if (!stampLoaded) {
+        syncedAt = await appSettings.get('squareSyncedAt', 0)
+        stampLoaded = true
       }
-      syncedAt = Date.now()
+      const stale = force || Date.now() - syncedAt >= SYNC_TTL_MS
+      if (works.length && !stale) return works
+      let syncError: unknown
+      if (stale) {
+        try {
+          await sourceRepo.sync()
+          syncedAt = Date.now()
+          void appSettings.set('squareSyncedAt', syncedAt).catch(() => {})
+        } catch (error) {
+          syncError = error
+        }
+      }
       try {
         return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('catalog.json'))))
       } catch (error) {

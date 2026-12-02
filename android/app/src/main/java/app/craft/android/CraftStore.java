@@ -402,26 +402,29 @@ public class CraftStore {
 
     // -------------------------------------------------------- source repository
 
+    // Deliberately NOT synchronized on the store: clone/fetch/push are network operations and
+    // must never block session/registry/config reads (app startup included). SourceRepo has its
+    // own lock for git operations.
     /** Clones/fetches the official gifts repo and fast-forwards when possible. */
-    public synchronized JSONObject syncSourceRepo() throws IOException, JSONException {
+    public JSONObject syncSourceRepo() throws IOException, JSONException {
         return sourceRepo.sync();
     }
 
     /** Pushes main to the user's fork (origin), creating/updating the remote. */
-    public synchronized void pushSourceRepo(String url, String token) throws IOException {
+    public void pushSourceRepo(String url, String token) throws IOException {
         sourceRepo.push(url, token);
     }
 
-    public synchronized JSONObject sourceRepoStatus() throws IOException, JSONException {
+    public JSONObject sourceRepoStatus() throws IOException, JSONException {
         return sourceRepo.status(null);
     }
 
-    public synchronized String readSourceRepoFile(String path) throws IOException {
+    public String readSourceRepoFile(String path) throws IOException {
         return sourceRepo.readRepoFile(path);
     }
 
     /** All files under one repo directory, e.g. a Square work's sources before installation. */
-    public synchronized JSONObject sourceRepoFiles(String directory) throws IOException, JSONException {
+    public JSONObject sourceRepoFiles(String directory) throws IOException, JSONException {
         return sourceRepo.filesIn(directory);
     }
 
