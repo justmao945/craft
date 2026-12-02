@@ -11,12 +11,15 @@ import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
-import { SettingsPage } from './pages/SettingsPage'
+import { SettingsPage } from './components/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftStatus, runnable, workBySquareId, workingLabel } from './giftPresentation'
+import { appearanceOf, byDate, giftStatus, runnable, workingLabel } from './giftPresentation'
+import { refreshSquareWorks } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { foreground, giftStore, preview } from './native/craft'
+import { foreground, giftStore, preview, appSettings } from './native'
+import { currentPersona, defaultPersona } from './personas'
+import type { PersonaSettings } from './personas'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
@@ -35,6 +38,8 @@ export default function App() {
   const [input, setInput] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
+  const [persona, setPersona] = useState<PersonaSettings>(defaultPersona)
+  useEffect(() => { void currentPersona().then(setPersona).catch(() => {}) }, [])
   const [drawerQuery, setDrawerQuery] = useState('')
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
@@ -77,6 +82,15 @@ export default function App() {
   })
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
+
+  // No works ship in the package: sync the shared source clone, then show its catalog.
+  const [, setSquareRevision] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    const loaded = () => { if (!cancelled) setSquareRevision((revision) => revision + 1) }
+    void refreshSquareWorks().then(loaded, () => {})
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     if (!notice) return
@@ -127,9 +141,7 @@ export default function App() {
     }
     let target = gift
     if (target && !target.hasWorkspace) {
-      const square = target.squareId ? workBySquareId.get(target.squareId) : undefined
-      if (!square) throw new Error(t('notice.noSources'))
-      target = await giftStore.restoreSquareWorkspace(target.id, (await square.load()).files, t('square.snapshotMessage'))
+      target = await giftStore.restoreSquareWorkspace(target.id, t('square.snapshotMessage'))
       await refreshGifts()
     }
     const conversation = target ? conversations.forGift(target) : conversations.fresh()
@@ -193,6 +205,7 @@ export default function App() {
   const saveSettings = async (event: FormEvent) => {
     event.preventDefault()
     await giftStore.setAgentConfig(config)
+    await appSettings.set('persona', persona)
     setSettingsOpen(false)
     setNotice(t('notice.configSaved'))
   }
@@ -254,7 +267,8 @@ export default function App() {
         atBottom={atBottom} onScrollToLatest={scrollToLatest} conversationRef={conversationRef} onScroll={onConversationScroll} t={t} />
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
-        placeholder={composerPlaceholder} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
+        placeholder={composerPlaceholder}
+        tips={[t('composer.tip.drawer'), t('composer.tip.create'), t('composer.tip.square'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries}
@@ -278,6 +292,8 @@ export default function App() {
     {settingsOpen && <SettingsPage
       config={config}
       onConfig={setConfig}
+      persona={persona}
+      onPersona={setPersona}
       onSave={(event) => void saveSettings(event)}
       onBack={() => setSettingsOpen(false)}
       t={t} />}

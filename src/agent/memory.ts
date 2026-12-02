@@ -1,4 +1,4 @@
-import { generalStore } from '../native/craft'
+import { generalStore } from '../native'
 import { dialogueBlocks } from './context'
 import type { ModelMessage } from './context'
 

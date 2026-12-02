@@ -48,8 +48,13 @@ const workDefinition = {
 }
 const squareDefinition = {
   name: 'square',
-  description: 'Manage bundled Square works. list: discover works and installation state. install: install/reuse a work as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. work is the id or localized name from list.',
-  parameters: { type: 'object', properties: { action: actions(['list', 'install', 'remove'], 'Operation'), work: { type: 'string' } }, required: ['action'] },
+  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. sync: fetch upstream and fast-forward. push: push all sources, including the user\'s own Gifts, to their fork (url, GitHub token; the URL is remembered, the token never). work is the id or localized name from list.',
+  parameters: { type: 'object', properties: {
+    action: actions(['list', 'install', 'remove', 'sync', 'push'], 'Operation'),
+    work: { type: 'string' },
+    url: { type: 'string', description: 'Fork git URL for push' },
+    token: { type: 'string', description: 'GitHub personal access token for push; never stored' },
+  }, required: ['action'] },
 }
 const fileDefinition = {
   name: 'file',
@@ -112,7 +117,17 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
+const settingsDefinition = {
+  name: 'settings',
+  description: 'Read or change your own persona (tone only). get lists the presets and the current persona; set switches to a preset id, or to custom with customPersona text the user asked for. Applies from the next message.',
+  parameters: { type: 'object', properties: {
+    action: actions(['get', 'set'], 'Settings operation'),
+    persona: { type: 'string', description: 'Preset id from get, or custom' },
+    customPersona: { type: 'string', description: 'Persona prompt text for custom' },
+  }, required: ['action'] },
+}
+
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition, settingsDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -121,6 +136,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web'])
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web', 'settings'])
 export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
 export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])

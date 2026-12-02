@@ -1,4 +1,4 @@
-import { bridge } from '../native/craft'
+import { bridge } from '../native'
 import type { TodoItem } from '../types'
 
 export const GENERAL_PLAN_KEY = '__general__'

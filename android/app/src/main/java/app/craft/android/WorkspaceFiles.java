@@ -6,13 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.api.errors.GitAPIException;
-
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Live workspace source files (general and per Gift) and the embedded git repository. */
+/** Live workspace source files: the general workspace, and each Gift's directory in SourceRepo. */
 final class WorkspaceFiles {
     private final CraftStore store;
 
@@ -76,23 +73,10 @@ final class WorkspaceFiles {
     }
 
     File workspaceDir(String giftId) {
-        return new File(store.giftDir(giftId), CraftStore.WORKSPACE_DIR);
+        return store.sourceRepo.giftDir(giftId);
     }
 
     private File generalWorkspaceDir() {
         return new File(store.generalDir(), CraftStore.WORKSPACE_DIR);
-    }
-
-    Git openWorkspaceGit(String giftId) throws IOException {
-        File workspace = workspaceDir(giftId);
-        try {
-            if (!new File(workspace, CraftStore.GIT_DIR).isDirectory()) {
-                // legacy gift created before git versioning: upgrade in place
-                return Git.init().setDirectory(workspace).call();
-            }
-            return Git.open(workspace);
-        } catch (GitAPIException | IOException e) {
-            throw new IOException("Could not open gift workspace repository: " + giftId, e);
-        }
     }
 }

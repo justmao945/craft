@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../types'
+import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from './types'
 
 export interface ConversationEventInput {
   id: string
@@ -46,7 +46,7 @@ export interface CraftStorePlugin {
   createGift(options: { name: string }): Promise<{ gift: Gift }>
   uninstallGift(options: { giftId: string }): Promise<{ ok: boolean }>
   deleteWorkspace(options: { giftId: string }): Promise<{ ok: boolean }>
-  restoreSquareWorkspace(options: { giftId: string; files: Record<string, string>; message: string }): Promise<{ gift: Gift }>
+  restoreSquareWorkspace(options: { giftId: string; message: string }): Promise<{ gift: Gift }>
   getWorkspace(options: { giftId: string }): Promise<Workspace>
   listFiles(options: { giftId: string }): Promise<{ files: string[] }>
   readFile(options: { giftId: string; path: string }): Promise<{ content: string }>
@@ -76,6 +76,13 @@ export interface CraftStorePlugin {
   getSession(): Promise<{ json: string }>
   saveSession(options: { json: string }): Promise<{ ok: boolean }>
   setAgentConfig(options: AgentConfig): Promise<{ ok: boolean }>
+  getAppSetting(options: { key: string }): Promise<{ value?: string }>
+  setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
+  syncSourceRepo(): Promise<{ status: string }>
+  pushSourceRepo(options: { url: string; token?: string }): Promise<{ ok: boolean }>
+  getSourceRepoStatus(): Promise<{ status: string }>
+  readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
+  getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
   getAgentConfig(): Promise<AgentConfig>
 }
 
@@ -126,9 +133,50 @@ export const foreground = {
   },
 }
 
+/** State of the one shared source repository (Documents/Craft/gifts). */
+export interface SourceRepoStatus {
+  initialized: boolean
+  head?: string
+  upstream?: string
+  origin?: string
+  dirty: boolean
+  /** Present after sync: cloned / updated / up-to-date / diverged. */
+  sync?: string
+}
+
+/** The one big source repo: every Gift's sources, cloned from upstream, pushed to the user's fork. */
+export const sourceRepo = {
+  async sync(): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.syncSourceRepo()).status) as SourceRepoStatus
+  },
+  async push(url: string, token?: string): Promise<void> {
+    await bridge.store.pushSourceRepo({ url, token })
+  },
+  async status(): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.getSourceRepoStatus()).status) as SourceRepoStatus
+  },
+  async readFile(path: string): Promise<string> {
+    return (await bridge.store.readSourceRepoFile({ path })).content
+  },
+  async files(directory: string): Promise<Record<string, string>> {
+    return JSON.parse((await bridge.store.getSourceRepoFiles({ directory })).files) as Record<string, string>
+  },
+}
+
+/** Small JSON app settings in craft.db (persona now, proactive behavior config next). */
+export const appSettings = {
+  async get<T>(key: string, fallback: T): Promise<T> {
+    const { value } = await bridge.store.getAppSetting({ key })
+    return value ? JSON.parse(value) as T : fallback
+  },
+  async set(key: string, value: unknown): Promise<void> {
+    await bridge.store.setAppSetting({ key, value: JSON.stringify(value) })
+  },
+}
+
 /** gift.json of a new Gift workspace: entry and permissions the runtime relies on. */
 export function giftManifest(gift: Gift): string {
-  return JSON.stringify({ id: gift.id, name: gift.name, runtimeVersion: 1, entry: 'src/main.tsx', permissions: ['storage'] }, null, 2)
+  return JSON.stringify({ id: gift.id, name: gift.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
 }
 
 /** DeepSeek is the only provider: the endpoint, model and context window are fixed, not settings. */
@@ -183,9 +231,9 @@ export const giftStore = {
     await bridge.store.deleteWorkspace({ giftId })
   },
 
-  /** Recreates a Square Gift's deleted workspace from the bundled sources; the release is untouched. */
-  async restoreSquareWorkspace(giftId: string, files: Record<string, string>, message: string): Promise<Gift> {
-    return (await bridge.store.restoreSquareWorkspace({ giftId, files, message })).gift
+  /** Recreates a Square Gift's deleted sources from upstream history; the release is untouched. */
+  async restoreSquareWorkspace(giftId: string, message: string): Promise<Gift> {
+    return (await bridge.store.restoreSquareWorkspace({ giftId, message })).gift
   },
 
   async getWorkspace(giftId: string): Promise<Workspace> {

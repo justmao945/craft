@@ -4,9 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Iterator;
 
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.api.errors.GitAPIException;
-
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -78,7 +75,7 @@ final class GiftLifecycle {
             StoreIo.deleteRecursively(new File(store.artifacts.buildsDir(giftId), draftBuild));
         }
         File dir = store.giftDir(giftId);
-        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(giftId));
+        store.sourceRepo.deleteGiftSources(giftId, gift.name);
         StoreIo.deleteRecursively(new File(dir, CraftStore.SNAPSHOTS_DIR));
         //noinspection ResultOfMethodCallIgnored
         new File(dir, CraftStore.DRAFT_POINTER).delete();
@@ -90,8 +87,8 @@ final class GiftLifecycle {
     }
 
     /**
-     * Recreates a Square Gift's deleted development workspace from the bundled sources, leaving
-     * the installed release untouched. The restored sources become the first snapshot.
+     * Recreates a Square Gift's deleted development sources from the fetched upstream history,
+     * leaving the installed release untouched. The restored sources become the first snapshot.
      */
     public CraftStore.GiftInfo restoreSquareWorkspace(String giftId, JSONObject files, String message)
             throws IOException, JSONException {
@@ -102,19 +99,7 @@ final class GiftLifecycle {
         if (store.workspaceFiles.workspaceDir(giftId).isDirectory()) {
             return gift;
         }
-        File workspace = store.workspaceFiles.workspaceDir(giftId);
-        //noinspection ResultOfMethodCallIgnored
-        workspace.mkdirs();
-        try (Git git = Git.init().setDirectory(workspace).call()) {
-            // repository initialized; the restored sources are committed below
-        } catch (GitAPIException e) {
-            throw new IOException("Could not initialize gift workspace repository", e);
-        }
-        Iterator<String> paths = files.keys();
-        while (paths.hasNext()) {
-            String path = paths.next();
-            store.workspaceFiles.writeFileIn(workspace, path, files.getString(path));
-        }
+        store.sourceRepo.restoreFromUpstream(gift.squareId);
         store.artifacts.createSnapshot(giftId, message, null);
         return store.registry.requireGift(giftId);
     }

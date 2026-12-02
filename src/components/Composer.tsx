@@ -1,4 +1,5 @@
 import { ArrowUp, LoaderCircle, Mic, Play, Plus, Square, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Translator } from '../i18n'
@@ -12,13 +13,15 @@ export type MatchEntry = { key: string; Icon: LucideIcon; tone: string; name: st
 /** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
  * the voice status and the attachment. The trailing button stops the agent while one runs, sends
  * when there is something to send, and records voice input while the input is blank. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
   busy: boolean
   onStop: () => void
   placeholder: string
+  /** Hints that take turns as the placeholder while the input is empty. */
+  tips: readonly string[]
   plusOpen: boolean
   onPlusOpen: (open: boolean) => void
   voice: VoiceState
@@ -34,6 +37,14 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, pl
   t: Translator
 }) {
   const canSend = !!input.trim() || !!pendingImage
+  // An empty composer advertises what Craft can do, one tip at a time; typing pins the base hint.
+  const [tip, setTip] = useState(0)
+  useEffect(() => {
+    if (input || tips.length < 2) return
+    const timer = setInterval(() => setTip((current) => (current + 1) % tips.length), 6000)
+    return () => clearInterval(timer)
+  }, [input, tips.length])
+  const hint = input || !tips.length ? placeholder : tips[tip % tips.length]
   return <div className="composer-area">
     {matches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
       {matches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
@@ -73,7 +84,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, pl
             event.currentTarget.form?.requestSubmit()
           }
         }}
-        placeholder={placeholder} />
+        placeholder={hint} />
       {busy
         ? <button className="send-button stop" aria-label={t('chat.stop')} type="button" onClick={onStop}><Square size={17} /></button>
         : voice !== 'idle'

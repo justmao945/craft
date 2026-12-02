@@ -21,11 +21,14 @@ import java.util.List;
  *
  *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
  *   Documents/Craft/craft.db                         assistant structured store: conversation
- *                                                    events, model context snapshot and general memory index
- *   Documents/Craft/<giftId>/workspace/**             live workspace source files (git repo)
+ *                                                    events, model context snapshot, general memory index, app settings
+ *   Documents/Craft/gifts/                           ONE git repository holding every Gift's sources;
+ *                                                    a Gift's workspace is gifts/<giftId>/, flat (entry main.tsx).
+ *                                                    upstream = official gifts repo, origin = the user's fork.
  *   Documents/Craft/<giftId>/context.jsonl            Gift development model context (JSONL)
  *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
- *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds
+ *                                                    (snapshot commits live in the shared repo, path-scoped)
+ *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds, outside the source repo
  *   Documents/Craft/<giftId>/draft.json               { buildId }
  *   Documents/Craft/<giftId>/release.json             { buildId }
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
@@ -141,6 +144,7 @@ public class CraftStore {
     final File rootDir;
     final CraftDatabase database;
     final GiftRegistry registry;
+    final SourceRepo sourceRepo;
     final WorkspaceFiles workspaceFiles;
     final GiftArtifacts artifacts;
     final StateFiles stateFiles;
@@ -152,6 +156,7 @@ public class CraftStore {
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
         database = new CraftDatabase(rootDir);
         registry = new GiftRegistry(this);
+        sourceRepo = new SourceRepo(this);
         workspaceFiles = new WorkspaceFiles(this);
         artifacts = new GiftArtifacts(this);
         stateFiles = new StateFiles(this);
@@ -393,5 +398,41 @@ public class CraftStore {
 
     public synchronized JSONObject getAgentConfig() throws IOException, GeneralSecurityException, JSONException {
         return stateFiles.getAgentConfig();
+    }
+
+    // -------------------------------------------------------- source repository
+
+    /** Clones/fetches the official gifts repo and fast-forwards when possible. */
+    public synchronized JSONObject syncSourceRepo() throws IOException, JSONException {
+        return sourceRepo.sync();
+    }
+
+    /** Pushes main to the user's fork (origin), creating/updating the remote. */
+    public synchronized void pushSourceRepo(String url, String token) throws IOException {
+        sourceRepo.push(url, token);
+    }
+
+    public synchronized JSONObject sourceRepoStatus() throws IOException, JSONException {
+        return sourceRepo.status(null);
+    }
+
+    public synchronized String readSourceRepoFile(String path) throws IOException {
+        return sourceRepo.readRepoFile(path);
+    }
+
+    /** All files under one repo directory, e.g. a Square work's sources before installation. */
+    public synchronized JSONObject sourceRepoFiles(String directory) throws IOException, JSONException {
+        return sourceRepo.filesIn(directory);
+    }
+
+    // -------------------------------------------------------- app settings (craft.db)
+
+    /** Small JSON values under a caller-chosen key; null when never set. */
+    public String getAppSetting(String key) throws IOException {
+        return database.getSetting(key);
+    }
+
+    public void setAppSetting(String key, String value) throws IOException {
+        database.setSetting(key, value);
     }
 }

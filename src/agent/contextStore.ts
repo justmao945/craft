@@ -1,4 +1,4 @@
-import { generalStore, giftStore } from '../native/craft'
+import { generalStore, giftStore } from '../native'
 
 /** Restorable working context; tail events are used only by the assistant's event-sourced store. */
 export interface ModelContextState {

@@ -7,7 +7,7 @@ Facts calibrated on device. Product overview and source layout: README.md.
 ```bash
 export JAVA_HOME=$HOME/.local/share/craft-toolchain/jdk
 export ANDROID_SDK_ROOT=$HOME/.local/share/craft-toolchain/android-sdk
-npm run build        # runtime assets + Square bundles + tsc + vite
+npm run build        # runtime assets + tsc + vite
 npm run lint         # oxlint
 npx cap sync android && (cd android && ./gradlew -q assembleDebug)
 ```
@@ -16,7 +16,7 @@ APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk
 
 ## Source file size
 
-- A source file passing **500 lines** (`wc -l`, comments included) starts getting split by responsibility: components, hooks, pure helpers, constants/prompts, native layers. One split need not finish the job; below 500, leave files alone. Generated output (`src/square/works/`, `dist/`) is exempt.
+- A source file passing **500 lines** (`wc -l`, comments included) starts getting split by responsibility: components, hooks, pure helpers, constants/prompts, native layers. One split need not finish the job; below 500, leave files alone. Generated output (`dist/`) is exempt.
 - Moving code must not change behaviour; run `npm run build` and `npm run lint` after a split.
 - Never rewrite a whole file for a local change: targeted edits (hashline ranges or unique anchors) keep diffs reviewable.
 - Done: `AgentRuntime.ts` 644→483 (`prompts/tools/gifts/contracts.ts`), `App.tsx` 1002→511 (`useBootstrap/useVoice/useConversationScroll.ts`, `giftPresentation.ts`, `versionGroups.ts`, `components/{Conversation,Composer,Startup}.tsx`). Java is all under 500 too: `CraftStore.java` is a facade over `GiftRegistry/WorkspaceFiles/GiftArtifacts/StateFiles/GiftLifecycle/StoreIo`; `CraftStorePlugin.java` delegates to `GiftBridge/AssistantBridge` (+`GiftBridgeSupport`); `PreviewRenderer.java` serves `PreviewActivity` and off-screen agent debugging.
@@ -33,11 +33,13 @@ APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk
 
 **Verify animation frame by frame** (interval screenshots miss 1–3 frame transients): `screenrecord --time-limit 8 /sdcard/boot.mp4 &` first, `am start` ~1.5s later, then `ffmpeg -i /tmp/boot.mp4 -vf fps=31 /tmp/frames/f%03d.png` and quantify the icon bbox per frame. Guard the recorder with `timeout` and check the file size on device; a hung adb pipe makes `wait` never return.
 
-## Square works
+## Square works & the one source repo (github.com/justmao945/gifts)
 
-- Sources: `square/<id>/workspace/src/`, contract `square/CONTRACT.md`. Adding one: sources → icon/tint/category in `src/square/catalog.ts` → `square.<id>.name|description` copy in both languages; a missing bundle or copy fails the type check.
-- `scripts/squarePlugin.ts` generates `src/square/works/<id>.json` + `bundles.ts` (gitignored) via `npm run square:build`, hooked into `npm run build`; compile errors fail the build.
-- Verify one work: emulator → Square → tap its card (installs, then runs).
+- Upstream: `gifts/<id>/` flat sources (entry `main.tsx`), `catalog.json` (lucide icon name, tone, category, author, localized name/description, releases). `npm run check` typechecks + verifies bundling; `dist/` is gitignored local output. Contributing = sources + catalog entry in one PR.
+- Device: ONE clone at `Documents/Craft/gifts/` (`SourceRepo`): every Gift's workspace is `gifts/<id>/`, user-created Gifts included; builds, draft/release pointers, snapshot metas and context.jsonl stay in `Documents/Craft/<giftId>/`. Remotes: `upstream` = official, `origin` = the user's fork (`square push` with url + GitHub token; the URL is remembered in settings, the token never).
+- Snapshots = commits staging only `gifts/<id>/` (CraftStore serializes git ops, so no index races). `listSnapshots` reads snapshot metas — `git log -- <path>` hides the empty install/publish commits. Rollback = path-scoped checkout+clean; `deleteWorkspace` commits the directory deletion; `restoreSquareWorkspace` checks the directory out of `upstream/main`. Sync = fetch + FF_ONLY merge (dirty/diverged → `diverged`, local work untouched); all JGit network ops `setTimeout(30)` so a stuck network cannot hold the store lock.
+- Install = read sources from the clone + `compileProject` on device (flat entry `main.tsx`) + `installSquareWork`; `square list/install` go through `refreshSquareWorks` (6h sync TTL), offline works with a clone present. No works in the APK, no dist downloads.
+- Verify on the emulator without a model key: bridge calls `CraftStore.syncSourceRepo/getSourceRepoFiles/installSquareWork` need compiled js/css, so a temporary `window.__square` hook in `src/square.ts` (removed afterwards) drives install; snapshots/rollback/delete/restore via `CraftStore` directly. With a key: "Install <work> and open it".
 
 ## UI verification (Android emulator only)
 
@@ -48,7 +50,7 @@ APK: `android/app/build/outputs/apk/{debug/app-debug.apk,release/app-release.apk
 - Screenshots `adb exec-out screencap -p > /tmp/x.png`; input `adb shell input tap|text|keyevent` in **raw pixels** (a displayed 706-wide screenshot scales ×1.53 to 1080). State: `dumpsys activity`, `/storage/emulated/0/Documents/Craft/*.json`.
 - WebView devtools: `adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof app.craft.android)` → `http://127.0.0.1:9222/json` (PreviewActivity has its own page; re-forward after install/reload). Evaluating JS here (clicking elements, reading `.toast`, `Capacitor.Plugins.CraftStore.*`) is more reliable than taps; re-read element coordinates after any layout change — a closing keyboard moves every button.
 - Theme `adb shell cmd uimode night yes|no`; app language `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN` (omit `--locales` to follow the system; no `reset-app-locales` on API 35). **The app ignores theme/language changes while backgrounded** — bring it to the front before judging.
-- Model config from the console: `Capacitor.Plugins.CraftStore.setAgentConfig({...})`; only the API key and thinking level are editable (endpoint, `deepseek-flash`, 1M window, 30% compaction fixed in `src/native/craft.ts`). The key survives `adb install -r` (Keystore).
+- Model config from the console: `Capacitor.Plugins.CraftStore.setAgentConfig({...})`; only the API key and thinking level are editable (endpoint, `deepseek-flash`, 1M window, 30% compaction fixed in `src/native.ts`). The key survives `adb install -r` (Keystore).
 - `adb shell input text` is ASCII-only, spaces are `%s`, quotes/apostrophes get swallowed: write prompts in English and **screenshot the composer before sending** (busy emulators drop spaces). The emulator mic is silent, so ASR returns empty → "Nothing was heard"; the full TTS→ASR round trip can be tested with two `fetch` calls in the console.
 - Dispatch paths to exercise with the real model: "Open <work>" (`gift open` → visible PreviewActivity + work card), "Make <work> title blue" (`work send` on an existing work), "Build a tiny dice roller Gift" (`work start` on a new one). Development agents render/probe through the off-screen `CraftPreview` page and keep progress in `todo`; `work status` returns that plan.
 
@@ -70,10 +72,11 @@ vivo iQOO over MTP; **adb cannot see it** (USB debugging off) — don't retry ad
 - `todos.json` holds shared plans by Gift/conversation key. Development agents write them; the assistant reads them with `todo` or `work status`. Every model round injects the current plan outside model history.
 - Compaction digests and native memory index only user/assistant visible dialogue. Tool calls/results, reasoning, reminders, compaction notes and screenshot prompts are excluded.
 - `CraftStore.publish` writes both release and draft pointers (`hasDraft` = they differ); `closePreview` before a confirmation card, or the card hides behind a visible preview.
-- Layers: `uninstallGift` removes release.json + its build + registry dates (a build shared with the draft pointer survives); `deleteWorkspace` removes sources, snapshots, draft, conversation, context. Either removes the registry entry once the other layer is gone. `restoreSquareWorkspace` rebuilds a Square Gift's sources.
+- Layers: `uninstallGift` removes release.json + its build + registry dates (a build shared with the draft pointer survives); `deleteWorkspace` removes sources, snapshots, draft, conversation, context. Either removes the registry entry once the other layer is gone. `restoreSquareWorkspace` restores a Square Gift's sources from `upstream/main` (path checkout).
 - Two-step removals in the manage sheet arm for **3s only**: issue both adb taps in one command.
 - Drawer: no button. A rightward drag anywhere on the chat draws the drawer in beside it under the finger, the chat moving right (`useDrawerGesture`, both planes move together); with it open a left drag pushes it back, a tap on the chat strip or Back closes it; a row tap closes it and runs the Gift. The left edge is left to the system back gesture (no `setSystemGestureExclusionRects`), so a drag that starts there never reaches the page. Rows and chat cards show state dot + state + date (`giftStatus`: developing / draft / published / changed); a Gift without a build shows its state and is not dimmed. Gesture navigation on the emulator: `adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural` (disable again for three buttons); an edge swipe's release really goes Back (the app minimises), so check `topResumedActivity` before judging a gesture test.
 - Background: while any agent works (`Conversations.working`) the page holds `AgentService` through `foreground.setActive`: a dataSync foreground service with a notification (Stop → `agentStop` → `stopAll`) and a PARTIAL_WAKE_LOCK, released 15s after the last run; a "done" notification is posted when the app is away by then (cancelled on resume). POST_NOTIFICATIONS is requested on the first run (Android 13+). Verify with `dumpsys activity services app.craft.android` (isForeground) and `dumpsys power` (`Craft:agent`); the devtools forward dies on every app restart.
+- Persona: `craft.db` has a `settings` key-value table (`get/setAppSetting` on CraftStore). `src/personas.ts` holds the presets (default `warm`) plus `custom`; every general run re-reads it and appends `personaInstruction` to the system prompt (`AgentRuntime.run`), so the `settings` agent tool and the Settings page both apply on the next message.
 
 ## Committing
 

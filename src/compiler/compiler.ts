@@ -33,7 +33,7 @@ function getWorker(): Worker {
   return worker
 }
 
-export async function compileProject(files: Record<string, string>, entry = 'src/main.tsx'): Promise<CompileResult> {
+export async function compileProject(files: Record<string, string>, entry = 'main.tsx'): Promise<CompileResult> {
   const id = `build-${++sequence}`
   const { promise, resolve, reject } = Promise.withResolvers<CompileResult>()
   const timer = setTimeout(() => {

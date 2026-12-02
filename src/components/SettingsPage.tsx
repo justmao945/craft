@@ -1,14 +1,17 @@
 import type { FormEvent } from 'react'
 import { Check, ChevronDown, ShieldCheck } from 'lucide-react'
-import { PageBack, PageHeader } from '../components/PageHeader'
+import { PageBack, PageHeader } from './PageHeader'
 import type { Translator } from '../i18n'
-import { DEEPSEEK_MODEL } from '../native/craft'
+import { DEEPSEEK_MODEL } from '../native'
 import type { AgentConfig } from '../types'
+import type { PersonaSettings } from '../personas'
 
-/** Model settings: the key, the fixed model and the reasoning effort. */
-export function SettingsPage({ config, onConfig, onSave, onBack, t }: {
+/** Model settings plus the assistant persona; saving applies both. */
+export function SettingsPage({ config, onConfig, persona, onPersona, onSave, onBack, t }: {
   config: AgentConfig
   onConfig: (config: AgentConfig) => void
+  persona: PersonaSettings
+  onPersona: (persona: PersonaSettings) => void
   onSave: (event: FormEvent) => void
   onBack: () => void
   t: Translator
@@ -36,6 +39,25 @@ export function SettingsPage({ config, onConfig, onSave, onBack, t }: {
             <div><strong>{t('settings.effort')}</strong><small>{t('settings.effortHint')}</small></div>
             <div className="effort-options" role="group" aria-label={t('settings.effort')}>
               {(['none', 'low', 'high', 'max'] as const).map((option) => <button key={option} type="button" className={config.reasoningEffort === option ? 'active' : ''} aria-pressed={config.reasoningEffort === option} onClick={() => onConfig({ ...config, reasoningEffort: option })}>{t(`effort.${option}`)}</button>)}
+            </div>
+          </div>
+        </section>
+        <section className="settings-group" aria-label={t('settings.persona')}>
+          <p className="settings-group-title">{t('settings.persona')}</p>
+          <div className="settings-card">
+            <div className="settings-fields">
+              <div className="persona-options" role="group" aria-label={t('settings.persona')}>
+                {(['warm', 'calm', 'professional', 'playful', 'custom'] as const).map((id) => <button key={id} type="button"
+                  className={`persona-option ${persona.id === id ? 'active' : ''}`} aria-pressed={persona.id === id}
+                  onClick={() => onPersona({ ...persona, id })}>
+                  <strong>{t(`persona.${id}.name`)}</strong><small>{t(`persona.${id}.description`)}</small>
+                </button>)}
+              </div>
+              {persona.id === 'custom' && <label className="settings-field"><span>{t('settings.personaCustom')}</span>
+                <div className="field"><textarea className="persona-custom" rows={3} value={persona.custom}
+                  onChange={(event) => onPersona({ ...persona, custom: event.target.value })} /></div>
+              </label>}
+              <p className="persona-hint">{t('settings.personaHint')}</p>
             </div>
           </div>
         </section>

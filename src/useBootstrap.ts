@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { GENERAL_KEY } from './conversations'
 import type { Conversation, Conversations } from './conversations'
-import { giftStore } from './native/craft'
+import { giftStore } from './native'
 import type { AgentConfig, Gift, SessionState, StorageStatus } from './types'
 
 /** Cold start and the UI session: storage authorization is polled until granted, then the saved

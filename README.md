@@ -20,7 +20,7 @@ Craft is not another closed platform. It is a starting point for software that i
 - Test Gifts in a real preview and keep Drafts, Releases, and version history.
 - Inspect, modify, and share the source code of your Gifts.
 
-Gifts are app modules that run inside Craft, not standalone APKs. Six built-in examples are included, and their source code is available.
+Gifts are app modules that run inside Craft, not standalone APKs. All sources live in one git repository on the device (a clone of the [gifts repository](https://github.com/justmao945/gifts)): each Gift is a directory, installing compiles it on device, and the Square syncs with upstream. Your own Gifts live in the same repository and can be pushed to your own fork; anyone can contribute a Gift upstream with a single pull request.
 
 ## Getting Started
 
@@ -55,4 +55,4 @@ npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
 
-See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions.
+See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions. To add or improve a Square Gift, contribute to [justmao945/gifts](https://github.com/justmao945/gifts).

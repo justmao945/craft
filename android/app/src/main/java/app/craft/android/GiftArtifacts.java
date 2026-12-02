@@ -6,10 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.api.errors.GitAPIException;
-import org.eclipse.jgit.api.errors.NoHeadException;
-import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.revwalk.RevCommit;
 
 import org.json.JSONException;
@@ -30,23 +26,9 @@ final class GiftArtifacts {
     public CraftStore.SnapshotInfo createSnapshot(String giftId, String message, String buildId) throws IOException, JSONException {
         store.registry.requireGift(giftId);
         String commitMessage = message == null ? "" : message;
-        String snapshotId;
-        long createdAt;
-        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
-            git.add().addFilepattern(".").call();
-            git.add().setUpdate(true).addFilepattern(".").call(); // also stage deletions
-            PersonIdent ident = new PersonIdent("Craft", "craft@localhost");
-            RevCommit commit = git.commit()
-                    .setMessage(commitMessage)
-                    .setAuthor(ident)
-                    .setCommitter(ident)
-                    .setAllowEmpty(true) // snapshot an unchanged workspace too
-                    .call();
-            snapshotId = commit.getName();
-            createdAt = commit.getCommitTime() * 1000L;
-        } catch (GitAPIException e) {
-            throw new IOException("Could not create snapshot", e);
-        }
+        RevCommit commit = store.sourceRepo.commitGift(giftId, commitMessage);
+        String snapshotId = commit.getName();
+        long createdAt = commit.getCommitTime() * 1000L;
 
         JSONObject meta = new JSONObject();
         meta.put("id", snapshotId);
@@ -61,16 +43,19 @@ final class GiftArtifacts {
 
     public List<CraftStore.SnapshotInfo> listSnapshots(String giftId) throws IOException, JSONException {
         store.registry.requireGift(giftId);
+        // Snapshot metadata, not git log -- <path>: that filter hides exactly the empty commits
+        // (an install/publish that changed no sources), while every snapshot has a meta file.
         List<CraftStore.SnapshotInfo> out = new ArrayList<>();
-        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
-            for (RevCommit commit : git.log().call()) {
-                out.add(snapshotFromCommit(giftId, commit));
+        File[] entries = snapshotsDir(giftId).listFiles();
+        if (entries != null) {
+            for (File entry : entries) {
+                File meta = new File(entry, CraftStore.META_FILE);
+                if (meta.isFile()) {
+                    out.add(snapshotFromMeta(new JSONObject(StoreIo.readString(meta))));
+                }
             }
-        } catch (NoHeadException e) {
-            // no commits yet: an empty history is a valid result
-        } catch (GitAPIException e) {
-            throw new IOException("Could not list snapshots", e);
         }
+        out.sort((a, b) -> Long.compare(b.createdAt, a.createdAt));
         return out;
     }
 
@@ -86,15 +71,6 @@ final class GiftArtifacts {
     private static CraftStore.SnapshotInfo snapshotFromMeta(JSONObject meta) {
         String buildId = meta.has("buildId") && !meta.isNull("buildId") ? meta.optString("buildId") : null;
         return new CraftStore.SnapshotInfo(meta.optString("id"), meta.optString("message"), meta.optLong("createdAt"), buildId);
-    }
-
-    private CraftStore.SnapshotInfo snapshotFromCommit(String giftId, RevCommit commit) throws IOException, JSONException {
-        String buildId = null;
-        File meta = metaFile(giftId, commit.getName());
-        if (meta.isFile()) {
-            buildId = snapshotFromMeta(new JSONObject(StoreIo.readString(meta))).buildId;
-        }
-        return new CraftStore.SnapshotInfo(commit.getName(), commit.getFullMessage(), commit.getCommitTime() * 1000L, buildId);
     }
 
     private File snapshotsDir(String giftId) {
@@ -211,12 +187,7 @@ final class GiftArtifacts {
                 ? targetMeta.optString("buildId")
                 : null;
 
-        try (Git git = store.workspaceFiles.openWorkspaceGit(giftId)) {
-            git.checkout().setStartPoint(snapshotId).addPath(".").call();
-            git.clean().setCleanDirectories(true).call(); // drop files created after the target
-        } catch (IOException | GitAPIException e) {
-            throw new IOException("Could not restore snapshot " + snapshotId, e);
-        }
+        store.sourceRepo.checkoutGift(giftId, snapshotId);
         // The draft was built from the rolled-back code and no longer describes the workspace.
         //noinspection ResultOfMethodCallIgnored
         new File(store.giftDir(giftId), CraftStore.DRAFT_POINTER).delete();

@@ -35,6 +35,11 @@ final class CraftDatabase {
                     + "source, role, terms, text, "
                     + "notindexed=source, notindexed=role, notindexed=text, "
                     + "tokenize=unicode61)";
+    /** Small JSON app settings (persona, proactive behavior config, schedules' companions). */
+    private static final String CREATE_SETTINGS =
+            "CREATE TABLE IF NOT EXISTS settings ("
+                    + "key TEXT PRIMARY KEY, "
+                    + "value TEXT NOT NULL)";
 
     private final File rootDir;
     private SQLiteDatabase db;
@@ -60,6 +65,7 @@ final class CraftDatabase {
             opened.execSQL(CREATE_EVENTS);
             opened.execSQL(CREATE_SNAPSHOTS);
             opened.execSQL(CREATE_MEMORY);
+            opened.execSQL(CREATE_SETTINGS);
             // Tool results and reasoning were indexed before memory became dialogue-only.
             opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
         } catch (RuntimeException e) {
@@ -68,5 +74,16 @@ final class CraftDatabase {
         }
         db = opened;
         return db;
+    }
+
+    /** The stored JSON text for key, or null when unset. */
+    String getSetting(String key) throws IOException {
+        try (Cursor cursor = database().rawQuery("SELECT value FROM settings WHERE key=?", new String[]{key})) {
+            return cursor.moveToFirst() ? cursor.getString(0) : null;
+        }
+    }
+
+    void setSetting(String key, String value) throws IOException {
+        database().execSQL("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", new Object[]{key, value});
     }
 }

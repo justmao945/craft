@@ -167,6 +167,41 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getAppSetting(PluginCall call) {
+        AssistantBridge.getAppSetting(store, call);
+    }
+
+    @PluginMethod
+    public void syncSourceRepo(PluginCall call) {
+        RepoBridge.sync(store, call);
+    }
+
+    @PluginMethod
+    public void pushSourceRepo(PluginCall call) {
+        RepoBridge.push(store, call);
+    }
+
+    @PluginMethod
+    public void getSourceRepoStatus(PluginCall call) {
+        RepoBridge.status(store, call);
+    }
+
+    @PluginMethod
+    public void readSourceRepoFile(PluginCall call) {
+        RepoBridge.readFile(store, call);
+    }
+
+    @PluginMethod
+    public void getSourceRepoFiles(PluginCall call) {
+        RepoBridge.files(store, call);
+    }
+
+    @PluginMethod
+    public void setAppSetting(PluginCall call) {
+        AssistantBridge.setAppSetting(store, call);
+    }
+
+    @PluginMethod
     public void appendConversationEvent(PluginCall call) {
         AssistantBridge.appendConversationEvent(store, call);
     }

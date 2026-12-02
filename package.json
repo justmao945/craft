@@ -6,8 +6,7 @@
   "type": "module",
   "scripts": {
     "runtime:build": "node scripts/build-runtime.mjs",
-    "square:build": "node scripts/squarePlugin.ts",
-    "build": "npm run runtime:build && npm run square:build && tsc -b && vite build",
+    "build": "npm run runtime:build && tsc -b && vite build",
     "lint": "oxlint src vite.config.ts capacitor.config.ts",
     "cap:sync": "cap sync android",
     "android": "cap open android"

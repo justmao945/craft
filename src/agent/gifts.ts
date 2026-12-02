@@ -1,4 +1,4 @@
-import { giftStore } from '../native/craft'
+import { giftStore } from '../native'
 import type { Gift } from '../types'
 
 /** The Gift a general-chat tool named: by id, or by exact name (case-insensitive). */

@@ -1,4 +1,4 @@
-import { giftManifest, giftStore, preview } from '../native/craft'
+import { giftManifest, giftStore, preview } from '../native'
 import type { Gift } from '../types'
 import { buildStatus, resolveGift } from './gifts'
 import type { AgentHooks, GiftLayer } from './contracts'

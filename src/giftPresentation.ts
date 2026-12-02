@@ -4,13 +4,11 @@ import { COMPACTION_STATUS } from './agent/context'
 import type { Conversation } from './conversations'
 import { isMessageKey } from './i18n'
 import type { Translator } from './i18n'
-import { squareWorks } from './square/catalog'
-import type { SquareWork } from './square/catalog'
+import { workBySquareId } from './square'
 import type { Gift } from './types'
 
 /** Avatar colours of Gifts that did not come from the Square, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
-export const workBySquareId = new Map<string, SquareWork>(squareWorks.map((work) => [work.id, work]))
 
 /** A Gift's Square icon and colour when it came from one, a cycling colour otherwise. */
 export function appearanceOf(gift: Gift, gifts: Gift[]) {

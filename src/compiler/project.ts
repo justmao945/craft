@@ -51,7 +51,7 @@ export function projectPlugin(files: Record<string, string>): Plugin {
         if (Object.hasOwn(virtualModules, args.path)) {
           return { path: args.path, namespace: 'craft-runtime' }
         }
-        if (args.path.startsWith('.') || args.path.startsWith('/') || args.path.startsWith('src/')) {
+        if (args.path.startsWith('.') || args.path.startsWith('/') || args.path.startsWith('src/') || Object.hasOwn(files, args.path)) {
           const base = args.path.startsWith('.') ? args.importer.split('/').slice(0, -1).join('/') : ''
           const resolved = resolveFile(base ? `${base}/${args.path}` : args.path, files)
           if (!resolved) {

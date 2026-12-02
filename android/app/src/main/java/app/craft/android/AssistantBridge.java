@@ -50,6 +50,35 @@ final class AssistantBridge {
         }
     }
 
+    static void getAppSetting(CraftStore store, PluginCall call) {
+        try {
+            String key = nonBlankString(call, "key", "key");
+            String value = store.getAppSetting(key);
+            JSObject ret = new JSObject();
+            if (value != null) {
+                ret.put("value", value);
+            }
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not read app setting: " + e.getMessage(), e);
+        }
+    }
+
+    static void setAppSetting(CraftStore store, PluginCall call) {
+        try {
+            String key = nonBlankString(call, "key", "key");
+            String value = call.getString("value");
+            if (value == null) {
+                call.reject("value is required");
+                return;
+            }
+            store.setAppSetting(key, value);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (Exception e) {
+            call.reject("Could not save app setting: " + e.getMessage(), e);
+        }
+    }
+
     static void appendConversationEvent(CraftStore store, PluginCall call) {
         try {
             String id = nonBlankString(call, "id", "id");

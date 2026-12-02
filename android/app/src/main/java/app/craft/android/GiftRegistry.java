@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.api.errors.GitAPIException;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -71,9 +68,17 @@ final class GiftRegistry {
         }
         String slug = slugify(trimmed);
         String giftId;
-        do {
-            giftId = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
-        } while (containsGift(gifts, giftId));
+        if (squareId != null && !squareId.isEmpty()) {
+            // A Square work keeps its catalog id: its directory already exists in the clone.
+            giftId = squareId;
+            if (!giftId.matches(CraftStore.GIFT_ID_PATTERN) || containsGift(gifts, giftId)) {
+                throw new IllegalArgumentException("Square work id unavailable: " + giftId);
+            }
+        } else {
+            do {
+                giftId = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
+            } while (containsGift(gifts, giftId) || store.workspaceFiles.workspaceDir(giftId).isDirectory());
+        }
 
         JSONObject entry = new JSONObject();
         try {
@@ -93,14 +98,8 @@ final class GiftRegistry {
         StoreIo.atomicWriteString(registryFile(), registry.toString());
 
         File giftDir = store.giftDir(giftId);
-        File workspace = new File(giftDir, CraftStore.WORKSPACE_DIR);
         //noinspection ResultOfMethodCallIgnored
-        workspace.mkdirs();
-        try (Git git = Git.init().setDirectory(workspace).call()) {
-            // repository initialized; the first commit happens on the first snapshot
-        } catch (GitAPIException e) {
-            throw new IOException("Could not initialize gift workspace repository", e);
-        }
+        store.workspaceFiles.workspaceDir(giftId).mkdirs();
         //noinspection ResultOfMethodCallIgnored
         new File(giftDir, CraftStore.SNAPSHOTS_DIR).mkdirs();
         //noinspection ResultOfMethodCallIgnored
@@ -245,5 +244,6 @@ final class GiftRegistry {
         }
         StoreIo.atomicWriteString(registryFile(), registry.toString());
         StoreIo.deleteRecursively(store.giftDir(giftId));
+        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(giftId));
     }
 }

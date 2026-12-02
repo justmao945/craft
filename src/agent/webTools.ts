@@ -1,6 +1,6 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
-import { DEEPSEEK_API_ORIGIN } from '../native/craft'
+import { DEEPSEEK_API_ORIGIN } from '../native'
 import type { AgentConfig } from '../types'
 import { ModelErrorSchema } from './modelClient'
 

@@ -4,7 +4,7 @@ import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
 import { assistantContextStore, giftContextStore } from './agent/contextStore'
 import type { ModelContextStore } from './agent/contextStore'
-import { generalStore, preview } from './native/craft'
+import { generalStore, preview } from './native'
 import type { ChatMessage, Gift, TodoItem } from './types'
 import { readTodo, writeTodo } from './agent/plan'
 
