@@ -37,14 +37,18 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   t: Translator
 }) {
   const canSend = !!input.trim() || !!pendingImage
-  // An empty composer advertises what Craft can do, one tip at a time; typing pins the base hint.
+  // An empty, untouched composer advertises what Craft can do, slowly; typing, focusing or a
+  // hidden page pins the quiet base hint so the rotation never competes for attention.
   const [tip, setTip] = useState(0)
+  const [focused, setFocused] = useState(false)
   useEffect(() => {
-    if (input || tips.length < 2) return
-    const timer = setInterval(() => setTip((current) => (current + 1) % tips.length), 6000)
+    if (input || focused || tips.length < 2) return
+    const timer = setInterval(() => {
+      if (!document.hidden) setTip((current) => (current + 1) % tips.length)
+    }, 30000)
     return () => clearInterval(timer)
-  }, [input, tips.length])
-  const hint = input || !tips.length ? placeholder : tips[tip % tips.length]
+  }, [input, focused, tips.length])
+  const hint = input || focused || !tips.length ? placeholder : tips[tip % tips.length]
   return <div className="composer-area">
     {matches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
       {matches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
@@ -77,6 +81,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
         onChange={(event) => { onPickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />
       <textarea ref={composerRef} aria-label={placeholder} value={input} rows={1}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={(event) => { onInput(event.target.value); onPlusOpen(false) }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey) {
