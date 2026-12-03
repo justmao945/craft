@@ -80,16 +80,20 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
       </button>
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
         onChange={(event) => { onPickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />
-      <textarea ref={composerRef} aria-label={placeholder} value={input} rows={1}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        onChange={(event) => { onInput(event.target.value); onPlusOpen(false) }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            event.currentTarget.form?.requestSubmit()
-          }
-        }}
-        placeholder={hint} />
+      {/* The hint is an overlay, not the textarea placeholder: a long tip must never wrap or
+       *  raise the composer, so it stays one clipped line regardless of its length. */}
+      <span className="composer-input">
+        {!input && <span className="composer-hint" aria-hidden>{hint}</span>}
+        <textarea ref={composerRef} aria-label={placeholder} value={input} rows={1}
+          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+          onChange={(event) => { onInput(event.target.value); onPlusOpen(false) }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }} />
+      </span>
       {busy
         ? <button className="send-button stop" aria-label={t('chat.stop')} type="button" onClick={onStop}><Square size={17} /></button>
         : voice !== 'idle'
