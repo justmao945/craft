@@ -43,8 +43,7 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
               <label className="settings-field"><span>API Key</span><div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
               <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
               <label className="settings-field model-setting"><span>{t('settings.model')}</span>
-                <div className="model-select-wrap"><select className="model-select" defaultValue={DEEPSEEK_MODEL}><option value={DEEPSEEK_MODEL}>{DEEPSEEK_MODEL}</option></select><ChevronDown size={18} /></div>
-                <small className="model-context">{t('settings.contextWindowShort')}</small>
+                <div className="model-select-wrap"><select className="model-select" defaultValue={DEEPSEEK_MODEL}><option value={DEEPSEEK_MODEL}>{`${DEEPSEEK_MODEL} · ${t('settings.contextWindowShort')}`}</option></select><ChevronDown size={18} /></div>
               </label>
             </div>
             <div className="settings-balance">

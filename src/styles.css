@@ -367,9 +367,8 @@ button.drawer-list-state { color: var(--accent-ink); }
 .model-select:focus-visible { border-color: var(--focus); outline: 0; }
 .model-select-wrap:focus-within { border-radius: 12px; box-shadow: 0 0 0 3px var(--accent-soft); }
 .model-select-wrap svg { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.model-context { color: var(--muted); font-size: 11px; font-weight: 400; }
 /* The saved key's account balance, read once when the page opens. */
-.settings-balance { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 12px; }
+.settings-balance { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 12px; }
 .settings-balance-value { display: flex; align-items: baseline; gap: 6px; }
 .settings-balance-value strong { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
 .settings-balance small { font-size: 11px; font-weight: 400; }
