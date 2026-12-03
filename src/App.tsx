@@ -20,7 +20,7 @@ import { installSquareWork, refreshSquareWorks, reloadSquareWorks } from './squa
 import type { SquareWork } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { foreground, giftStore, preview } from './native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, foreground, giftStore, preview } from './native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
@@ -39,7 +39,7 @@ export default function App() {
   const [input, setInput] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'github'>('root')
-  const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
+  const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
   const [drawerQuery, setDrawerQuery] = useState('')
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
@@ -299,12 +299,14 @@ export default function App() {
   if (!storageStatus?.granted) return <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
 
 
-  // How full the model context is after the latest completed reply; the composer's gauge.
+  // How close the context is to its compaction trigger after the latest completed reply.
   const lastContextTokens = active
     ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage?.context
     : undefined
-  const contextPercent = lastContextTokens && config.contextWindow
-    ? Math.min(100, lastContextTokens / config.contextWindow * 100)
+  const triggerTokens = (config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW)
+    * (config.compactionPercent && config.compactionPercent > 0 ? config.compactionPercent : COMPACTION_PERCENT) / 100
+  const contextPercent = lastContextTokens && triggerTokens > 0
+    ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
 
   return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>

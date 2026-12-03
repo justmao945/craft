@@ -289,11 +289,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .send-button.recording { background: var(--danger); color: var(--on-accent); animation: voice-pulse 1.2s ease-in-out infinite; }
 /* Plus opens image and camera actions above the composer. */
 .composer-plus { position: relative; display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
-/* The leading circle becomes the context gauge: an arc plus its percentage in the centre. */
-.context-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+/* A ring around the plus fills toward the compaction trigger; the plus stays the control. */
+.context-ring { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; transform: rotate(-90deg); }
 .context-ring-track { fill: none; stroke: var(--line); stroke-width: 2; }
 .context-ring-value { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray .25s ease; }
-.context-ring-label { position: relative; font-size: 9.5px; font-weight: 650; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.composer-plus > svg:not(.context-ring) { position: relative; z-index: 1; }
 /* Above the panel's dismiss layer only while it is open; the drawer (z-index 31) must cover it otherwise. */
 .composer-plus.active { position: relative; z-index: 36; background: var(--accent-soft); color: var(--accent-ink); }
 .composer-plus.recording { background: var(--danger-soft); color: var(--danger); animation: voice-pulse 1.2s ease-in-out infinite; }
@@ -403,6 +403,12 @@ button.drawer-list-state { color: var(--accent-ink); }
 .settings-group-meta { margin-right: 4px; color: var(--muted); font-size: 11px; }
 .settings-group-meta strong { color: var(--ink-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
+.compaction-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.compaction-setting > div:first-child { display: grid; gap: 5px; }
+.compaction-setting strong { font-size: 14px; font-weight: 650; }
+.compaction-setting small { color: var(--muted); font-size: 11px; line-height: 1.55; }
+.compaction-input { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+.compaction-input input { width: 54px; height: 38px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; }
 .reasoning-setting strong { font-size: 14px; font-weight: 650; }
 .reasoning-setting small { color: var(--muted); font-size: 11px; line-height: 1.55; }
 .effort-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 16px; border-radius: 12px; background: var(--soft); padding: 4px; }
