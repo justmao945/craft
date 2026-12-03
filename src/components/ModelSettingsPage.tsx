@@ -49,17 +49,20 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
     <div className="settings-page-content">
       <form className="settings-form" onSubmit={onSave}>
         <section className="settings-group" aria-label={t('settings.service')}>
-          <p className="settings-group-title">{t('settings.service')}</p>
+          <div className="settings-group-row">
+            <p className="settings-group-title">{t('settings.service')}</p>
+            {opened.apiKey && <span className="settings-group-meta">
+              {t('settings.balance')}{' '}
+              {balanceFailed
+                ? t('settings.balanceFailed')
+                : balance
+                  ? <><strong>{money(balance)}</strong>{!balance.available && <> · {t('settings.balanceUnavailable')}</>}</>
+                  : t('settings.balanceLoading')}
+            </span>}
+          </div>
           <div className="settings-card">
             <div className="settings-fields">
               <label className="settings-field"><span>API Key</span><div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
-              {opened.apiKey && <p className="key-balance">
-                {balanceFailed
-                  ? t('settings.balanceError')
-                  : balance
-                    ? <>{t('settings.balance')}<strong>{money(balance)}</strong>{!balance.available && <small>{t('settings.balanceUnavailable')}</small>}</>
-                    : t('settings.balanceLoading')}
-              </p>}
               <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
               <div className="settings-field model-setting"><span>{t('settings.model')}</span>
                 <button type="button" className="model-picker-trigger" aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={() => setPickerOpen(true)}>

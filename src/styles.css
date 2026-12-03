@@ -382,10 +382,11 @@ button.drawer-list-state { color: var(--accent-ink); }
 .model-sheet-option strong { color: var(--ink); font-size: 15px; font-weight: 650; }
 .model-sheet-option small { color: var(--muted); font-size: 11px; }
 .model-sheet-option svg { flex: 0 0 auto; color: var(--accent-ink); }
-/* The saved key's balance, as helper text under the key it belongs to. */
-.key-balance { display: flex; align-items: baseline; gap: 7px; margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
-.key-balance strong { color: var(--ink-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.key-balance small { font-size: 11px; font-weight: 400; }
+/* A section title with account meta on the right, clear of the fields below. */
+.settings-group-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.settings-group-row .settings-group-title { margin: 0 0 0 4px; }
+.settings-group-meta { margin-right: 4px; color: var(--muted); font-size: 11px; }
+.settings-group-meta strong { color: var(--ink-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
 .reasoning-setting strong { font-size: 14px; font-weight: 650; }
 .reasoning-setting small { color: var(--muted); font-size: 11px; line-height: 1.55; }
