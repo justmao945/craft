@@ -198,9 +198,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .message { margin-bottom: 26px; }
 .message-time { display: table; margin: 0 auto 16px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.4; }
 .assistant-label { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.message-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.message-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; row-gap: 2px; }
 .message-duration { color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.message-usage { margin-top: 2px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.message-usage { min-width: 0; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 /* Read-aloud sits below the assistant's reply; DeepSeek TTS plays the message. */
 .speak-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); }
 .speak-button.active { color: var(--accent-ink); background: var(--accent-soft); }

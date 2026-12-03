@@ -239,16 +239,16 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
                 <Markdown text={message.text} />
                 <div className="message-actions">
                   {message.durationMs !== undefined && <span className="message-duration">{t('chat.replyDuration', { seconds: formatReplyDuration(message.durationMs) })}</span>}
+                  {message.usage && <span className="message-usage">{t('chat.usage', {
+                    input: formatTokens(message.usage.input),
+                    output: formatTokens(message.usage.output),
+                    cache: formatTokens(message.usage.cache),
+                  })}</span>}
                   <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
                     onClick={() => onToggleSpeech(message.id, message.text)}>
                     {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
                   </button>
                 </div>
-                {message.usage && <div className="message-usage">{t('chat.usage', {
-                  input: formatTokens(message.usage.input),
-                  output: formatTokens(message.usage.output),
-                  cache: formatTokens(message.usage.cache),
-                })}</div>}
               </>}
           </article></Fragment>
         })}
