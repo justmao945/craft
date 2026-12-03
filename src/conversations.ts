@@ -194,7 +194,9 @@ export class Conversation {
       const runtime = await this.agent()
       if (this.stopRequested) runtime.abort()
       await runtime.run(prompt, image)
+      this.owner.lastReplyReady = true
     } catch (error) {
+      this.owner.lastReplyReady = false
       this.liveText = ''
       this.append('assistant', error instanceof Error ? error.message : String(error))
     } finally {
@@ -326,12 +328,22 @@ export class Conversation {
 export class Conversations {
   /** Changes with every update of any conversation. */
   revision = 0
+  /** Whether the run that just ended produced a reply; the background result says it. */
+  lastReplyReady = false
   private readonly items = new Map<string, Conversation>()
   private readonly listeners = new Set<() => void>()
   private reportDelivery: Promise<void> = Promise.resolve()
 
   /** How the app hears what an agent did; connected once the app is mounted. */
   private host: ConversationHost | undefined
+
+  /** The step to show while work runs out of sight: the assistant's first, then any session's. */
+  get liveStatus(): string {
+    const general = this.items.get(GENERAL_KEY)
+    if (general?.busy) return general.status
+    for (const item of this.items.values()) if (item.busy && item.status) return item.status
+    return ''
+  }
 
 
   connect(host: ConversationHost): void {

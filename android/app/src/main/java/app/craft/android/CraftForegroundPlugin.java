@@ -21,8 +21,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * The page's hold on background execution: while an agent works the process must stay unfrozen
  * and the CPU awake, which AgentService provides. Work ending is followed by a short grace period
  * before the service stops, so rounds that follow each other keep it; when the user is away by
- * then, a notification tells them the work is done. The notification's Stop action reaches the
- * page as the `agentStop` event.
+ * then, a result notification tells them so, worded by the page (a finished reply, or bare end).
+ * The working notification follows the page's live steps. The notification's Stop action reaches
+ * the page as the `agentStop` event.
  */
 @CapacitorPlugin(name = "CraftForeground")
 public class CraftForegroundPlugin extends Plugin {
@@ -37,11 +38,17 @@ public class CraftForegroundPlugin extends Plugin {
     private boolean resumed;
     /** The user stopped the agents from the notification: the end of that work is no news. */
     private boolean stoppedFromNotification;
+    /** A run holds the service: only then is its end worth a result notification. */
+    private boolean started;
+    /** What that notification says about the end; the page words it in the user's language. */
+    private String doneText;
     private final Runnable release = () -> {
         if (!resumed && !stoppedFromNotification) {
-            String text = getContext().getString(R.string.agent_done);
+            String text = doneText != null ? doneText : getContext().getString(R.string.agent_done);
+            AgentService.createChannels(getContext());
             NotificationManagerCompat.from(getContext()).notify(DONE_NOTIFICATION, AgentService.notification(getContext(), text, false));
         }
+        doneText = null;
         getContext().stopService(new Intent(getContext(), AgentService.class));
     };
 
@@ -76,6 +83,13 @@ public class CraftForegroundPlugin extends Plugin {
         boolean active = call.getBoolean("active", false);
         handler.removeCallbacks(release);
         if (!active) {
+            // A second "inactive" with no run behind it must not announce a stale completion.
+            if (!started) {
+                call.resolve();
+                return;
+            }
+            started = false;
+            doneText = call.getString("done");
             handler.postDelayed(release, GRACE_MS);
             call.resolve();
             return;
@@ -90,7 +104,16 @@ public class CraftForegroundPlugin extends Plugin {
             call.reject(e.getMessage());
             return;
         }
+        started = true;
+        doneText = null;
         askForNotifications();
+        call.resolve();
+    }
+
+    /** A step the page reports while work runs: the notification shows it with a fresh time. */
+    @PluginMethod
+    public void update(PluginCall call) {
+        AgentService.setStatus(call.getString("text"));
         call.resolve();
     }
 

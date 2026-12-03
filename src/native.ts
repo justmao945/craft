@@ -117,8 +117,11 @@ export interface CraftStorePlugin {
 
 export interface CraftForegroundPlugin {
   /** Keeps the process and its model work running in the background while `active`: a foreground
-   *  service with its notification, released once nothing works any more. `text` is its line. */
-  setActive(options: { active: boolean; text?: string }): Promise<void>
+   *  service with its notification, released once nothing works any more. `text` is its first line;
+   *  `done` words the result notification posted when the work ends while the user is away. */
+  setActive(options: { active: boolean; text?: string; done?: string }): Promise<void>
+  /** A step the page reports while work runs: the notification shows it with a fresh time. */
+  update(options: { text?: string }): Promise<void>
   /** The user pressed Stop on the notification. */
   addListener(eventName: 'agentStop', listenerFunc: () => void): Promise<PluginListenerHandle>
 }
@@ -153,8 +156,12 @@ export const bridge = {
 
 /** The page's hold on background execution; see CraftForegroundPlugin. */
 export const foreground = {
-  setActive(active: boolean, text: string): Promise<void> {
-    return bridge.foreground.setActive({ active, text })
+  setActive(active: boolean, text: string, done?: string): Promise<void> {
+    return bridge.foreground.setActive({ active, text, done })
+  },
+  /** The live step of the working notification; ignored while no service runs. */
+  update(text: string): Promise<void> {
+    return bridge.foreground.update({ text })
   },
   /** The user pressed Stop on the notification: every agent stops. */
   onStop(handler: () => void): Promise<PluginListenerHandle> {

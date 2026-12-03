@@ -82,6 +82,8 @@ const zh = {
   'notice.configSaved': '模型配置已保存',
   'notice.stopFirst': '这个作品的会话还在运行，先停止再删除',
   'notice.backgroundWorking': '正在后台工作',
+  'notice.replyReady': '回复已完成，点此查看',
+  'notice.workEnded': '后台工作已结束，点此查看',
   'profile.model': '模型',
   'github.title': 'GitHub',
   'github.settingsStatus': '连接账号并选择 Gifts 仓库',
@@ -167,6 +169,7 @@ const zh = {
   'status.delegate': '正在委派子任务…',
   'status.publish': '正在准备发布…',
   'status.awaitingConfirm': '等待确认发布',
+  'status.retrying': '网络中断，正在重试（{attempt}/{total}）…',
   'square.snapshotMessage': '来自广场的作品',
   'square.republishMessage': '从广场重新发布',
 }
@@ -240,6 +243,8 @@ const en: Record<MessageKey, string> = {
   'notice.configSaved': 'Model settings saved',
   'notice.stopFirst': 'This Gift\'s work session is still running. Stop it before deleting.',
   'notice.backgroundWorking': 'Working in the background',
+  'notice.replyReady': 'Reply ready. Tap to read',
+  'notice.workEnded': 'Background work ended. Tap to catch up',
   'profile.model': 'Model',
   'github.title': 'GitHub',
   'github.settingsStatus': 'Connect your account and choose a Gifts repository',
@@ -325,6 +330,7 @@ const en: Record<MessageKey, string> = {
   'status.delegate': 'Delegating a subtask…',
   'status.publish': 'Preparing release…',
   'status.awaitingConfirm': 'Waiting for you to confirm',
+  'status.retrying': 'Connection lost, retrying ({attempt}/{total})…',
   'square.snapshotMessage': 'Installed from Square',
   'square.republishMessage': 'Published from Square',
 }

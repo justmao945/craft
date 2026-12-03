@@ -2,6 +2,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import type { AgentConfig } from '../types'
 import type { AssistantMessage, ModelMessage } from './context'
+import { CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
 /**
  * The DeepSeek Chat Completions client: one streaming request per round, with the native one-shot
@@ -9,6 +10,7 @@ import type { AssistantMessage, ModelMessage } from './context'
  */
 
 export const STOP_MESSAGE = 'Craft was stopped by the user'
+const STALLED_MESSAGE = 'Model stream stalled: no data arrived for too long'
 
 const AssistantMessageSchema = z.object({
   role: z.literal('assistant'),
@@ -58,8 +60,10 @@ export interface UsageState {
 /** The function tools a round offers, as sent to the provider. */
 export type ToolList = readonly { type: string; function: { name: string; description: string; parameters: unknown } }[]
 
-/** How the runtime controls one request: abort polling and live text deltas for the chat. */
+/** How the runtime controls one request: the run's stop signal and live text deltas for the chat. */
 export interface RequestControl {
+  /** The run's AbortSignal: stopping aborts the transport, or the wait before a retry, at once. */
+  signal: AbortSignal
   aborted(): boolean
   onDelta?: (text: string) => void
 }
@@ -119,20 +123,31 @@ async function modelError(status: number, payload: unknown): Promise<Error> {
 export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
-  // Unlike CapacitorHttp, fetch cancels for real: stop aborts the request itself.
-  const controller = new AbortController()
-  const timer = setInterval(() => { if (control.aborted()) controller.abort() }, 200)
+  // Unlike CapacitorHttp, fetch cancels for real: stopping aborts the request itself. The stall
+  // watchdog restarts with every byte: a stream that goes silent is a dead connection, not a model
+  // still thinking, and is retried like any other network failure.
+  const stall = new AbortController()
+  const stalled = () => stall.abort(new NetworkError(STALLED_MESSAGE))
+  let stallTimer = setTimeout(stalled, STREAM_STALL_MS)
+  const expectData = () => {
+    clearTimeout(stallTimer)
+    stallTimer = setTimeout(stalled, STREAM_STALL_MS)
+  }
   let response: Response
   try {
+    expectData()
     response = await fetch(config.baseUrl, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody(config, messages, activeTools, true, plan)),
-      signal: controller.signal,
+      signal: AbortSignal.any([control.signal, stall.signal]),
     })
-  } catch {
-    clearInterval(timer)
+  } catch (error) {
+    clearTimeout(stallTimer)
     if (control.aborted()) throw new Error(STOP_MESSAGE)
+    // A connection that never answered is retried as is; only a fetch that could not start
+    // (CORS, no streaming stack) is handed to the native one-shot request.
+    if (error instanceof NetworkError) throw error
     return requestBuffered(config, messages, activeTools, usage, control, plan)
   }
   try {
@@ -144,6 +159,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     const calls: { id: string; name: string; arguments: string }[] = []
     let finishReason: string | undefined
     for (;;) {
+      expectData()
       const { done, value } = await reader.read()
       buffer += value ?? ''
       const lines = buffer.split('\n')
@@ -182,9 +198,10 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     return assistant
   } catch (error) {
     if (control.aborted()) throw new Error(STOP_MESSAGE)
-    throw error
+    // A stream that dies mid-flight rejects with a TypeError; parse and provider errors are not retried.
+    throw error instanceof TypeError ? new NetworkError(error.message) : error
   } finally {
-    clearInterval(timer)
+    clearTimeout(stallTimer)
   }
 }
 
@@ -199,21 +216,21 @@ async function requestBuffered(config: AgentConfig, messages: ModelMessage[], ac
     url: config.baseUrl,
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
     data: requestBody(config, messages, activeTools, false, plan),
-  })
-  const { promise: stopPromise, reject: rejectStop } = Promise.withResolvers<never>()
-  const timer = setInterval(() => {
-    if (control.aborted()) {
-      clearInterval(timer)
-      rejectStop(new Error(STOP_MESSAGE))
-    }
-  }, 200)
-  httpPromise.then(() => clearInterval(timer), () => clearInterval(timer))
-  const response = await Promise.race([httpPromise, stopPromise])
-  const status = response.status
-  const payload: unknown = response.data
-  if (status < 200 || status >= 300) throw await modelError(status, payload)
-  const parsed = AssistantResponseSchema.parse(payload)
-  if (parsed.usage) usage.promptTokens = parsed.usage.prompt_tokens
-  usage.finishReason = parsed.choices[0]?.finish_reason
-  return parsed.choices[0].message
+    connectTimeout: CONNECT_TIMEOUT_MS,
+  }).catch((error: unknown) => { throw new NetworkError(error instanceof Error ? error.message : String(error)) })
+  const { promise: stopped, reject: rejectStopped } = Promise.withResolvers<never>()
+  const onStop = () => rejectStopped(new Error(STOP_MESSAGE))
+  control.signal.addEventListener('abort', onStop, { once: true })
+  try {
+    const response = await Promise.race([httpPromise, stopped])
+    const status = response.status
+    const payload: unknown = response.data
+    if (status < 200 || status >= 300) throw await modelError(status, payload)
+    const parsed = AssistantResponseSchema.parse(payload)
+    if (parsed.usage) usage.promptTokens = parsed.usage.prompt_tokens
+    usage.finishReason = parsed.choices[0]?.finish_reason
+    return parsed.choices[0].message
+  } finally {
+    control.signal.removeEventListener('abort', onStop)
+  }
 }

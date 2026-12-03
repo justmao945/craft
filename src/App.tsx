@@ -15,7 +15,7 @@ import { GitHubPage } from './components/GitHubPage'
 import { ModelSettingsPage } from './components/ModelSettingsPage'
 import { SettingsPage } from './components/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftStatus, runnable, workingLabel } from './giftPresentation'
+import { appearanceOf, byDate, giftStatus, runnable, statusText, workingLabel } from './giftPresentation'
 import { installSquareWork, refreshSquareWorks, reloadSquareWorks } from './square'
 import type { SquareWork } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
@@ -68,11 +68,17 @@ export default function App() {
   const [conversations] = useState(() => new Conversations())
   useSyncExternalStore(conversations.subscribe, () => drawerOpen ? conversations.revision : active?.revision ?? conversations.revision)
   // Agents keep working with the app in the background: a foreground service holds the process and
-  // the CPU while any of them works, and lets go once all are idle.
+  // the CPU while any of them works, and lets go once all are idle. Its notification names the live
+  // step; the result one, posted if work ends while the user is away, says whether a reply is ready.
   const working = useSyncExternalStore(conversations.subscribe, useCallback(() => conversations.working, [conversations]))
+  const liveStep = statusText(conversations.liveStatus, t) || t('notice.backgroundWorking')
   useEffect(() => {
-    void foreground.setActive(working, t('notice.backgroundWorking')).catch(() => {})
-  }, [working, t])
+    const done = t(conversations.lastReplyReady ? 'notice.replyReady' : 'notice.workEnded')
+    void foreground.setActive(working, t('notice.backgroundWorking'), working ? undefined : done).catch(() => {})
+  }, [working, t, conversations])
+  useEffect(() => {
+    if (working) void foreground.update(liveStep).catch(() => {})
+  }, [working, liveStep])
   useEffect(() => {
     const listener = foreground.onStop(() => conversations.stopAll())
     return () => { void listener.then((handle) => handle.remove()) }

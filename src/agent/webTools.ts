@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { DEEPSEEK_API_ORIGIN } from '../native'
 import type { AgentConfig } from '../types'
 import { ModelErrorSchema } from './modelClient'
+import { CONNECT_TIMEOUT_MS, NetworkError, TOOL_READ_TIMEOUT_MS, withNetworkRetry } from './network'
+import type { NetworkRetryHooks } from './network'
 
 /**
  * The agent's web access: DeepSeek's Search & Fetch APIs. The conversational server tools
@@ -28,13 +30,16 @@ function capText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n…[truncated ${text.length - limit} characters]` : text
 }
 
-/** Bearer JSON POST on the native stack, as the buffered chat request. */
-async function call(config: AgentConfig, path: string, data: Record<string, unknown>): Promise<unknown> {
-  const response = await CapacitorHttp.post({
+/** Bearer JSON POST on the native stack, as the buffered chat request. A transport failure is retried
+ *  through `retry`, which also carries the run's stop. */
+async function call(config: AgentConfig, path: string, data: Record<string, unknown>, retry: NetworkRetryHooks): Promise<unknown> {
+  const response = await withNetworkRetry(() => CapacitorHttp.post({
     url: `${DEEPSEEK_API_ORIGIN}${path}`,
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
     data,
-  })
+    connectTimeout: CONNECT_TIMEOUT_MS,
+    readTimeout: TOOL_READ_TIMEOUT_MS,
+  }).catch((error: unknown) => { throw new NetworkError(error instanceof Error ? error.message : String(error)) }), retry)
   if (response.status < 200 || response.status >= 300) {
     const apiError = ModelErrorSchema.safeParse(response.data)
     throw new Error(apiError.success ? apiError.data.error.message : `DeepSeek tool request failed (${response.status})`)
@@ -43,8 +48,8 @@ async function call(config: AgentConfig, path: string, data: Record<string, unkn
 }
 
 /** Web results with model-oriented summaries; page text only on request, capped at 4000 chars each. */
-export async function webSearch(config: AgentConfig, query: string, count: number, needContent: boolean) {
-  const payload = SearchResponseSchema.parse(await call(config, '/v1/tools/search', { query, count, need_content: needContent }))
+export async function webSearch(config: AgentConfig, query: string, count: number, needContent: boolean, retry: NetworkRetryHooks) {
+  const payload = SearchResponseSchema.parse(await call(config, '/v1/tools/search', { query, count, need_content: needContent }, retry))
   return {
     results: payload.results.map((result) => ({
       title: result.title, url: result.url, snippet: result.snippet, summary: result.summary,
@@ -55,7 +60,7 @@ export async function webSearch(config: AgentConfig, query: string, count: numbe
 }
 
 /** One page as Markdown, capped at 8000 characters. */
-export async function readUrl(config: AgentConfig, url: string) {
-  const page = FetchResponseSchema.parse(await call(config, '/v1/tools/fetch', { url }))
+export async function readUrl(config: AgentConfig, url: string, retry: NetworkRetryHooks) {
+  const page = FetchResponseSchema.parse(await call(config, '/v1/tools/fetch', { url }, retry))
   return { title: page.title, content: capText(page.content, 8000) }
 }

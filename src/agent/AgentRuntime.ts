@@ -13,6 +13,8 @@ import {
 import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
+import { withNetworkRetry } from './network'
+import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
 import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
 import { currentPersona, personaInstruction } from '../personas'
@@ -22,9 +24,11 @@ import type { ToolArguments } from './tools'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_GIFT_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
 
-/** Status-literal contract with App.tsx: 'Agent round N: reasoning' and the subagent prefix. */
+/** Status-literal contract with App.tsx: 'Agent round N: reasoning', the subagent prefix and the
+ * network retry, e.g. 'Network retry 1/5'. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
+export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
 
 /** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
 function isContextOverflow(error: unknown): boolean {
@@ -54,6 +58,10 @@ export class AgentRuntime {
   private running = false
   private lastSeq = 0
   private abortRequested = false
+  /** Aborts the run's requests and retry waits the moment `abort()` is called; renewed for each run. */
+  private abortController = new AbortController()
+  /** The step shown as running; a network retry shows its own status and then this one returns. */
+  private currentStatus = ''
   /** While a subagent runs, its streamed text is a report, not a chat reply. */
   private subagentRunning = false
   /** The Gift the running subagent works on; every Gift-scoped call it makes is its own. */
@@ -62,6 +70,23 @@ export class AgentRuntime {
   /** omp-style user abort: stop the active run (nested subagents included) at the next round boundary. */
   abort(): void {
     this.abortRequested = true
+    this.abortController.abort(new Error(STOP_MESSAGE))
+  }
+
+  /** The status of the running step, kept so that a network retry can put it back afterwards. */
+  private setStatus(text: string): void {
+    this.currentStatus = text
+    this.hooks.onStatus(text)
+  }
+
+  /** A dropped connection shows as its own status under the run's prefix; the step's returns once
+   * the request got through or was given up. */
+  private networkRetry(statusPrefix: string): NetworkRetryHooks {
+    return {
+      signal: this.abortController.signal,
+      onRetry: (attempt, total) => this.hooks.onStatus(`${statusPrefix}${NETWORK_RETRY_STATUS_PREFIX}${attempt}/${total}`),
+      onRetryEnd: () => this.setStatus(this.currentStatus),
+    }
   }
 
   constructor(private readonly hooks: AgentHooks, gift?: Gift, private readonly mode: 'gift' | 'general' = 'gift') {
@@ -132,8 +157,10 @@ export class AgentRuntime {
       this.running = false
       await this.saveContext()
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
-      // first round still ends that run.
+      // first round still ends that run. A stop aborts this run's controller; the next run
+      // starts with a fresh one.
       this.abortRequested = false
+      this.abortController = new AbortController()
     }
   }
 
@@ -155,14 +182,14 @@ export class AgentRuntime {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
       await this.compactIfNeeded(messages, usage, triggerTokens)
       const plan = todoPrompt(await readTodo(this.planKey()))
-      this.hooks.onStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
+      this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
-      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, plan)
+      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, statusPrefix, plan)
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
       if (!assistant.tool_calls?.length) return assistant
       for (const call of assistant.tool_calls) {
-        this.hooks.onStatus(`${statusPrefix}${call.function.name}`)
+        this.setStatus(`${statusPrefix}${call.function.name}`)
         let output: unknown
         let screenshotResult = false
         try {
@@ -203,23 +230,24 @@ export class AgentRuntime {
    * (output/context cap), compact locally (no model call involved) and retry once. Without
    * progress — nothing archivable — the original failure or truncated message stands.
    */
-  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, plan?: string): Promise<AssistantMessage> {
+  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, statusPrefix: string, plan?: string): Promise<AssistantMessage> {
     // A subagent's partial report is not chat content; only the main conversation streams deltas.
     const control: RequestControl = {
+      signal: this.abortController.signal,
       aborted: () => this.abortRequested,
       onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
     }
+    // A round is one request over unchanged messages, so a lost connection is simply sent again.
+    const request = () => withNetworkRetry(() => requestAssistant(config, messages, activeTools, usage, control, plan), this.networkRetry(statusPrefix))
     try {
-      const assistant = await requestAssistant(config, messages, activeTools, usage, control, plan)
+      const assistant = await request()
       if (usage.finishReason !== 'length') return assistant
-      if (await this.compactIfNeeded(messages, usage, triggerTokens, true)) {
-        return await requestAssistant(config, messages, activeTools, usage, control, plan)
-      }
+      if (await this.compactIfNeeded(messages, usage, triggerTokens, true)) return await request()
       return assistant
     } catch (error) {
       if (!isContextOverflow(error)) throw error
       if (!(await this.compactIfNeeded(messages, usage, triggerTokens, true))) throw error
-      return await requestAssistant(config, messages, activeTools, usage, control, plan)
+      return await request()
     }
   }
 
@@ -231,7 +259,7 @@ export class AgentRuntime {
     if (!earlier.length) return false
     if (!force && contextChars(earlier) < MIN_COMPACTION_CHARS) return false
     usage.promptTokens = 0
-    this.hooks.onStatus(COMPACTION_STATUS)
+    this.setStatus(COMPACTION_STATUS)
     const recall = this.mode === 'general'
       ? ' Earlier events remain in SQLite; use memory search/read to recall exact dialogue.'
       : ' Current sources and snapshots remain on disk.'
@@ -271,15 +299,17 @@ export class AgentRuntime {
       }
       case 'square':
         return executeSquareTool(args, this.hooks)
-      case 'web':
+      case 'web': {
+        const retry = this.networkRetry(this.subagentRunning ? SUBAGENT_STATUS_PREFIX : '')
         switch (stringArgument(args, 'action')) {
           case 'search':
-            return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true)
+            return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true, retry)
           case 'read':
-            return readUrl(config, stringArgument(args, 'url'))
+            return readUrl(config, stringArgument(args, 'url'), retry)
           default:
             throw new Error('Unknown web action')
         }
+      }
       case 'file': {
         const target = this.fileTarget()
         switch (stringArgument(args, 'action')) {
@@ -430,7 +460,7 @@ export class AgentRuntime {
 
   private async buildGift(gift: Gift): Promise<unknown> {
     const workspace = await giftStore.getWorkspace(gift.id)
-    this.hooks.onStatus(`Compiling ${workspace.gift.name}`)
+    this.setStatus(`Compiling ${workspace.gift.name}`)
     const result = await compileProject(workspace.files)
     if (result.diagnostics.length || !result.js) return { ok: false, diagnostics: result.diagnostics }
     const buildId = await giftStore.saveBuild(gift.id, undefined, result.js, result.css, true)

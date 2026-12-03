@@ -7,6 +7,7 @@
     <string name="agent_working">Working in the background</string>
     <string name="agent_stop">Stop</string>
     <string name="agent_done">Done. Tap to catch up</string>
+    <string name="agent_done_channel">Background results</string>
     <string name="schedule_channel">Scheduled tasks</string>
     <string name="schedule_failed">Scheduled task failed</string>
 </resources>
