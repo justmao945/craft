@@ -389,10 +389,8 @@ button.drawer-list-state { color: var(--accent-ink); }
 .github-connect-card > strong { font-size: 16px; }
 .github-connect-card > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
 .github-connect-card .save-button { width: 100%; }
-.github-device-code { flex: 1; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 12px; color: var(--accent-ink); font-size: 18px; font-weight: 700; letter-spacing: .1em; text-align: center; }
-.github-code-fallback { color: var(--muted); font-size: 11px; }
-.github-code-fallback summary { cursor: pointer; }
-.github-code-fallback > div { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.github-device-code { display: block; width: 100%; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 15px; color: var(--accent-ink); font-size: 25px; font-weight: 700; letter-spacing: .12em; text-align: center; }
+.github-copy-code { width: 100%; }
 .github-secondary { display: flex; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 11px; background: transparent; padding: 8px 12px; color: var(--ink-2); font-size: 12px; }
 .github-waiting { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
 .github-loading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px; }

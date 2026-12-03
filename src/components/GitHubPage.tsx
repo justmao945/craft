@@ -96,7 +96,6 @@ export function GitHubPage({ onBack, onPulled, t }: {
       const started = await gitHub.start()
       setSession(started)
       setCopied(false)
-      await Browser.open({ url: started.verificationUriComplete }).catch(() => {})
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -174,16 +173,14 @@ export function GitHubPage({ onBack, onPulled, t }: {
           <div className="settings-card github-connect-card">
             <GitFork size={28} />
             <strong>{t('github.authorizeTitle')}</strong>
+            <code className="github-device-code">{session.userCode}</code>
+            <button className="github-secondary github-copy-code" type="button" onClick={() => void copyCode()}>
+              {copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t('github.copied') : t('github.copyCode')}
+            </button>
             <p>{t('github.codeHint')}</p>
             <button className="save-button" type="button" onClick={() => void Browser.open({ url: session.verificationUriComplete })}>
               {t('github.openAuthorization')}<ExternalLink size={17} />
             </button>
-            <details className="github-code-fallback">
-              <summary>{t('github.manualCode')}</summary>
-              <div><code className="github-device-code">{session.userCode}</code><button className="github-secondary" type="button" onClick={() => void copyCode()}>
-                {copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t('github.copied') : t('github.copyCode')}
-              </button></div>
-            </details>
             <small className="github-waiting"><LoaderCircle className="spin" size={14} />{t('github.waiting')}</small>
           </div>
         </section>}
