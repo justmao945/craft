@@ -19,7 +19,11 @@ export function useConversationScroll({ active, input, composerRef, settingsOpen
     const composer = composerRef.current
     if (!composer) return
     composer.style.height = 'auto'
-    composer.style.height = `${Math.min(composer.scrollHeight, 112)}px`
+    // Matches the textarea max-height in styles.css: three lines, then the text scrolls inside.
+    composer.style.height = `${Math.min(composer.scrollHeight, 90)}px`
+    // Only a scrolling composer cuts a line at its top edge; fade that edge so it reads as
+    // content continuing under the cap instead of a broken line.
+    composer.dataset.scrollable = composer.scrollHeight > composer.clientHeight + 1 ? 'true' : 'false'
   }, [input, active, composerRef])
 
   const onConversationScroll = () => {
