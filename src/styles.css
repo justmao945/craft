@@ -405,7 +405,7 @@ button.drawer-list-state { color: var(--accent-ink); }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
 .generation-settings { display: grid; gap: 16px; }
 .generation-settings .reasoning-setting { display: grid; }
-.generation-settings .compaction-setting { padding-top: 16px; border-top: 1px solid var(--line); }
+.generation-settings .compaction-setting { padding-top: 16px; }
 .compaction-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .compaction-setting > div:first-child { display: grid; gap: 5px; }
 .compaction-setting strong { font-size: 14px; font-weight: 650; }
