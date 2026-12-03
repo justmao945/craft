@@ -39,14 +39,6 @@ function formatMessageTime(createdAt: number, locale: string): string {
     : { ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }), month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
 }
 
-/** Compact token counts: 856, 1.2k, 123k, 1.2M. */
-function formatTokens(count: number): string {
-  if (count < 1000) return String(count)
-  if (count < 100_000) return `${(count / 1000).toFixed(1)}k`
-  if (count < 1_000_000) return `${Math.round(count / 1000)}k`
-  return `${(count / 1_000_000).toFixed(1)}M`
-}
-
 function formatReplyDuration(durationMs: number): string {
   const seconds = durationMs / 1000
   return seconds < 10 ? (Math.round(seconds * 10) / 10).toFixed(1) : String(Math.round(seconds))
@@ -239,10 +231,8 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
                 <Markdown text={message.text} />
                 <div className="message-actions">
                   {message.durationMs !== undefined && <span className="message-duration">{t('chat.replyDuration', { seconds: formatReplyDuration(message.durationMs) })}</span>}
-                  {message.usage && <span className="message-usage">{t('chat.usage', {
-                    input: formatTokens(message.usage.input),
-                    output: formatTokens(message.usage.output),
-                    cache: formatTokens(message.usage.cache),
+                  {message.usage && <span className="message-usage">{t('chat.cacheRate', {
+                    percent: message.usage.input > 0 ? Math.round(message.usage.cache / message.usage.input * 100) : 0,
                   })}</span>}
                   <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
                     onClick={() => onToggleSpeech(message.id, message.text)}>

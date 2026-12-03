@@ -288,7 +288,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .send-button.stop { background: var(--stop-bg); color: var(--stop-ink); }
 .send-button.recording { background: var(--danger); color: var(--on-accent); animation: voice-pulse 1.2s ease-in-out infinite; }
 /* Plus opens image and camera actions above the composer. */
-.composer-plus { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
+.composer-plus { position: relative; display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); }
+/* The leading circle becomes the context gauge: an arc plus its percentage in the centre. */
+.context-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.context-ring-track { fill: none; stroke: var(--line); stroke-width: 2; }
+.context-ring-value { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray .25s ease; }
+.context-ring-label { position: relative; font-size: 9.5px; font-weight: 650; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* Above the panel's dismiss layer only while it is open; the drawer (z-index 31) must cover it otherwise. */
 .composer-plus.active { position: relative; z-index: 36; background: var(--accent-soft); color: var(--accent-ink); }
 .composer-plus.recording { background: var(--danger-soft); color: var(--danger); animation: voice-pulse 1.2s ease-in-out infinite; }

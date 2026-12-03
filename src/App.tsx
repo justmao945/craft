@@ -299,6 +299,14 @@ export default function App() {
   if (!storageStatus?.granted) return <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
 
 
+  // How full the model context is after the latest completed reply; the composer's gauge.
+  const lastContextTokens = active
+    ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage?.context
+    : undefined
+  const contextPercent = lastContextTokens && config.contextWindow
+    ? Math.min(100, lastContextTokens / config.contextWindow * 100)
+    : undefined
+
   return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
     {!settingsOpen && active && <>
     <main className="screen craft-screen" inert={drawerOpen}>
@@ -313,7 +321,7 @@ export default function App() {
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries}
-        composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
+        contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={drawerRef} inert={!drawerOpen && !drawerDragging}
       query={drawerQuery} onOpenSettings={() => { setDrawerOpen(false); setSettingsSection('root'); setSettingsOpen(true) }}

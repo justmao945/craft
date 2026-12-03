@@ -62,6 +62,8 @@ export interface TokenUsage {
   output: number
   /** Prompt tokens served from the provider's cache. */
   cache: number
+  /** Prompt tokens of the turn's final round: the live context size. */
+  context?: number
 }
 
 export interface ChatMessage {

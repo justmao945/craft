@@ -196,6 +196,8 @@ export class AgentRuntime {
         turnUsage.input += usage.promptTokens
         turnUsage.output += usage.completionTokens
         turnUsage.cache += usage.cacheHitTokens
+        // The final round's prompt is the context the next reply starts from.
+        turnUsage.context = usage.promptTokens
       }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)

@@ -10,10 +10,17 @@ import type { ActionEntry } from './workViews'
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 export type MatchEntry = { key: string; Icon: LucideIcon; tone: string; name: string; hint: string; run: () => void }
 
+/** Compact context-fill label: <1%, one decimal below 10%, whole percent above. */
+function formatContextPercent(percent: number): string {
+  if (percent < 1) return '<1%'
+  return percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`
+}
+
 /** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
  * the voice status and the attachment. The trailing button stops the agent while one runs, sends
- * when there is something to send, and records voice input while the input is blank. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, composerRef, imageInputRef, t }: {
+ * when there is something to send, and records voice input while the input is blank. The leading
+ * circle turns into the context-fill gauge after a reply, and still opens the plus panel. */
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -32,6 +39,8 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   onRemoveImage: () => void
   matches: MatchEntry[]
   plusEntries: ActionEntry[]
+  /** 0-100: how much of the model context the conversation uses; absent before any usage. */
+  contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
   imageInputRef: RefObject<HTMLInputElement | null>
   t: Translator
@@ -73,10 +82,27 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
     </div>}
     <form className="composer" onSubmit={onSend}>
       <button type="button" className={`composer-plus ${plusOpen ? 'active' : ''} ${voice === 'recording' ? 'recording' : ''}`}
-        aria-label={t(voice === 'recording' ? 'voice.stop' : 'composer.plus')} aria-expanded={plusOpen}
+        aria-label={voice === 'recording' ? t('voice.stop')
+          : voice === 'transcribing' ? t('voice.transcribing')
+          : contextPercent !== undefined ? t('composer.contextAndPlus', { percent: formatContextPercent(contextPercent) })
+          : t('composer.plus')}
+        aria-expanded={plusOpen}
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => { if (voice === 'recording') onVoice(); else onPlusOpen(!plusOpen) }}>
-        {voice === 'recording' ? <Mic size={20} /> : voice === 'transcribing' ? <LoaderCircle className="spin" size={20} /> : <Plus size={21} />}
+        {voice === 'recording'
+          ? <Mic size={20} />
+          : voice === 'transcribing'
+            ? <LoaderCircle className="spin" size={20} />
+            : contextPercent !== undefined
+              ? <>
+                <svg className="context-ring" viewBox="0 0 38 38" aria-hidden="true">
+                  <circle className="context-ring-track" cx="19" cy="19" r="17" />
+                  <circle className="context-ring-value" cx="19" cy="19" r="17" pathLength="100"
+                    strokeDasharray={`${Math.min(100, contextPercent)} 100`} />
+                </svg>
+                <span className="context-ring-label">{formatContextPercent(contextPercent)}</span>
+              </>
+              : <Plus size={21} />}
       </button>
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
         onChange={(event) => { onPickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />
