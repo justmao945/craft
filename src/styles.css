@@ -367,11 +367,25 @@ button.drawer-list-state { color: var(--accent-ink); }
 .model-select:focus-visible { border-color: var(--focus); outline: 0; }
 .model-select-wrap:focus-within { border-radius: 12px; box-shadow: 0 0 0 3px var(--accent-soft); }
 .model-select-wrap svg { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-/* The saved key's account balance, read once when the page opens. */
-.settings-balance { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 12px; }
-.settings-balance-value { display: flex; align-items: baseline; gap: 6px; }
-.settings-balance-value strong { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
-.settings-balance small { font-size: 11px; font-weight: 400; }
+/* The model choice: an in-app sheet instead of the system select popup. */
+.model-picker-trigger { display: flex; width: 100%; height: 46px; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 0 10px 0 13px; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; }
+.model-picker-trigger svg { flex: 0 0 auto; color: var(--muted); }
+.model-picker-trigger:focus-visible { border-color: var(--focus); outline: 0; box-shadow: 0 0 0 3px var(--accent-soft); }
+.model-sheet-layer { position: fixed; z-index: 40; inset: 0; display: grid; align-items: end; justify-items: center; }
+.model-sheet-backdrop { position: absolute; inset: 0; background: rgba(10, 11, 16, .46); }
+.model-sheet { position: relative; width: 100%; max-width: 560px; border-radius: 22px 22px 0 0; background: var(--surface); padding: 14px 12px max(16px, env(safe-area-inset-bottom)); box-shadow: 0 -14px 44px rgba(9, 10, 18, .32); }
+.model-sheet-title { margin: 2px 6px 10px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.model-sheet-option { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; border: 0; border-radius: 14px; background: transparent; padding: 10px 12px; text-align: left; }
+.model-sheet-option[aria-selected="true"] { background: var(--accent-soft); }
+.model-sheet-option:active { background: var(--soft); }
+.model-sheet-option > span { display: grid; gap: 3px; }
+.model-sheet-option strong { color: var(--ink); font-size: 15px; font-weight: 650; }
+.model-sheet-option small { color: var(--muted); font-size: 11px; }
+.model-sheet-option svg { flex: 0 0 auto; color: var(--accent-ink); }
+/* The saved key's balance, as helper text under the key it belongs to. */
+.key-balance { display: flex; align-items: baseline; gap: 7px; margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
+.key-balance strong { color: var(--ink-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.key-balance small { font-size: 11px; font-weight: 400; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
 .reasoning-setting strong { font-size: 14px; font-weight: 650; }
 .reasoning-setting small { color: var(--muted); font-size: 11px; line-height: 1.55; }

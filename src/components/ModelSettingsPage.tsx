@@ -10,6 +10,8 @@ import type { AgentConfig } from '../types'
 
 /** The currency sign of a provider balance, or its code when the sign is unknown. */
 const money = (balance: ModelBalance) => `${balance.currency === 'CNY' ? '¥' : balance.currency === 'USD' ? '$' : `${balance.currency} `}${balance.total}`
+/** The provider ships one model; the sheet is where a second one would join it. */
+const MODELS = [DEEPSEEK_MODEL]
 
 /** Model connection and generation settings, with the saved key's account balance. */
 export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
@@ -32,6 +34,16 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
     )
     return () => { cancelled = true }
   }, [opened])
+  // The model choice opens as a sheet, not the system select popup; Escape closes it.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  useEffect(() => {
+    if (!pickerOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPickerOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [pickerOpen])
   return <main className="screen settings-page">
     <PageHeader title={t('settings.modelTitle')} leading={<PageBack label={t('page.back')} onClick={onBack} />} />
     <div className="settings-page-content">
@@ -41,18 +53,20 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
           <div className="settings-card">
             <div className="settings-fields">
               <label className="settings-field"><span>API Key</span><div className="field"><input type="password" autoComplete="off" placeholder="sk-…" value={config.apiKey} onChange={(event) => onConfig({ ...config, apiKey: event.target.value })} /></div></label>
+              {opened.apiKey && <p className="key-balance">
+                {balanceFailed
+                  ? t('settings.balanceError')
+                  : balance
+                    ? <>{t('settings.balance')}<strong>{money(balance)}</strong>{!balance.available && <small>{t('settings.balanceUnavailable')}</small>}</>
+                    : t('settings.balanceLoading')}
+              </p>}
               <p className="security-note"><ShieldCheck size={16} />{t('settings.keyNote')}</p>
-              <label className="settings-field model-setting"><span>{t('settings.model')}</span>
-                <div className="model-select-wrap"><select className="model-select" defaultValue={DEEPSEEK_MODEL}><option value={DEEPSEEK_MODEL}>{`${DEEPSEEK_MODEL} · ${t('settings.contextWindowShort')}`}</option></select><ChevronDown size={18} /></div>
-              </label>
-            </div>
-            <div className="settings-balance">
-              <span>{t('settings.balance')}</span>
-              {balanceFailed
-                ? <small>{t('settings.balanceError')}</small>
-                : balance
-                  ? <span className="settings-balance-value"><strong>{money(balance)}</strong>{!balance.available && <small>{t('settings.balanceUnavailable')}</small>}</span>
-                  : <small>{opened.apiKey ? t('settings.balanceLoading') : '—'}</small>}
+              <div className="settings-field model-setting"><span>{t('settings.model')}</span>
+                <button type="button" className="model-picker-trigger" aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={() => setPickerOpen(true)}>
+                  <span>{`${config.model} · ${t('settings.contextWindowShort')}`}</span>
+                  <ChevronDown size={18} />
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -68,5 +82,18 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
         <button className="save-button" type="submit">{t('settings.save')}<Check size={18} /></button>
       </form>
     </div>
+    {pickerOpen && <div className="model-sheet-layer">
+      <div className="model-sheet-backdrop" onClick={() => setPickerOpen(false)} />
+      <div className="model-sheet" role="dialog" aria-modal="true" aria-label={t('settings.model')}>
+        <p className="model-sheet-title">{t('settings.model')}</p>
+        <div role="listbox" aria-label={t('settings.model')}>
+          {MODELS.map((model) => <button key={model} type="button" role="option" aria-selected={config.model === model} className="model-sheet-option"
+            onClick={() => { onConfig({ ...config, model }); setPickerOpen(false) }}>
+            <span><strong>{model}</strong><small>{t('settings.contextWindowShort')}</small></span>
+            {config.model === model && <Check size={18} />}
+          </button>)}
+        </div>
+      </div>
+    </div>}
   </main>
 }
