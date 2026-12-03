@@ -98,6 +98,19 @@ const memoryDefinition = {
     value: { description: 'Any JSON value for key write; persona uses {id: preset id or custom, custom: prompt text}' },
   }, required: ['action'] },
 }
+const scheduleDefinition = {
+  name: 'schedule',
+  description: 'Persistent native Android background tasks, executed even after the Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model and stores/notifies its answer, without chat tools. intervalMinutes optionally repeats runAt/inMinutes tasks and must be at least 15; timing is approximate under Android power management. list returns current time, tasks and latest results; cancel removes a task by id.',
+  parameters: { type: 'object', properties: {
+    action: actions(['create', 'list', 'cancel'], 'Schedule operation'),
+    id: { type: 'string', description: 'Task id for cancel' },
+    kind: { type: 'string', enum: ['reminder', 'agent'], description: 'Local notification or independent model task; default reminder' },
+    title: { type: 'string' }, brief: { type: 'string', description: 'Complete notification text or model instruction' },
+    inMinutes: { type: 'number', minimum: 1 }, runAt: { type: 'string', description: 'ISO 8601 date-time' },
+    dailyAt: { type: 'string', description: 'Local HH:mm, repeats every 24 hours' },
+    intervalMinutes: { type: 'integer', minimum: 15 },
+  }, required: ['action'] },
+}
 const webDefinition = {
   name: 'web',
   description: 'Current external information, separate from on-device memory. search: query the web, optionally with page content; read: fetch one linked/search-result URL as Markdown. Cite URLs used.',
@@ -117,7 +130,7 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, webDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -126,6 +139,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'web'])
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'schedule', 'web'])
 export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
 export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])

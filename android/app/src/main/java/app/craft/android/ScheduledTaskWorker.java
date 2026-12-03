@@ -1,0 +1,142 @@
+package app.craft.android;
+
+import android.content.Context;
+
+import androidx.annotation.NonNull;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/** Executes a durable reminder or an independent model prompt without a live WebView. */
+public final class ScheduledTaskWorker extends Worker {
+    static final String TASK_ID = "taskId";
+    private static final int CONNECT_TIMEOUT_MS = 30_000;
+    private static final int READ_TIMEOUT_MS = 180_000;
+
+    public ScheduledTaskWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
+        super(context, parameters);
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        String id = getInputData().getString(TASK_ID);
+        if (id == null) return Result.failure();
+        CraftStore store = new CraftStore(getApplicationContext());
+        ScheduleStore.Task task;
+        try {
+            task = store.schedules.get(id);
+        } catch (IOException error) {
+            return Result.failure();
+        }
+        if (task == null || !task.enabled) return Result.success();
+        try {
+            String result = ScheduleStore.AGENT.equals(task.kind) ? runAgent(store, task.brief) : task.brief;
+            if (store.schedules.finish(id, result, "")) {
+                ScheduleNotifications.show(getApplicationContext(), task, result, "");
+            }
+            return Result.success();
+        } catch (Exception error) {
+            if (getRunAttemptCount() < 2 && retryable(error)) return Result.retry();
+            String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            try {
+                if (store.schedules.finish(id, "", message)) {
+                    ScheduleNotifications.show(getApplicationContext(), task, "", message);
+                }
+                return Result.success();
+            } catch (IOException storageError) {
+                return Result.failure();
+            }
+        }
+    }
+
+    private static String runAgent(CraftStore store, String brief) throws Exception {
+        JSONObject config = store.getAgentConfig();
+        String apiKey = config.getString("apiKey");
+        if (apiKey.isEmpty()) throw new IllegalStateException("Configure the model API key before running scheduled AI tasks");
+        String endpoint = config.getString("baseUrl");
+        if (!endpoint.startsWith("https://")) throw new IOException("Model endpoint must use HTTPS");
+        JSONArray messages = new JSONArray()
+                .put(new JSONObject().put("role", "system").put("content",
+                        "You are running a scheduled Craft task. Complete the request now in the user's language. "
+                                + "No tools or follow-up questions are available. Answer directly and concisely; "
+                                + "if required information is unavailable, state that plainly."))
+                .put(new JSONObject().put("role", "user").put("content", brief));
+        JSONObject body = new JSONObject()
+                .put("model", config.getString("model"))
+                .put("reasoning_effort", config.optString("reasoningEffort", "high"))
+                .put("messages", messages)
+                .put("stream", false);
+        JSONObject response = request(endpoint, apiKey, body);
+        String content = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+        if (content.trim().isEmpty()) throw new JSONException("Model returned an empty response");
+        return content;
+    }
+
+    private static JSONObject request(String endpoint, String apiKey, JSONObject body) throws IOException, JSONException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(payload);
+            }
+            int status = connection.getResponseCode();
+            String text = read(status >= 400 ? connection.getErrorStream() : connection.getInputStream());
+            if (status < 200 || status >= 300) {
+                String message = "Model request failed (" + status + ")";
+                if (!text.isEmpty()) {
+                    message = new JSONObject(text).optJSONObject("error") == null
+                            ? message : new JSONObject(text).getJSONObject("error").optString("message", message);
+                }
+                throw new ModelHttpException(message, status == 429 || status >= 500);
+            }
+            return new JSONObject(text);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static String read(InputStream input) throws IOException {
+        if (input == null) return "";
+        StringBuilder out = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) out.append(line).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static boolean retryable(Exception error) {
+        if (error instanceof ModelHttpException) return ((ModelHttpException) error).retryable;
+        return error instanceof IOException && !(error instanceof JSONException);
+    }
+
+    private static final class ModelHttpException extends IOException {
+        final boolean retryable;
+
+        ModelHttpException(String message, boolean retryable) {
+            super(message);
+            this.retryable = retryable;
+        }
+    }
+}

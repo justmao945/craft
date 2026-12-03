@@ -2,6 +2,24 @@ import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from './types'
 
+export type ScheduleKind = 'reminder' | 'agent'
+
+export interface ScheduledTask {
+  id: string
+  title: string
+  brief: string
+  kind: ScheduleKind
+  runAt: number
+  nextRunAt: number
+  intervalMinutes: number
+  enabled: boolean
+  status: 'scheduled' | 'completed' | 'failed'
+  createdAt: number
+  lastRunAt: number
+  lastResult: string
+  lastError: string
+}
+
 export interface ConversationEventInput {
   id: string
   createdAt: number
@@ -92,6 +110,9 @@ export interface CraftStorePlugin {
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
   getAgentConfig(): Promise<AgentConfig>
+  createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalMinutes: number }): Promise<{ task: string }>
+  listScheduledTasks(): Promise<{ tasks: string }>
+  cancelScheduledTask(options: { id: string }): Promise<{ ok: boolean }>
 }
 
 export interface CraftForegroundPlugin {
@@ -224,6 +245,19 @@ export const gitHub = {
   },
   async push(): Promise<SourceRepoStatus> {
     return JSON.parse((await bridge.store.pushSourceRepo({})).status) as SourceRepoStatus
+  },
+}
+
+/** Persistent Android schedules; WorkManager owns execution and craft.db owns user-visible results. */
+export const schedules = {
+  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalMinutes: number }): Promise<ScheduledTask> {
+    return JSON.parse((await bridge.store.createScheduledTask(options)).task) as ScheduledTask
+  },
+  async list(): Promise<{ now: number; tasks: ScheduledTask[] }> {
+    return { now: Date.now(), tasks: JSON.parse((await bridge.store.listScheduledTasks()).tasks) as ScheduledTask[] }
+  },
+  async cancel(id: string): Promise<void> {
+    await bridge.store.cancelScheduledTask({ id })
   },
 }
 

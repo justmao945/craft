@@ -27,6 +27,7 @@ public class CraftStorePlugin extends Plugin {
     private CraftStore store;
     /** Git network operations must not block Capacitor's single plugin thread during startup. */
     private final ExecutorService repoExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService scheduleExecutor = Executors.newSingleThreadExecutor();
 
     @Override
     public void load() {
@@ -36,6 +37,7 @@ public class CraftStorePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         repoExecutor.shutdown();
+        scheduleExecutor.shutdown();
     }
 
     @PluginMethod
@@ -174,6 +176,21 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void getAgentConfig(PluginCall call) {
         AssistantBridge.getAgentConfig(store, call);
+    }
+
+    @PluginMethod
+    public void createScheduledTask(PluginCall call) {
+        scheduleExecutor.execute(() -> ScheduleBridge.create(store, call));
+    }
+
+    @PluginMethod
+    public void listScheduledTasks(PluginCall call) {
+        scheduleExecutor.execute(() -> ScheduleBridge.list(store, call));
+    }
+
+    @PluginMethod
+    public void cancelScheduledTask(PluginCall call) {
+        scheduleExecutor.execute(() -> ScheduleBridge.cancel(store, call));
     }
 
     @PluginMethod

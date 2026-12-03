@@ -8,7 +8,7 @@ import java.io.IOException;
 
 /**
  * The single structured store, {@code Documents/Craft/craft.db}: assistant conversation events,
- * the single assistant model-context snapshot and the general memory FTS index. Gift development
+ * the single assistant model-context snapshot, the general memory FTS index and scheduled tasks/results. Gift development
  * conversations live outside craft.db, in {@code <giftId>/context.jsonl}. Opened lazily; WAL,
  * foreign keys and the schema are applied once per process.
  */
@@ -40,6 +40,21 @@ final class CraftDatabase {
             "CREATE TABLE IF NOT EXISTS settings ("
                     + "key TEXT PRIMARY KEY, "
                     + "value TEXT NOT NULL)";
+    /** WorkManager owns wake-up persistence; this table owns user data and the latest result. */
+    private static final String CREATE_SCHEDULES =
+            "CREATE TABLE IF NOT EXISTS schedules ("
+                    + "id TEXT PRIMARY KEY, "
+                    + "title TEXT NOT NULL, "
+                    + "brief TEXT NOT NULL, "
+                    + "kind TEXT NOT NULL, "
+                    + "run_at INTEGER NOT NULL, "
+                    + "next_run_at INTEGER NOT NULL, "
+                    + "interval_minutes INTEGER NOT NULL DEFAULT 0, "
+                    + "enabled INTEGER NOT NULL DEFAULT 1, "
+                    + "created_at INTEGER NOT NULL, "
+                    + "last_run_at INTEGER NOT NULL DEFAULT 0, "
+                    + "last_result TEXT NOT NULL DEFAULT '', "
+                    + "last_error TEXT NOT NULL DEFAULT '')";
 
     private final File rootDir;
     private SQLiteDatabase db;
@@ -66,6 +81,7 @@ final class CraftDatabase {
             opened.execSQL(CREATE_SNAPSHOTS);
             opened.execSQL(CREATE_MEMORY);
             opened.execSQL(CREATE_SETTINGS);
+            opened.execSQL(CREATE_SCHEDULES);
             // Tool results and reasoning were indexed before memory became dialogue-only.
             opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
         } catch (RuntimeException e) {

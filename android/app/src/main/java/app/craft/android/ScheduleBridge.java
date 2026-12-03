@@ -1,0 +1,42 @@
+package app.craft.android;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
+
+/** JSON bridge for native scheduled tasks. */
+final class ScheduleBridge {
+    private ScheduleBridge() {}
+
+    static void create(CraftStore store, PluginCall call) {
+        try {
+            Long runAt = call.getLong("runAt");
+            Integer interval = call.getInt("intervalMinutes");
+            if (runAt == null) throw new IllegalArgumentException("runAt is required");
+            ScheduleStore.Task task = CraftScheduler.create(store.context(), store, call.getString("title"),
+                    call.getString("brief"), call.getString("kind", ScheduleStore.REMINDER),
+                    runAt, interval == null ? 0 : interval);
+            call.resolve(new JSObject().put("task", task.toJson().toString()));
+        } catch (Exception error) {
+            call.reject("Could not create scheduled task: " + error.getMessage(), error);
+        }
+    }
+
+    static void list(CraftStore store, PluginCall call) {
+        try {
+            call.resolve(new JSObject().put("tasks", store.schedules.list().toString()));
+        } catch (Exception error) {
+            call.reject("Could not list scheduled tasks: " + error.getMessage(), error);
+        }
+    }
+
+    static void cancel(CraftStore store, PluginCall call) {
+        try {
+            String id = call.getString("id");
+            if (id == null || id.isEmpty()) throw new IllegalArgumentException("Task id is required");
+            CraftScheduler.cancel(store.context(), store, id);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (Exception error) {
+            call.reject("Could not cancel scheduled task: " + error.getMessage(), error);
+        }
+    }
+}

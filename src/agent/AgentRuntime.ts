@@ -13,6 +13,7 @@ import {
 import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
+import { executeScheduleTool } from './scheduleTools'
 import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
 import { currentPersona, personaInstruction } from '../personas'
 import { noProject, resolveGift } from './gifts'
@@ -363,6 +364,9 @@ export class AgentRuntime {
           default:
             throw new Error('Unknown memory action')
         }
+      case 'schedule':
+        if (this.mode !== 'general') throw new Error('Scheduled tasks belong only to the assistant')
+        return executeScheduleTool(args)
       case 'delegate':
         return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift())
       case 'publish': {

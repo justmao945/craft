@@ -1,0 +1,156 @@
+package app.craft.android;
+
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.UUID;
+
+/** Durable scheduled tasks and their latest results, stored in craft.db. */
+final class ScheduleStore {
+    static final String REMINDER = "reminder";
+    static final String AGENT = "agent";
+
+    static final class Task {
+        String id;
+        String title;
+        String brief;
+        String kind;
+        long runAt;
+        long nextRunAt;
+        int intervalMinutes;
+        boolean enabled;
+        long createdAt;
+        long lastRunAt;
+        String lastResult;
+        String lastError;
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject()
+                    .put("id", id)
+                    .put("title", title)
+                    .put("brief", brief)
+                    .put("kind", kind)
+                    .put("runAt", runAt)
+                    .put("nextRunAt", nextRunAt)
+                    .put("intervalMinutes", intervalMinutes)
+                    .put("enabled", enabled)
+                    .put("status", enabled ? "scheduled" : lastError.isEmpty() ? "completed" : "failed")
+                    .put("createdAt", createdAt)
+                    .put("lastRunAt", lastRunAt)
+                    .put("lastResult", lastResult)
+                    .put("lastError", lastError);
+        }
+    }
+
+    private static final String COLUMNS = "id,title,brief,kind,run_at,next_run_at,interval_minutes,"
+            + "enabled,created_at,last_run_at,last_result,last_error";
+    private final CraftStore store;
+
+    ScheduleStore(CraftStore store) {
+        this.store = store;
+    }
+
+    synchronized Task create(String title, String brief, String kind, long runAt, int intervalMinutes)
+            throws IOException {
+        if (brief == null || brief.trim().isEmpty()) throw new IllegalArgumentException("Task brief is required");
+        if (!REMINDER.equals(kind) && !AGENT.equals(kind)) throw new IllegalArgumentException("Unknown schedule kind");
+        if (intervalMinutes != 0 && intervalMinutes < 15) {
+            throw new IllegalArgumentException("Recurring tasks must repeat every 15 minutes or more");
+        }
+        long now = System.currentTimeMillis();
+        Task task = new Task();
+        task.id = UUID.randomUUID().toString();
+        task.title = title == null || title.trim().isEmpty()
+                ? brief.substring(0, Math.min(60, brief.length())) : title.trim();
+        task.brief = brief.trim();
+        task.kind = kind;
+        task.runAt = runAt;
+        task.nextRunAt = runAt;
+        task.intervalMinutes = intervalMinutes;
+        task.enabled = true;
+        task.createdAt = now;
+        task.lastResult = "";
+        task.lastError = "";
+        ContentValues values = new ContentValues();
+        values.put("id", task.id);
+        values.put("title", task.title);
+        values.put("brief", task.brief);
+        values.put("kind", task.kind);
+        values.put("run_at", task.runAt);
+        values.put("next_run_at", task.nextRunAt);
+        values.put("interval_minutes", task.intervalMinutes);
+        values.put("enabled", 1);
+        values.put("created_at", task.createdAt);
+        values.put("last_run_at", 0L);
+        values.put("last_result", "");
+        values.put("last_error", "");
+        database().insertOrThrow("schedules", null, values);
+        return task;
+    }
+
+    synchronized Task get(String id) throws IOException {
+        try (Cursor cursor = database().rawQuery("SELECT " + COLUMNS + " FROM schedules WHERE id=?", new String[]{id})) {
+            return cursor.moveToFirst() ? task(cursor) : null;
+        }
+    }
+
+    synchronized JSONArray list() throws IOException, JSONException {
+        long expired = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000;
+        database().delete("schedules", "enabled=0 AND last_run_at>0 AND last_run_at<?", new String[]{String.valueOf(expired)});
+        JSONArray out = new JSONArray();
+        try (Cursor cursor = database().rawQuery("SELECT " + COLUMNS
+                + " FROM schedules ORDER BY enabled DESC,next_run_at ASC,created_at DESC LIMIT 200", null)) {
+            while (cursor.moveToNext()) out.put(task(cursor).toJson());
+        }
+        return out;
+    }
+
+    /** Records a result only while the task still exists; cancellation wins a concurrent model call. */
+    synchronized boolean finish(String id, String result, String error) throws IOException {
+        Task current = get(id);
+        if (current == null || !current.enabled) return false;
+        long now = System.currentTimeMillis();
+        ContentValues values = new ContentValues();
+        values.put("last_run_at", now);
+        values.put("last_result", result == null ? "" : result);
+        values.put("last_error", error == null ? "" : error);
+        if (current.intervalMinutes == 0) {
+            values.put("enabled", 0);
+            values.put("next_run_at", 0L);
+        } else {
+            values.put("next_run_at", now + current.intervalMinutes * 60_000L);
+        }
+        return database().update("schedules", values, "id=? AND enabled=1", new String[]{id}) == 1;
+    }
+
+    synchronized void cancel(String id) throws IOException {
+        database().delete("schedules", "id=?", new String[]{id});
+    }
+
+    private SQLiteDatabase database() throws IOException {
+        return store.database.database();
+    }
+
+    private static Task task(Cursor cursor) {
+        Task task = new Task();
+        task.id = cursor.getString(0);
+        task.title = cursor.getString(1);
+        task.brief = cursor.getString(2);
+        task.kind = cursor.getString(3);
+        task.runAt = cursor.getLong(4);
+        task.nextRunAt = cursor.getLong(5);
+        task.intervalMinutes = cursor.getInt(6);
+        task.enabled = cursor.getInt(7) == 1;
+        task.createdAt = cursor.getLong(8);
+        task.lastRunAt = cursor.getLong(9);
+        task.lastResult = cursor.getString(10);
+        task.lastError = cursor.getString(11);
+        return task;
+    }
+}

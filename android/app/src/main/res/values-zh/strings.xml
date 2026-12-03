@@ -5,4 +5,6 @@
     <string name="agent_working">正在后台工作</string>
     <string name="agent_stop">停止</string>
     <string name="agent_done">任务已完成，点此查看</string>
+    <string name="schedule_channel">定时任务</string>
+    <string name="schedule_failed">定时任务执行失败</string>
 </resources>

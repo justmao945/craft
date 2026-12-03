@@ -44,7 +44,7 @@ import java.util.List;
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
- * {@link CraftDatabase}, {@link EventStore}, {@link GiftRegistry}, {@link WorkspaceFiles},
+ * {@link CraftDatabase}, {@link EventStore}, {@link ScheduleStore}, {@link GiftRegistry}, {@link WorkspaceFiles},
  * {@link GiftArtifacts}, {@link StateFiles}, {@link AssistantMemory}, {@link GiftLifecycle} and
  * {@link StoreIo}. Public synchronized methods keep locking on the store instance.
  */
@@ -141,8 +141,10 @@ public class CraftStore {
         }
     }
 
+    private final Context appContext;
     final File rootDir;
     final CraftDatabase database;
+    final ScheduleStore schedules;
     final GiftRegistry registry;
     final SourceRepo sourceRepo;
     final GitHubAuth gitHubAuth;
@@ -154,8 +156,10 @@ public class CraftStore {
     final GiftLifecycle lifecycle;
 
     public CraftStore(Context context) {
+        appContext = context.getApplicationContext();
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
         database = new CraftDatabase(rootDir);
+        schedules = new ScheduleStore(this);
         registry = new GiftRegistry(this);
         sourceRepo = new SourceRepo(this);
         gitHubAuth = new GitHubAuth(this);
@@ -181,6 +185,10 @@ public class CraftStore {
 
     public String rootPath() {
         return rootDir.getAbsolutePath();
+    }
+
+    Context context() {
+        return appContext;
     }
 
     /** One-way, non-destructive upgrade from app-private storage; safe to retry after an interrupted copy. */
