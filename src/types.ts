@@ -56,6 +56,14 @@ export interface CompileResult {
   diagnostics: string[]
 }
 
+/** Provider token usage of one assistant turn, summed over its model rounds. */
+export interface TokenUsage {
+  input: number
+  output: number
+  /** Prompt tokens served from the provider's cache. */
+  cache: number
+}
+
 export interface ChatMessage {
   id: string
   /** `work`: a Gift the home chat opened, shown as a card and never sent to the model. */
@@ -66,6 +74,8 @@ export interface ChatMessage {
   createdAt: number
   /** End-to-end generation time of an assistant reply, in milliseconds. */
   durationMs?: number
+  /** Prompt/completion/cached tokens billed for the assistant turn. */
+  usage?: TokenUsage
   /** The Gift of a `work` message. */
   giftId?: string
 }

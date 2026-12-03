@@ -4,7 +4,7 @@ import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
-import type { AgentConfig, Gift, BuildArtifact } from '../types'
+import type { AgentConfig, Gift, BuildArtifact, TokenUsage } from '../types'
 import { COMPACTION_STATUS } from './context'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
@@ -145,14 +145,20 @@ export class AgentRuntime {
       const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
       this.messages.push(...userModels)
       this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: userModels })
+      // Billed usage of this reply, summed over every model round it took (tool calls included).
+      const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0 }
       const assistant = await this.runLoop(config, this.messages, () => this.tools(), '', async (newModels) => {
         if (newModels.length) {
           this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels })
         }
         await this.saveContext()
-      })
+      }, turnUsage)
       this.lastSeq = await this.hooks.onEvent({
-        id: crypto.randomUUID(), models: [assistant], ui: { role: 'assistant', text: assistant.content ?? 'Done' },
+        id: crypto.randomUUID(), models: [assistant],
+        ui: {
+          role: 'assistant', text: assistant.content ?? 'Done',
+          usage: turnUsage.input || turnUsage.output ? turnUsage : undefined,
+        },
       })
     } finally {
       this.running = false
@@ -170,8 +176,8 @@ export class AgentRuntime {
    * stops calling tools, the user aborts, or a request fails permanently; context pressure
    * is handled by the per-round compaction, not by a budget.
    */
-  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>): Promise<AssistantMessage> {
-    const usage: UsageState = { promptTokens: 0 }
+  private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>, turnUsage?: TokenUsage): Promise<AssistantMessage> {
+    const usage: UsageState = { promptTokens: 0, completionTokens: 0, cacheHitTokens: 0, reported: false }
     const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEFAULT_CONTEXT_WINDOW_TOKENS
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
       ? config.compactionPercent
@@ -186,6 +192,11 @@ export class AgentRuntime {
       this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
       const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, statusPrefix, plan)
+      if (usage.reported && turnUsage) {
+        turnUsage.input += usage.promptTokens
+        turnUsage.output += usage.completionTokens
+        turnUsage.cache += usage.cacheHitTokens
+      }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
       if (!assistant.tool_calls?.length) return assistant

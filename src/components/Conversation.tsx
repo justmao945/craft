@@ -39,6 +39,14 @@ function formatMessageTime(createdAt: number, locale: string): string {
     : { ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }), month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
 }
 
+/** Compact token counts: 856, 1.2k, 123k, 1.2M. */
+function formatTokens(count: number): string {
+  if (count < 1000) return String(count)
+  if (count < 100_000) return `${(count / 1000).toFixed(1)}k`
+  if (count < 1_000_000) return `${Math.round(count / 1000)}k`
+  return `${(count / 1_000_000).toFixed(1)}M`
+}
+
 function formatReplyDuration(durationMs: number): string {
   const seconds = durationMs / 1000
   return seconds < 10 ? (Math.round(seconds * 10) / 10).toFixed(1) : String(Math.round(seconds))
@@ -236,6 +244,11 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
                     {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
                   </button>
                 </div>
+                {message.usage && <div className="message-usage">{t('chat.usage', {
+                  input: formatTokens(message.usage.input),
+                  output: formatTokens(message.usage.output),
+                  cache: formatTokens(message.usage.cache),
+                })}</div>}
               </>}
           </article></Fragment>
         })}

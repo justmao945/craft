@@ -24,12 +24,20 @@ const AssistantMessageSchema = z.object({
     function: z.object({ name: z.string(), arguments: z.string() }),
   })).optional(),
 })
+/** The provider's usage block; DeepSeek also reports the cached part of the prompt. */
+const UsageSchema = z.object({
+  prompt_tokens: z.number(),
+  completion_tokens: z.number().optional(),
+  total_tokens: z.number().optional(),
+  prompt_cache_hit_tokens: z.number().optional(),
+  prompt_cache_miss_tokens: z.number().optional(),
+})
 const AssistantResponseSchema = z.object({
   choices: z.array(z.object({
     message: AssistantMessageSchema,
     finish_reason: z.string().optional(),
   })).min(1),
-  usage: z.object({ prompt_tokens: z.number() }).optional(),
+  usage: UsageSchema.optional(),
 })
 export const ModelErrorSchema = z.object({ error: z.object({ message: z.string() }) })
 
@@ -47,15 +55,33 @@ const StreamChunkSchema = z.object({
     finish_reason: z.string().nullish(),
   })).optional(),
   // Null on every chunk but the last one when stream_options.include_usage is set.
-  usage: z.object({ prompt_tokens: z.number() }).nullish(),
+  usage: UsageSchema.nullish(),
   // A generation failure ends the stream with this field and empty choices, without [DONE].
   error: z.object({ message: z.string() }).optional(),
 })
 
-/** Per-round provider telemetry: the live prompt usage drives the compaction trigger. */
+/** Per-round provider telemetry: the live prompt usage drives the compaction trigger and the
+ *  billed input/output/cache totals shown under the reply. */
 export interface UsageState {
   promptTokens: number
+  completionTokens: number
+  cacheHitTokens: number
+  /** True once the current request's response carried a usage block. */
+  reported: boolean
   finishReason?: string
+}
+
+function resetUsage(usage: UsageState): void {
+  usage.completionTokens = 0
+  usage.cacheHitTokens = 0
+  usage.reported = false
+}
+
+function recordUsage(usage: UsageState, reported: z.infer<typeof UsageSchema>): void {
+  usage.promptTokens = reported.prompt_tokens
+  usage.completionTokens = reported.completion_tokens ?? 0
+  usage.cacheHitTokens = reported.prompt_cache_hit_tokens ?? 0
+  usage.reported = true
 }
 
 /** The function tools a round offers, as sent to the provider. */
@@ -156,6 +182,7 @@ export async function fetchBalance(config: AgentConfig): Promise<ModelBalance> {
  */
 export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
+  resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
   // Unlike CapacitorHttp, fetch cancels for real: stopping aborts the request itself. The stall
   // watchdog restarts with every byte: a stream that goes silent is a dead connection, not a model
@@ -205,7 +232,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
         if (payload === '[DONE]') continue
         const chunk = StreamChunkSchema.parse(JSON.parse(payload))
         if (chunk.error) throw new Error(chunk.error.message)
-        if (chunk.usage) usage.promptTokens = chunk.usage.prompt_tokens
+        if (chunk.usage) recordUsage(usage, chunk.usage)
         for (const choice of chunk.choices ?? []) {
           if (choice.finish_reason) finishReason = choice.finish_reason
           const delta = choice.delta
@@ -242,6 +269,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
 /** The native one-shot request, used when WebView fetch cannot start. */
 async function requestBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
+  resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
   // CapacitorHttp bypasses WebView CORS and keeps all traffic on the native stack.
   // It has no AbortSignal, so a stop detaches from the request instead of cancelling
@@ -261,7 +289,7 @@ async function requestBuffered(config: AgentConfig, messages: ModelMessage[], ac
     const payload: unknown = response.data
     if (status < 200 || status >= 300) throw await modelError(status, payload)
     const parsed = AssistantResponseSchema.parse(payload)
-    if (parsed.usage) usage.promptTokens = parsed.usage.prompt_tokens
+    if (parsed.usage) recordUsage(usage, parsed.usage)
     usage.finishReason = parsed.choices[0]?.finish_reason
     return parsed.choices[0].message
   } finally {

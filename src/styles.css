@@ -200,6 +200,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .assistant-label { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .message-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .message-duration { color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.message-usage { margin-top: 2px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 /* Read-aloud sits below the assistant's reply; DeepSeek TTS plays the message. */
 .speak-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); }
 .speak-button.active { color: var(--accent-ink); background: var(--accent-soft); }

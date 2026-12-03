@@ -4,7 +4,7 @@ import type { ModelMessage } from './context'
 export interface AgentEvent {
   id: string
   models?: ModelMessage[]
-  ui?: Pick<ChatMessage, 'role' | 'text' | 'image' | 'durationMs' | 'giftId'>
+  ui?: Pick<ChatMessage, 'role' | 'text' | 'image' | 'durationMs' | 'usage' | 'giftId'>
 }
 
 /** The two removable layers of a Gift: the installed release and the development project. */
