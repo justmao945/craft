@@ -85,9 +85,12 @@ final class GitHubAuth {
         JSONObject body = object(response);
         long expiresIn = body.getLong("expires_in");
         pending = new Pending(body.getString("device_code"), System.currentTimeMillis() + expiresIn * 1000);
+        String userCode = body.getString("user_code");
+        String verificationUri = body.getString("verification_uri");
         return new JSONObject()
-                .put("userCode", body.getString("user_code"))
-                .put("verificationUri", body.getString("verification_uri"))
+                .put("userCode", userCode)
+                .put("verificationUri", verificationUri)
+                .put("verificationUriComplete", verificationUri + "?user_code=" + URLEncoder.encode(userCode, "UTF-8"))
                 .put("expiresIn", expiresIn)
                 .put("interval", body.optLong("interval", 5));
     }

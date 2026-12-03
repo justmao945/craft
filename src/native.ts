@@ -171,6 +171,7 @@ export const sourceRepo = {
 export interface GitHubAuthSession {
   userCode: string
   verificationUri: string
+  verificationUriComplete: string
   expiresIn: number
   interval: number
 }

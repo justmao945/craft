@@ -12,6 +12,7 @@ import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
 import { GitHubPage } from './components/GitHubPage'
+import { ModelSettingsPage } from './components/ModelSettingsPage'
 import { SettingsPage } from './components/SettingsPage'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, giftStatus, runnable, workingLabel } from './giftPresentation'
@@ -37,7 +38,7 @@ export default function App() {
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [gitHubOpen, setGitHubOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'github'>('root')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: 1_000_000, compactionPercent: 30 })
   const [drawerQuery, setDrawerQuery] = useState('')
   /** The plus panel (image and camera actions) is on show above the composer. */
@@ -124,14 +125,16 @@ export default function App() {
   }, [drawerOpen, plusOpen, setDrawerOpen])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
-    active, input, composerRef, settingsOpen: settingsOpen || gitHubOpen,
+    active, input, composerRef, settingsOpen,
   })
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
   useBackGesture(drawerOpen, () => setDrawerOpen(false))
-  useBackGesture(settingsOpen, () => setSettingsOpen(false))
-  useBackGesture(gitHubOpen, () => setGitHubOpen(false))
+  useBackGesture(settingsOpen, () => {
+    if (settingsSection === 'root') setSettingsOpen(false)
+    else setSettingsSection('root')
+  })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
 
@@ -248,7 +251,7 @@ export default function App() {
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
   const isHome = !!active?.isGeneral
-  const needle = gifts.length > 5 ? drawerQuery.trim().toLocaleLowerCase(locale) : ''
+  const needle = drawerQuery.trim().toLocaleLowerCase(locale)
   const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
   const repositoryWorks = squareWorks.filter((work) =>
     !gifts.some((gift) => gift.squareId === work.id && gift.releaseSnapshotId) &&
@@ -291,7 +294,7 @@ export default function App() {
 
 
   return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
-    {!settingsOpen && !gitHubOpen && active && <>
+    {!settingsOpen && active && <>
     <main className="screen craft-screen" inert={drawerOpen}>
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -307,9 +310,7 @@ export default function App() {
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={drawerRef} inert={!drawerOpen && !drawerDragging}
-      query={drawerQuery} modelLabel={config.model} onOpenSettings={() => { setDrawerOpen(false); setSettingsOpen(true) }}
-      onOpenGitHub={() => { setDrawerOpen(false); setGitHubOpen(true) }}
-      showSearch={gifts.length > 5}
+      query={drawerQuery} onOpenSettings={() => { setDrawerOpen(false); setSettingsSection('root'); setSettingsOpen(true) }}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
         const live = conversations.peek(gift.id)
@@ -329,19 +330,25 @@ export default function App() {
     </>}
 
 
-    {gitHubOpen && <GitHubPage
-      onBack={() => setGitHubOpen(false)}
+    {settingsOpen && settingsSection === 'root' && <SettingsPage
+      modelLabel={config.model}
+      onOpenModel={() => setSettingsSection('model')}
+      onOpenGitHub={() => setSettingsSection('github')}
+      onBack={() => setSettingsOpen(false)}
+      t={t} />}
+    {settingsOpen && settingsSection === 'github' && <GitHubPage
+      onBack={() => setSettingsSection('root')}
       onPulled={async () => {
         setSquareWorks(await reloadSquareWorks())
         setSquareState('ready')
         await refreshGifts()
       }}
       t={t} />}
-    {settingsOpen && <SettingsPage
+    {settingsOpen && settingsSection === 'model' && <ModelSettingsPage
       config={config}
       onConfig={setConfig}
       onSave={(event) => void saveSettings(event)}
-      onBack={() => setSettingsOpen(false)}
+      onBack={() => setSettingsSection('root')}
       t={t} />}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>

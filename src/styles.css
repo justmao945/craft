@@ -340,15 +340,12 @@ button.drawer-row:active { background: var(--accent-soft); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .drawer-row-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row-copy .row-working { justify-content: flex-start; font-size: 11px; }
-.drawer-repository { display: flex; min-height: 0; max-height: 42%; flex: 0 1 auto; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--line); }
-.drawer-repository-list { min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.drawer-repository-list::-webkit-scrollbar { display: none; }
 .repository-row > svg { flex: 0 0 auto; color: var(--accent-ink); }
 .repository-row:disabled { cursor: default; opacity: .55; }
 .repository-row:has(.spin) { opacity: 1; }
 .repository-row small { overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.drawer-repository-state { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 8px 10px 12px; border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; text-align: center; }
-button.drawer-repository-state { color: var(--accent-ink); }
+.drawer-list-state { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 8px 10px 12px; border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; text-align: center; }
+button.drawer-list-state { color: var(--accent-ink); }
 .drawer-footer { flex: 0 0 auto; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
 .toast { position: fixed; z-index: 70; bottom: 118px; left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 11px 17px; color: var(--toast-ink); box-shadow: var(--shadow-raised); font-size: 12px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
@@ -359,6 +356,8 @@ button.drawer-repository-state { color: var(--accent-ink); }
 .settings-form { display: grid; width: 100%; max-width: 560px; gap: 24px; margin: 0 auto; }
 .settings-group-title { margin: 0 0 10px 4px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
 .settings-card { overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 16px; }
+.settings-menu { padding: 6px; }
+.settings-menu .drawer-row { min-height: 68px; padding: 10px; }
 .settings-fields { display: grid; }
 .settings-field { display: grid; gap: 8px; color: var(--ink-2); font-size: 12px; font-weight: 600; }
 /* The provider is fixed; the model is a select with one available option. */
@@ -390,7 +389,10 @@ button.drawer-repository-state { color: var(--accent-ink); }
 .github-connect-card > strong { font-size: 16px; }
 .github-connect-card > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
 .github-connect-card .save-button { width: 100%; }
-.github-device-code { width: 100%; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 15px; color: var(--accent-ink); font-size: 25px; font-weight: 700; letter-spacing: .12em; text-align: center; }
+.github-device-code { flex: 1; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 12px; color: var(--accent-ink); font-size: 18px; font-weight: 700; letter-spacing: .1em; text-align: center; }
+.github-code-fallback { color: var(--muted); font-size: 11px; }
+.github-code-fallback summary { cursor: pointer; }
+.github-code-fallback > div { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .github-secondary { display: flex; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 11px; background: transparent; padding: 8px 12px; color: var(--ink-2); font-size: 12px; }
 .github-waiting { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
 .github-loading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -399,7 +401,11 @@ button.drawer-repository-state { color: var(--accent-ink); }
 .github-account small { color: var(--muted); }
 .github-account > svg { color: var(--dot-published); }
 .github-repository-select { margin-top: 2px; }
-.github-manage { margin-top: 12px; }
+.github-empty { display: grid; gap: 7px; padding: 2px 0 12px; }
+.github-empty strong { font-size: 14px; }
+.github-empty p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.github-manage { width: 100%; margin-top: 12px; }
+.github-refresh { width: 100%; margin-top: 8px; }
 .github-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 16px; }
 .github-actions button { display: flex; height: 44px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 650; }
 .github-actions button:first-child { background: var(--soft); color: var(--ink); }

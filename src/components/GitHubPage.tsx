@@ -1,10 +1,13 @@
+import { App as CapacitorApp } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
-import { ArrowDownToLine, ArrowUpToLine, Check, Copy, ExternalLink, GitFork, LoaderCircle } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, Check, Copy, ExternalLink, GitFork, LoaderCircle, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { gitHub } from '../native'
 import type { GitHubAuthSession, GitHubRepository, GitHubStatus } from '../native'
 import type { Translator } from '../i18n'
 import { PageBack, PageHeader } from './PageHeader'
+
+const APP_INSTALL_URL = 'https://github.com/apps/craft-gifts/installations/new'
 
 /** GitHub App device authorization and the user's selected source repository. */
 export function GitHubPage({ onBack, onPulled, t }: {
@@ -50,6 +53,13 @@ export function GitHubPage({ onBack, onPulled, t }: {
   }, [])
 
   useEffect(() => {
+    const listener = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && !session) void load()
+    })
+    return () => { void listener.then((handle) => handle.remove()) }
+  }, [load, session])
+
+  useEffect(() => {
     if (!session) return
     let stopped = false
     let timeout = 0
@@ -86,7 +96,7 @@ export function GitHubPage({ onBack, onPulled, t }: {
       const started = await gitHub.start()
       setSession(started)
       setCopied(false)
-      await Browser.open({ url: started.verificationUri }).catch(() => {})
+      await Browser.open({ url: started.verificationUriComplete }).catch(() => {})
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -163,15 +173,17 @@ export function GitHubPage({ onBack, onPulled, t }: {
           <p className="settings-group-title">{t('github.connect')}</p>
           <div className="settings-card github-connect-card">
             <GitFork size={28} />
-            <strong>{t('github.enterCode')}</strong>
-            <code className="github-device-code">{session.userCode}</code>
+            <strong>{t('github.authorizeTitle')}</strong>
             <p>{t('github.codeHint')}</p>
-            <button className="save-button" type="button" onClick={() => void Browser.open({ url: session.verificationUri })}>
+            <button className="save-button" type="button" onClick={() => void Browser.open({ url: session.verificationUriComplete })}>
               {t('github.openAuthorization')}<ExternalLink size={17} />
             </button>
-            <button className="github-secondary" type="button" onClick={() => void copyCode()}>
-              {copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t('github.copied') : t('github.copyCode')}
-            </button>
+            <details className="github-code-fallback">
+              <summary>{t('github.manualCode')}</summary>
+              <div><code className="github-device-code">{session.userCode}</code><button className="github-secondary" type="button" onClick={() => void copyCode()}>
+                {copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t('github.copied') : t('github.copyCode')}
+              </button></div>
+            </details>
             <small className="github-waiting"><LoaderCircle className="spin" size={14} />{t('github.waiting')}</small>
           </div>
         </section>}
@@ -200,18 +212,21 @@ export function GitHubPage({ onBack, onPulled, t }: {
           <section className="settings-group">
             <p className="settings-group-title">{t('github.repository')}</p>
             <div className="settings-card">
-              <label className="settings-field"><span>{t('github.repositoryHint')}</span>
+              {repositories.length > 0 ? <label className="settings-field"><span>{t('github.repositoryHint')}</span>
                 <div className="model-select-wrap github-repository-select">
-                  <select className="model-select" value={status.repository ?? ''} disabled={!!busy || repositories.length === 0} onChange={(event) => void select(event.target.value)}>
-                    <option value="" disabled>{repositories.length ? t('github.chooseRepository') : t('github.noRepositories')}</option>
+                  <select className="model-select" value={status.repository ?? ''} disabled={!!busy} onChange={(event) => void select(event.target.value)}>
+                    <option value="" disabled>{t('github.chooseRepository')}</option>
                     {repositories.map((repository) => <option key={repository.fullName} value={repository.fullName}>
                       {repository.fullName}{repository.private ? ` · ${t('github.private')}` : ''}
                     </option>)}
                   </select>
                 </div>
-              </label>
-              <button className="github-secondary github-manage" type="button" onClick={() => void Browser.open({ url: 'https://github.com/settings/installations' })}>
-                {t('github.manageRepositories')}<ExternalLink size={15} />
+              </label> : <div className="github-empty"><strong>{t('github.noRepositories')}</strong><p>{t('github.noRepositoriesHint')}</p></div>}
+              <button className={repositories.length ? 'github-secondary github-manage' : 'save-button github-manage'} type="button" onClick={() => void Browser.open({ url: APP_INSTALL_URL })}>
+                {t(repositories.length ? 'github.manageRepositories' : 'github.addRepository')}<ExternalLink size={15} />
+              </button>
+              <button className="github-secondary github-refresh" type="button" disabled={!!busy} onClick={() => void load()}>
+                <RefreshCw className={busy === 'load' ? 'spin' : undefined} size={15} />{t('github.refreshRepositories')}
               </button>
               <div className="github-actions">
                 <button type="button" disabled={!status.repository || !!busy} onClick={() => void synchronize('pull')}>
