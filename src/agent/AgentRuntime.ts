@@ -16,6 +16,7 @@ import { readUrl, webSearch } from './webTools'
 import { withNetworkRetry } from './network'
 import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
+import { executeDeviceTool } from './deviceTools'
 import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
 import { currentPersona, personaInstruction } from '../personas'
 import { noProject, resolveGift } from './gifts'
@@ -397,6 +398,9 @@ export class AgentRuntime {
       case 'schedule':
         if (this.mode !== 'general') throw new Error('Scheduled tasks belong only to the assistant')
         return executeScheduleTool(args)
+      case 'device':
+        if (this.mode !== 'general') throw new Error('The phone belongs only to the assistant')
+        return executeDeviceTool(args)
       case 'delegate':
         return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift())
       case 'publish': {

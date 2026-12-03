@@ -89,7 +89,7 @@ const todoDefinition = {
 }
 const memoryDefinition = {
   name: 'memory',
-  description: 'Assistant-only long-term memory and persona. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read with seq returns raw events around a hit; read with key returns a durable JSON value. write with text creates an explicit note, or updates one when id is supplied; use notes only when the user asks to remember something durable. write with key and value stores a durable JSON value. The persona key holds {id, custom}; reading it also lists presets, and writing a preset id or custom prompt applies from the next message. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
+  description: 'Assistant-only long-term memory and persona. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read with seq returns raw events around a hit; read with key returns a durable JSON value. write with text creates a note, or replaces one when id is supplied. Keep one note per topic: you judge whether an existing note covers the same thing — search for it first, and when it does, rewrite that note by id so the old and new facts share one entry instead of near-duplicates; create a separate note only for a genuinely different topic. write with key and value stores a durable JSON value. The persona key holds {id, custom}; reading it also lists presets, and writing a preset id or custom prompt applies from the next message. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
   parameters: { type: 'object', properties: {
     action: actions(['search', 'read', 'write', 'list', 'remove'], 'Memory operation'),
     query: { type: 'string' }, seq: { type: 'integer', minimum: 1 }, id: { type: 'string' }, text: { type: 'string' },
@@ -124,13 +124,26 @@ const delegateDefinition = {
   description: 'Delegate one focused implementation or verification subtask on the current Gift. The subagent shares sources but cannot publish or delegate. Do not delegate the whole request.',
   parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
 }
+const deviceDefinition = {
+  name: 'device',
+  description: `The user's phone outside Craft. status: battery, charging, network, storage, local time/timezone, model, screen, volume and which access is already allowed. calendar: operation calendars | events (from/to ISO 8601, default last day to next 30 days) | create (title, start, end; all-day uses yyyy-MM-dd dates and end is exclusive) | update | delete (eventId from events). It asks for calendar access on first use. location: the current position as latitude/longitude; stale=true means only an old last known fix was available. contacts: find by name or number. Ask only for what the request needs and do not probe the phone unprompted.`,
+  parameters: { type: 'object', properties: {
+    action: actions(['status', 'calendar', 'location', 'contacts'], 'What to read or change'),
+    operation: actions(['calendars', 'events', 'create', 'update', 'delete'], 'Calendar operation'),
+    from: { type: 'string' }, to: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 },
+    title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, allDay: { type: 'boolean' },
+    eventId: { type: 'string' }, calendarId: { type: 'string' }, location: { type: 'string' }, description: { type: 'string' },
+    timeoutMs: { type: 'integer', minimum: 1000, maximum: 30000 },
+    query: { type: 'string', description: 'Contact name or number' },
+  }, required: ['action'] },
+}
 const publishDefinition = {
   name: 'publish',
   description: 'Commit and publish the current tested draft after user confirmation. The same runtime must have built it first.',
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -139,6 +152,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'schedule', 'web'])
+export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
 export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
 export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])
