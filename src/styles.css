@@ -403,6 +403,9 @@ button.drawer-list-state { color: var(--accent-ink); }
 .settings-group-meta { margin-right: 4px; color: var(--muted); font-size: 11px; }
 .settings-group-meta strong { color: var(--ink-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .reasoning-setting > div:first-child { display: grid; gap: 5px; }
+.generation-settings { display: grid; gap: 16px; }
+.generation-settings .reasoning-setting { display: grid; }
+.generation-settings .compaction-setting { padding-top: 16px; border-top: 1px solid var(--line); }
 .compaction-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .compaction-setting > div:first-child { display: grid; gap: 5px; }
 .compaction-setting strong { font-size: 14px; font-weight: 650; }

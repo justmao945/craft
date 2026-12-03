@@ -91,30 +91,32 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
         </section>
         <section className="settings-group" aria-label={t('settings.generation')}>
           <p className="settings-group-title">{t('settings.generation')}</p>
-          <div className="settings-card reasoning-setting">
-            <div><strong>{t('settings.effort')}</strong><small>{t('settings.effortHint')}</small></div>
-            <div className="effort-options" role="group" aria-label={t('settings.effort')}>
-              {(['none', 'low', 'high', 'max'] as const).map((option) => <button key={option} type="button" className={config.reasoningEffort === option ? 'active' : ''} aria-pressed={config.reasoningEffort === option} onClick={() => onConfig({ ...config, reasoningEffort: option })}>{t(`effort.${option}`)}</button>)}
+          <div className="settings-card generation-settings">
+            <div className="reasoning-setting">
+              <div><strong>{t('settings.effort')}</strong><small>{t('settings.effortHint')}</small></div>
+              <div className="effort-options" role="group" aria-label={t('settings.effort')}>
+                {(['none', 'low', 'high', 'max'] as const).map((option) => <button key={option} type="button" className={config.reasoningEffort === option ? 'active' : ''} aria-pressed={config.reasoningEffort === option} onClick={() => onConfig({ ...config, reasoningEffort: option })}>{t(`effort.${option}`)}</button>)}
+              </div>
             </div>
-          </div>
-          <div className="settings-card compaction-setting">
-            <div><strong>{t('settings.compaction')}</strong><small>{t('settings.compactionHint', { tokens: tokenLabel(triggerTokens) })}</small></div>
-            <label className="compaction-input">
-              <input type="number" inputMode="numeric" min={1} max={100} aria-label={t('settings.compaction')} value={thresholdDraft}
-                onChange={(event) => {
-                  setThresholdDraft(event.target.value)
-                  const value = Number(event.target.value)
-                  if (Number.isInteger(value) && value >= 1 && value <= 100) onConfig({ ...config, compactionPercent: value })
-                }}
-                onBlur={commitThreshold}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter') return
-                  event.preventDefault()
-                  commitThreshold()
-                  event.currentTarget.blur()
-                }} />
-              <span>%</span>
-            </label>
+            <div className="compaction-setting">
+              <div><strong>{t('settings.compaction')}</strong><small>{t('settings.compactionHint', { tokens: tokenLabel(triggerTokens) })}</small></div>
+              <label className="compaction-input">
+                <input type="number" inputMode="numeric" min={1} max={100} aria-label={t('settings.compaction')} value={thresholdDraft}
+                  onChange={(event) => {
+                    setThresholdDraft(event.target.value)
+                    const value = Number(event.target.value)
+                    if (Number.isInteger(value) && value >= 1 && value <= 100) onConfig({ ...config, compactionPercent: value })
+                  }}
+                  onBlur={commitThreshold}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    commitThreshold()
+                    event.currentTarget.blur()
+                  }} />
+                <span>%</span>
+              </label>
+            </div>
           </div>
         </section>
         <button className="save-button" type="submit">{t('settings.save')}<Check size={18} /></button>
