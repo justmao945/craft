@@ -1,6 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import type { AgentConfig } from '../types'
+import { DEEPSEEK_API_ORIGIN } from '../native'
 import type { AssistantMessage, ModelMessage } from './context'
 import { CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
@@ -113,6 +114,39 @@ function checkEndpoint(config: AgentConfig): void {
 async function modelError(status: number, payload: unknown): Promise<Error> {
   const apiError = ModelErrorSchema.safeParse(payload)
   return new Error(apiError.success ? apiError.data.error.message : `Model request failed (${status})`)
+}
+
+const BalanceSchema = z.object({
+  is_available: z.boolean(),
+  balance_infos: z.array(z.object({
+    currency: z.string(),
+    total_balance: z.string(),
+  })),
+})
+
+/** The account's remaining balance, as the provider reports it. */
+export interface ModelBalance {
+  /** False when the account cannot make requests any more, even with a remainder. */
+  available: boolean
+  currency: string
+  total: string
+}
+
+/**
+ * Reads the DeepSeek account balance for `config`'s key. A native GET: one shot, no stream, and
+ * no WebView CORS. Provider refusals carry the provider's own message.
+ */
+export async function fetchBalance(config: AgentConfig): Promise<ModelBalance> {
+  const response = await CapacitorHttp.get({
+    url: `${DEEPSEEK_API_ORIGIN}/user/balance`,
+    headers: { Authorization: `Bearer ${config.apiKey}` },
+    connectTimeout: CONNECT_TIMEOUT_MS,
+  })
+  if (response.status < 200 || response.status >= 300) throw await modelError(response.status, response.data)
+  const parsed = BalanceSchema.parse(response.data)
+  const info = parsed.balance_infos[0]
+  if (!info) throw new Error('The provider reported no balance')
+  return { available: parsed.is_available, currency: info.currency, total: info.total_balance }
 }
 
 /**

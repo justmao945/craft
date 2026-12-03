@@ -1,11 +1,17 @@
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Check, ChevronDown, ShieldCheck } from 'lucide-react'
 import { PageBack, PageHeader } from './PageHeader'
 import type { Translator } from '../i18n'
 import { DEEPSEEK_MODEL } from '../native'
+import { fetchBalance } from '../agent/modelClient'
+import type { ModelBalance } from '../agent/modelClient'
 import type { AgentConfig } from '../types'
 
-/** Model connection and generation settings. */
+/** The currency sign of a provider balance, or its code when the sign is unknown. */
+const money = (balance: ModelBalance) => `${balance.currency === 'CNY' ? '¥' : balance.currency === 'USD' ? '$' : `${balance.currency} `}${balance.total}`
+
+/** Model connection and generation settings, with the saved key's account balance. */
 export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
   config: AgentConfig
   onConfig: (config: AgentConfig) => void
@@ -13,6 +19,19 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
   onBack: () => void
   t: Translator
 }) {
+  // The balance belongs to the saved key: read it once per visit, not on every keystroke.
+  const [opened] = useState(config)
+  const [balance, setBalance] = useState<ModelBalance>()
+  const [balanceFailed, setBalanceFailed] = useState(false)
+  useEffect(() => {
+    if (!opened.apiKey) return
+    let cancelled = false
+    void fetchBalance(opened).then(
+      (value) => { if (!cancelled) setBalance(value) },
+      () => { if (!cancelled) setBalanceFailed(true) },
+    )
+    return () => { cancelled = true }
+  }, [opened])
   return <main className="screen settings-page">
     <PageHeader title={t('settings.modelTitle')} leading={<PageBack label={t('page.back')} onClick={onBack} />} />
     <div className="settings-page-content">
@@ -27,6 +46,14 @@ export function ModelSettingsPage({ config, onConfig, onSave, onBack, t }: {
                 <div className="model-select-wrap"><select className="model-select" defaultValue={DEEPSEEK_MODEL}><option value={DEEPSEEK_MODEL}>{DEEPSEEK_MODEL}</option></select><ChevronDown size={18} /></div>
                 <small className="model-context">{t('settings.contextWindowShort')}</small>
               </label>
+            </div>
+            <div className="settings-balance">
+              <span>{t('settings.balance')}</span>
+              {balanceFailed
+                ? <small>{t('settings.balanceError')}</small>
+                : balance
+                  ? <span className="settings-balance-value"><strong>{money(balance)}</strong>{!balance.available && <small>{t('settings.balanceUnavailable')}</small>}</span>
+                  : <small>{opened.apiKey ? t('settings.balanceLoading') : '—'}</small>}
             </div>
           </div>
         </section>
