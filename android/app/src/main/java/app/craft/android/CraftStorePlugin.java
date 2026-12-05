@@ -180,7 +180,7 @@ public class CraftStorePlugin extends Plugin {
 
     @PluginMethod
     public void createScheduledTask(PluginCall call) {
-        scheduleExecutor.execute(() -> ScheduleBridge.create(store, call));
+        scheduleExecutor.execute(() -> ScheduleBridge.create(store, call, getActivity()));
     }
 
     @PluginMethod

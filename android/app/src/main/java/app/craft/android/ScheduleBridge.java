@@ -1,5 +1,7 @@
 package app.craft.android;
 
+import android.app.Activity;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 
@@ -7,7 +9,7 @@ import com.getcapacitor.PluginCall;
 final class ScheduleBridge {
     private ScheduleBridge() {}
 
-    static void create(CraftStore store, PluginCall call) {
+    static void create(CraftStore store, PluginCall call, Activity activity) {
         try {
             Long runAt = call.getLong("runAt");
             Integer interval = call.getInt("intervalMinutes");
@@ -16,6 +18,7 @@ final class ScheduleBridge {
                     call.getString("brief"), call.getString("kind", ScheduleStore.REMINDER),
                     runAt, interval == null ? 0 : interval);
             call.resolve(new JSObject().put("task", task.toJson().toString()));
+            ScheduleAlarms.requestAccess(activity);
         } catch (Exception error) {
             call.reject("Could not create scheduled task: " + error.getMessage(), error);
         }

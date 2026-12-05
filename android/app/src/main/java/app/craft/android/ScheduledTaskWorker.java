@@ -44,22 +44,27 @@ public final class ScheduledTaskWorker extends Worker {
         if (task == null || !task.enabled) return Result.success();
         try {
             String result = ScheduleStore.AGENT.equals(task.kind) ? runAgent(store, task.brief) : task.brief;
-            if (store.schedules.finish(id, result, "")) {
-                ScheduleNotifications.show(getApplicationContext(), task, result, "");
-            }
-            return Result.success();
+            return complete(store, task, id, result, "");
         } catch (Exception error) {
             if (getRunAttemptCount() < 2 && retryable(error)) return Result.retry();
             String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             try {
-                if (store.schedules.finish(id, "", message)) {
-                    ScheduleNotifications.show(getApplicationContext(), task, "", message);
-                }
-                return Result.success();
+                return complete(store, task, id, "", message);
             } catch (IOException storageError) {
                 return Result.failure();
             }
         }
+    }
+
+    /** Records the outcome, notifies, and arms a recurring task's next run — after a failure too,
+     *  else one bad run silences the series until the next app start or boot. */
+    private Result complete(CraftStore store, ScheduleStore.Task task, String id, String result, String error)
+            throws IOException {
+        if (store.schedules.finish(id, result, error)) {
+            ScheduleNotifications.show(getApplicationContext(), task, result, error);
+        }
+        CraftScheduler.armNextRun(getApplicationContext(), store.schedules.get(id));
+        return Result.success();
     }
 
     private static String runAgent(CraftStore store, String brief) throws Exception {
