@@ -1,10 +1,10 @@
-import type { ChatMessage, Gift, TodoItem } from '../types'
+import type { ChatMessage, Gift, TodoItem, WorkStep } from '../types'
 import type { ModelMessage } from './context'
 
 export interface AgentEvent {
   id: string
   models?: ModelMessage[]
-  ui?: Pick<ChatMessage, 'role' | 'text' | 'image' | 'durationMs' | 'usage' | 'giftId'>
+  ui?: Pick<ChatMessage, 'role' | 'text' | 'image' | 'durationMs' | 'usage' | 'giftId' | 'failed'>
 }
 
 /** The two removable layers of a Gift: the installed release and the development project. */
@@ -30,6 +30,10 @@ export interface AgentHooks {
   onStatus: (text: string) => void
   /** Assistant text accumulated so far while the response streams in; not persisted. */
   onDelta?: (text: string) => void
+  /** Reasoning text accumulated so far in the running model round; `subagent` while a delegate thinks. */
+  onReasoning?: (text: string, subagent: boolean) => void
+  /** A step of the run's development process, announced as it starts and again once it has ended. */
+  onStep?: (step: WorkStep) => void
   /** Append one transactional event; returns its durable sequence for snapshot recovery. */
   onEvent: (event: AgentEvent) => Promise<number>
   onGiftsChanged: () => Promise<void>

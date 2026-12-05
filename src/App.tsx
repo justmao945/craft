@@ -14,8 +14,9 @@ import { Drawer } from './components/Drawer'
 import { GitHubPage } from './components/GitHubPage'
 import { ModelSettingsPage } from './components/ModelSettingsPage'
 import { SettingsPage } from './components/SettingsPage'
+import { WorkSessionPage } from './components/WorkSessionPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftStatus, runnable, statusText, workingLabel } from './giftPresentation'
+import { appearanceOf, byDate, giftStatus, giftTargets, runnable, statusText, workingLabel } from './giftPresentation'
 import { installSquareWork, refreshSquareWorks, reloadSquareWorks } from './square'
 import type { SquareWork } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
@@ -37,6 +38,8 @@ export default function App() {
   /** The open conversation. Leaving its screen does not stop its agent. */
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
+  /** The Gift whose development progress page is open; the page replaces the chat and the drawer. */
+  const [progressGiftId, setProgressGiftId] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'github'>('root')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
@@ -66,7 +69,10 @@ export default function App() {
   }, [])
 
   const [conversations] = useState(() => new Conversations())
-  useSyncExternalStore(conversations.subscribe, () => drawerOpen ? conversations.revision : active?.revision ?? conversations.revision)
+  /** The work session on the progress page, and its Gift, while one is open. */
+  const progress = progressGiftId ? conversations.peek(progressGiftId) : undefined
+  const progressGift = progressGiftId ? gifts.find((gift) => gift.id === progressGiftId) : undefined
+  useSyncExternalStore(conversations.subscribe, () => drawerOpen || progress ? conversations.revision : active?.revision ?? conversations.revision)
   // Agents keep working with the app in the background: a foreground service holds the process and
   // the CPU while any of them works, and lets go once all are idle. Its notification names the live
   // step; the result one, posted if work ends while the user is away, says whether a reply is ready.
@@ -131,7 +137,7 @@ export default function App() {
   }, [drawerOpen, plusOpen, setDrawerOpen])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
-    active, input, composerRef, settingsOpen,
+    active, input, composerRef, settingsOpen: settingsOpen || progress !== undefined,
   })
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
@@ -143,6 +149,7 @@ export default function App() {
   })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
+  useBackGesture(progress !== undefined, () => setProgressGiftId(undefined))
 
 
   /** Persistent Gift mailbox: post returns immediately; completion reports arrive through Conversations. */
@@ -269,6 +276,14 @@ export default function App() {
     ? gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((gift) => ({ key: gift.id, ...appearanceOf(gift, gifts), name: gift.name, hint: t('match.open'), run: () => void runGift(gift) })).slice(0, 4)
     : []
+  /** Opens a Gift's development progress: its task plan, its live state and the steps of its runs. */
+  const openProgress = (gift: Gift) => {
+    setDrawerOpen(false)
+    setPlusOpen(false)
+    void conversations.forGift(gift).load().catch(showError)
+    setProgressGiftId(gift.id)
+  }
+
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
   const takePhoto = async () => {
     try {
@@ -310,11 +325,12 @@ export default function App() {
     : undefined
 
   return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
-    {!settingsOpen && active && <>
+    {!settingsOpen && active && !progress && <>
     <main className="screen craft-screen" inert={drawerOpen}>
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunGift={(gift) => void runGift(gift)} onSuggestion={startSuggestion}
+        sessionOf={(id) => conversations.peek(id)} onGiftProgress={openProgress}
         atBottom={atBottom} onScrollToLatest={scrollToLatest} conversationRef={conversationRef} onScroll={onConversationScroll} t={t} />
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
@@ -330,8 +346,9 @@ export default function App() {
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
         const live = conversations.peek(gift.id)
+        const target = giftTargets(gift, live)
         return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale), working: live && workingLabel(live, t),
-          onOpen: runnable(gift) ? () => { setDrawerOpen(false); void runGift(gift) } : undefined }
+          onOpen: target === 'progress' ? () => openProgress(gift) : target === 'run' ? () => { setDrawerOpen(false); void runGift(gift) } : undefined }
       })}
       onQuery={setDrawerQuery}
       repositoryState={squareState}
@@ -344,6 +361,9 @@ export default function App() {
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
     </>}
+    {!settingsOpen && progress && progressGift && <WorkSessionPage conversation={progress} gift={progressGift} locale={locale}
+      waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressGiftId(undefined)}
+      onRun={runnable(progressGift) ? () => void runGift(progressGift) : undefined} t={t} />}
 
 
     {settingsOpen && settingsSection === 'root' && <SettingsPage

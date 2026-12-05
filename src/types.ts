@@ -80,6 +80,8 @@ export interface ChatMessage {
   usage?: TokenUsage
   /** The Gift of a `work` message. */
   giftId?: string
+  /** The run ended with this error text instead of a reply. */
+  failed?: boolean
 }
 
 /** One step of an agent's persistent task plan. */
@@ -87,6 +89,31 @@ export interface TodoItem {
   id: string
   content: string
   status: 'pending' | 'in_progress' | 'completed'
+}
+
+/** One step of a Gift work session's development process, shown in its progress page: a model
+ *  round, a tool call, or text the model wrote on its way to tool calls. Kept in memory only. */
+export interface WorkStep {
+  id: string
+  at: number
+  kind: 'round' | 'tool' | 'note'
+  /** A subagent's step, run through the `delegate` tool. */
+  subagent?: boolean
+  /** A round's number within its run. */
+  round?: number
+  /** A round's reasoning, once the round ended; it streams into the page while the round runs. */
+  reasoning?: string
+  /** Text the model wrote before its tool calls; a remark in the process, not a reply. */
+  note?: string
+  /** A tool call's name and parsed arguments. */
+  name?: string
+  args?: Record<string, unknown>
+  /** Set once the step ended. */
+  doneAt?: number
+  /** A tool call's outcome; `result` then holds its error or diagnostics. */
+  ok?: boolean
+  /** A tool call's result as JSON, cut to a few thousand characters. */
+  result?: string
 }
 
 /** App-level UI session: what to restore on cold start. */

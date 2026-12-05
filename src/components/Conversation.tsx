@@ -1,13 +1,13 @@
-import { BookOpen, Check, ChevronRight, Lightbulb, ListTodo, LoaderCircle, NotebookPen, Rocket, Square, Volume2 } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Lightbulb, LoaderCircle, NotebookPen, Rocket, Square, Volume2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
-import { appearanceOf, giftStatus, runnable, statusText } from '../giftPresentation'
-import type { Gift, TodoItem } from '../types'
+import { appearanceOf, giftStatus, giftTargets, statusText, workingLabel } from '../giftPresentation'
+import type { Gift } from '../types'
 import type { MessageKey, Translator } from '../i18n'
 import { Markdown } from './Markdown'
-import { CraftMark, WorkCard } from './workViews'
+import { CraftMark, PlanCard, WorkCard } from './workViews'
 
 type SuggestionKey = 'suggestion.think' | 'suggestion.explain' | 'suggestion.write'
 type Suggestion = { icon: LucideIcon; key: SuggestionKey; prompt: MessageKey }
@@ -46,7 +46,7 @@ function formatReplyDuration(durationMs: number): string {
 
 /** The conversation on screen: the welcome screen with its suggestions while it is empty, then the
  *  messages, work cards, live agent text and the card that asks for a destructive confirmation. */
-export function ConversationView({ active, gifts, locale, speakingId, speechBusyId, onToggleSpeech, onRunGift, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
+export function ConversationView({ active, gifts, locale, speakingId, speechBusyId, onToggleSpeech, onRunGift, sessionOf, onGiftProgress, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
   active: Conversation
   gifts: Gift[]
   locale: string
@@ -54,6 +54,10 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
   speechBusyId?: string
   onToggleSpeech: (id: string, text: string) => void
   onRunGift: (gift: Gift) => void
+  /** The work session of a Gift shown as a card, while the app remembers one. */
+  sessionOf: (giftId: string) => Conversation | undefined
+  /** Opens a Gift's development progress from its card. */
+  onGiftProgress: (gift: Gift) => void
   /** A welcome suggestion was picked; its prompt goes into the composer. */
   onSuggestion: (prompt: string) => void
   atBottom: boolean
@@ -183,13 +187,7 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
     void loadOlder()
   }
 
-  const plan = active.todos.length > 0 && <section className="plan-card" aria-label={t('todo.title')}>
-    <header><ListTodo size={16} /><strong>{t('todo.title')}</strong><span>{active.todos.filter((item) => item.status === 'completed').length}/{active.todos.length}</span></header>
-    <div>{active.todos.map((item: TodoItem) => <div className={`plan-item ${item.status}`} key={item.id}>
-      <span className="plan-state">{item.status === 'completed' ? <Check size={13} /> : item.status === 'in_progress' ? <LoaderCircle className="spin" size={13} /> : <i />}</span>
-      <span>{item.content}</span>
-    </div>)}</div>
-  </section>
+  const plan = <PlanCard items={active.todos} t={t} />
   return <section className="conversation-wrap">
     <div ref={conversationRef} className={`conversation ${isWelcome ? 'welcome-conversation' : ''}`} onScroll={onConversationScroll}>
       {isWelcome ? <div className="welcome">
@@ -220,8 +218,10 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
             // A deleted Gift leaves no card behind.
             if (!gift) return null
             const { Icon, tone } = appearanceOf(gift, gifts)
-            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)}
-              onOpen={runnable(gift) ? () => onRunGift(gift) : undefined} /></Fragment>
+            const live = sessionOf(gift.id)
+            const target = giftTargets(gift, live)
+            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} working={live && workingLabel(live, t)}
+              onOpen={target === 'progress' ? () => onGiftProgress(gift) : target === 'run' ? () => onRunGift(gift) : undefined} /></Fragment>
           }
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
             {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}

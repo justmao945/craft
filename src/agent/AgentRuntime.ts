@@ -4,16 +4,14 @@ import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
-import type { AgentConfig, Gift, BuildArtifact, TokenUsage } from '../types'
-import { COMPACTION_STATUS } from './context'
+import type { AgentConfig, Gift, BuildArtifact, TokenUsage, WorkStep } from '../types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
-  applyFileEdit, contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, sliceFileLines, summarizeContext,
+  applyFileEdit, decodeContextJsonl, encodeContextJsonl, sliceFileLines,
 } from './context'
-import { latestReminder, requestAssistant, STOP_MESSAGE } from './modelClient'
+import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
-import { withNetworkRetry } from './network'
 import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
 import { executeDeviceTool } from './deviceTools'
@@ -21,6 +19,8 @@ import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts
 import { currentPersona, personaInstruction } from '../personas'
 import { noProject, resolveGift } from './gifts'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
+import { compactIfNeeded, requestWithRecovery } from './recovery'
+import { endStep, startStep } from './steps'
 import type { ToolArguments } from './tools'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_GIFT_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
@@ -31,19 +31,9 @@ export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
 export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
 
-/** Provider context-overflow signatures; matched like omp before forcing a compaction retry. */
-function isContextOverflow(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return /maximum context length|context[_ ]length|too many tokens|prompt is too long|input (is )?too long/i.test(message)
-}
-
 /** Usage-based compaction trigger (omp-style): fire at TRIGGER percent of the model window. */
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
 const DEFAULT_COMPACTION_PERCENT = 30
-const RECENT_CHAR_LIMIT = 20_000
-/** Minimum compactable size; smaller threshold passes reclaim too little and would churn digests. */
-const MIN_COMPACTION_CHARS = 20_000
-
 /** Where a file tool reads and writes: a Gift's sources, or the assistant's general workspace. */
 interface FileTarget {
   /** The Gift whose sources are meant; absent for the general workspace. */
@@ -75,7 +65,7 @@ export class AgentRuntime {
   }
 
   /** The status of the running step, kept so that a network retry can put it back afterwards. */
-  private setStatus(text: string): void {
+  private readonly setStatus = (text: string): void => {
     this.currentStatus = text
     this.hooks.onStatus(text)
   }
@@ -185,13 +175,29 @@ export class AgentRuntime {
     const triggerTokens = Math.floor(contextWindow * percent / 100)
     let pendingScreenshot: ContentPart | undefined
     let round = 0
+    // A subagent's partial report is not chat content; only the main conversation streams deltas.
+    const control: RequestControl = {
+      signal: this.abortController.signal,
+      aborted: () => this.abortRequested,
+      onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
+      onReasoning: (text) => this.hooks.onReasoning?.(text, this.subagentRunning),
+    }
+    // The progress page follows the run through its rounds, remarks and tool calls.
+    const record = (step: WorkStep) => this.hooks.onStep?.(step)
+    const subagent = this.subagentRunning
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
-      await this.compactIfNeeded(messages, usage, triggerTokens)
+      await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus)
       const plan = todoPrompt(await readTodo(this.planKey()))
       this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
-      const assistant = await this.requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, statusPrefix, plan)
+      const thinking = startStep(record, { kind: 'round', round, subagent })
+      let assistant: AssistantMessage
+      try {
+        assistant = await requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan)
+      } finally {
+        endStep(record, thinking)
+      }
       if (usage.reported && turnUsage) {
         turnUsage.input += usage.promptTokens
         turnUsage.output += usage.completionTokens
@@ -202,12 +208,18 @@ export class AgentRuntime {
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
       if (!assistant.tool_calls?.length) return assistant
+      // A remark is over as soon as it is written: it starts and ends in one go.
+      if (assistant.content?.trim()) endStep(record, startStep(record, { kind: 'note', note: assistant.content, subagent }))
       for (const call of assistant.tool_calls) {
         this.setStatus(`${statusPrefix}${call.function.name}`)
+        const tool = startStep(record, { kind: 'tool', name: call.function.name, subagent })
         let output: unknown
         let screenshotResult = false
+        // A call whose arguments failed to parse leaves the progress page without them.
+        let args: ToolArguments | undefined
         try {
           const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
+          args = toolArgs
           output = await this.executeTool(call.function.name, toolArgs, config)
           if (call.function.name === 'preview' && toolArgs.action === 'screenshot' && typeof output === 'string') {
             pendingScreenshot = await uploadImage(config, output)
@@ -216,9 +228,13 @@ export class AgentRuntime {
         } catch (error) {
           output = { ok: false, error: error instanceof Error ? error.message : String(error) }
         }
+        // The screenshot itself goes to the model as an image; the tool message and the progress
+        // page share the note that it follows.
+        const reported = screenshotResult ? { ok: true, note: 'Screenshot follows' } : output
+        endStep(record, tool, args, reported)
         const toolMessage: ModelMessage = {
           role: 'tool', tool_call_id: call.id,
-          content: JSON.stringify(screenshotResult ? { ok: true, note: 'Screenshot follows' } : output),
+          content: JSON.stringify(reported),
         }
         messages.push(toolMessage)
         newModels.push(toolMessage)
@@ -238,50 +254,6 @@ export class AgentRuntime {
       await afterRound?.(newModels)
     }
   }
-
-  /**
-   * omp-style recovery: on a provider context-overflow error, or a `length` finish reason
-   * (output/context cap), compact locally (no model call involved) and retry once. Without
-   * progress — nothing archivable — the original failure or truncated message stands.
-   */
-  private async requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, statusPrefix: string, plan?: string): Promise<AssistantMessage> {
-    // A subagent's partial report is not chat content; only the main conversation streams deltas.
-    const control: RequestControl = {
-      signal: this.abortController.signal,
-      aborted: () => this.abortRequested,
-      onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
-    }
-    // A round is one request over unchanged messages, so a lost connection is simply sent again.
-    const request = () => withNetworkRetry(() => requestAssistant(config, messages, activeTools, usage, control, plan), this.networkRetry(statusPrefix))
-    try {
-      const assistant = await request()
-      if (usage.finishReason !== 'length') return assistant
-      if (await this.compactIfNeeded(messages, usage, triggerTokens, true)) return await request()
-      return assistant
-    } catch (error) {
-      if (!isContextOverflow(error)) throw error
-      if (!(await this.compactIfNeeded(messages, usage, triggerTokens, true))) throw error
-      return await request()
-    }
-  }
-
-  /** Shared assistant/Gift compaction; only the persistence and recall guarantees differ. */
-  private async compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force = false): Promise<boolean> {
-    if (!force && usage.promptTokens < triggerTokens) return false
-    const cut = findCompactionCut(messages, RECENT_CHAR_LIMIT)
-    const earlier = messages.slice(1, cut)
-    if (!earlier.length) return false
-    if (!force && contextChars(earlier) < MIN_COMPACTION_CHARS) return false
-    usage.promptTokens = 0
-    this.setStatus(COMPACTION_STATUS)
-    const recall = this.mode === 'general'
-      ? ' Earlier events remain in SQLite; use memory search/read to recall exact dialogue.'
-      : ' Current sources and snapshots remain on disk.'
-    const note = `[Context compacted] Earlier conversation is summarized below; only user and assistant dialogue is retained.${recall}\n\n<context-digest>\n${summarizeContext(earlier)}</context-digest>`
-    messages.splice(1, cut - 1, { role: 'user', content: note })
-    return true
-  }
-
 
   private async runSubagent(task: string, config: AgentConfig, gift: Gift): Promise<unknown> {
     const messages: ModelMessage[] = [

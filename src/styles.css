@@ -321,6 +321,7 @@ button.work-card:active { border-color: var(--notice-line); background: var(--no
 .work-card-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 13px; background: var(--tone-bg); color: var(--tone-ink); }
 .work-card-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
 .work-card-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.work-card-copy .row-working { justify-content: flex-start; font-size: 11px; }
 .work-card .gift-state { font-size: 12px; }
 /* A status under a name: a dot in the state's colour, the state, and the date that belongs to it */
 .gift-state { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; }

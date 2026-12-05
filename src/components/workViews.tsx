@@ -1,7 +1,9 @@
-import { Blocks, ChevronRight, LoaderCircle } from 'lucide-react'
+import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { GiftState } from '../giftPresentation'
+import type { Translator } from '../i18n'
+import type { TodoItem } from '../types'
 
 export function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' }) {
   return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>
@@ -16,6 +18,18 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
  *  colour. Without a state, as for the model, only the text. */
 export function StatusLine({ state, text, detail }: { state?: GiftState; text: string; detail?: string }) {
   return <small className={`gift-state${state ? ` state-${state}` : ''}`}>{state && <i />}{text}{detail && <span>· {detail}</span>}</small>
+}
+
+/** The persistent task plan with its progress; the chat and a Gift's progress page share it. */
+export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
+  if (!items.length) return null
+  return <section className="plan-card" aria-label={t('todo.title')}>
+    <header><ListTodo size={16} /><strong>{t('todo.title')}</strong><span>{items.filter((item) => item.status === 'completed').length}/{items.length}</span></header>
+    <div>{items.map((item) => <div className={`plan-item ${item.status}`} key={item.id}>
+      <span className="plan-state">{item.status === 'completed' ? <Check size={13} /> : item.status === 'in_progress' ? <LoaderCircle className="spin" size={13} /> : <i />}</span>
+      <span>{item.content}</span>
+    </div>)}</div>
+  </section>
 }
 
 /** One row of the drawer: a Gift, or the model settings. A Gift without a build shows its state and
@@ -55,17 +69,21 @@ export function ActionGrid({ entries, onPick }: { entries: ActionEntry[]; onPick
 }
 
 /** A Gift the assistant opened or started, kept in the conversation as a card: its state and date,
- *  and a run when a build exists and the card is tapped. */
-export function WorkCard({ icon: Icon, tone, name, status, onOpen }: {
+ *  and what a tap opens, a run or the Gift's development progress. */
+export function WorkCard({ icon: Icon, tone, name, status, working, onOpen }: {
   icon: LucideIcon
   tone: string
   name: string
   status: { state: GiftState; text: string; detail: string }
+  working?: { text: string; waiting: boolean }
   onOpen?: () => void
 }) {
   const body = <>
     <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
-    <span className="work-card-copy"><strong>{name}</strong><StatusLine {...status} /></span>
+    <span className="work-card-copy">
+      <strong>{name}</strong>
+      {working ? <Working {...working} /> : <StatusLine {...status} />}
+    </span>
     {onOpen && <ChevronRight size={16} />}
   </>
   return onOpen

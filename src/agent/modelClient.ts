@@ -46,6 +46,7 @@ const StreamChunkSchema = z.object({
   choices: z.array(z.object({
     delta: z.object({
       content: z.string().nullish(),
+      reasoning_content: z.string().nullish(),
       tool_calls: z.array(z.object({
         index: z.number(),
         id: z.string().optional(),
@@ -93,6 +94,8 @@ export interface RequestControl {
   signal: AbortSignal
   aborted(): boolean
   onDelta?: (text: string) => void
+  /** Reasoning text accumulated so far in this round; nothing arrives when the model sends none. */
+  onReasoning?: (text: string) => void
 }
 
 /** DeepSeek user metadata marker (latest_reminder): date, weekday, platform and UI language.
@@ -217,6 +220,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
     let content = ''
+    let reasoning = ''
     const calls: { id: string; name: string; arguments: string }[] = []
     let finishReason: string | undefined
     for (;;) {
@@ -240,6 +244,10 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
           if (delta.content) {
             content += delta.content
             control.onDelta?.(content)
+          }
+          if (delta.reasoning_content) {
+            reasoning += delta.reasoning_content
+            control.onReasoning?.(reasoning)
           }
           for (const call of delta.tool_calls ?? []) {
             const target = (calls[call.index] ??= { id: '', name: '', arguments: '' })
@@ -291,6 +299,7 @@ async function requestBuffered(config: AgentConfig, messages: ModelMessage[], ac
     const parsed = AssistantResponseSchema.parse(payload)
     if (parsed.usage) recordUsage(usage, parsed.usage)
     usage.finishReason = parsed.choices[0]?.finish_reason
+    control.onReasoning?.(parsed.choices[0].message.reasoning_content ?? '')
     return parsed.choices[0].message
   } finally {
     control.signal.removeEventListener('abort', onStop)

@@ -5,11 +5,14 @@ import { memoryForModels } from './agent/memory'
 import { assistantContextStore, giftContextStore } from './agent/contextStore'
 import type { ModelContextStore } from './agent/contextStore'
 import { generalStore, preview } from './native'
-import type { ChatMessage, Gift, TodoItem } from './types'
+import type { ChatMessage, Gift, TodoItem, WorkStep } from './types'
 import { readTodo, writeTodo } from './agent/plan'
 
 export const GENERAL_KEY = '__general__'
 export const NEW_GIFT_KEY = '__new__'
+
+/** The development process serves the progress page only; a long session keeps its newest steps. */
+const STEP_LIMIT = 400
 
 export interface Confirmation {
   action: string
@@ -44,6 +47,12 @@ export class Conversation {
   todos: TodoItem[] = []
   /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
   liveText = ''
+  /** The development process of a Gift work session, oldest first: each round, remark and tool call. */
+  steps: WorkStep[] = []
+  /** Reasoning streamed so far in the running model round; live in the progress page, never persisted. */
+  liveReasoning = ''
+  /** When the current or last run began, in epoch milliseconds. */
+  startedAt = 0
   busy = false
   confirmation: Confirmation | undefined
   private readonly outbox: string[] = []
@@ -56,19 +65,26 @@ export class Conversation {
   private runtimeReady: Promise<AgentRuntime> | undefined
   private stopRequested = false
   private replyStartedAt: number | undefined
-  private readonly hooks: AgentHooks = {
-    onStatus: (text) => {
-      if (this.isGeneral) this.status = text
-      this.emit()
-    },
-    onDelta: (text) => {
-      this.liveText = text
-      if (this.deltaFrame !== undefined) return
-      this.deltaFrame = requestAnimationFrame(() => {
-        this.deltaFrame = undefined
+    private readonly hooks: AgentHooks = {
+      onStatus: (text) => {
+        this.status = text
         this.emit()
-      })
-    },
+      },
+      onDelta: (text) => this.stream(() => { this.liveText = text }),
+      onReasoning: (text) => {
+        if (!this.isGeneral) this.stream(() => { this.liveReasoning = text })
+      },
+      onStep: (step) => {
+        if (this.isGeneral) return
+        // A round takes the reasoning streamed while it ran; a remark takes over from the text
+        // streamed before it, so the page shows it once.
+        const entry = step.kind === 'round' && step.doneAt ? { ...step, reasoning: this.liveReasoning } : step
+        if (entry.kind === 'note') this.liveText = ''
+        const index = this.steps.findIndex((item) => item.id === entry.id)
+        this.steps = index < 0 ? [...this.steps, entry] : this.steps.map((item, at) => at === index ? entry : item)
+        if (this.steps.length > STEP_LIMIT) this.steps = this.steps.slice(-STEP_LIMIT / 2)
+        this.emit()
+      },
     onEvent: (event) => this.handleEvent(event),
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
@@ -185,6 +201,7 @@ export class Conversation {
     if (this.busy) return
     this.busy = true
     this.stopRequested = false
+    this.startedAt = Date.now()
     this.emit()
     try {
       // The history is read before anything is appended, so a message sent the moment the
@@ -198,10 +215,11 @@ export class Conversation {
     } catch (error) {
       this.owner.lastReplyReady = false
       this.liveText = ''
-      this.append('assistant', error instanceof Error ? error.message : String(error))
+      this.append('assistant', error instanceof Error ? error.message : String(error), undefined, undefined, true)
     } finally {
       this.busy = false
       this.liveText = ''
+      this.liveReasoning = ''
       this.status = ''
       this.emit()
       if (!this.isGeneral && this.gift) this.owner.workFinished(this.gift)
@@ -232,8 +250,8 @@ export class Conversation {
   }
 
   /** Adds an app-originated UI event, such as a rollback result. */
-  append(role: ChatMessage['role'], text: string, image?: string, durationMs?: number): void {
-    void this.handleEvent({ id: crypto.randomUUID(), ui: { role, text, image, durationMs } })
+  append(role: ChatMessage['role'], text: string, image?: string, durationMs?: number, failed?: boolean): void {
+    void this.handleEvent({ id: crypto.randomUUID(), ui: { role, text, image, durationMs, failed } })
       .catch((error: unknown) => console.error('Could not persist conversation event', error))
   }
 
@@ -256,9 +274,11 @@ export class Conversation {
         ? Math.max(0, Math.round(performance.now() - this.replyStartedAt))
         : event.ui.durationMs
       message = { id: event.id, ...event.ui, durationMs, createdAt: Date.now() }
-      this.messages.push(message)
+      // A new array each time: screens memoize on it, as they do on the steps and the plan.
+      this.messages = [...this.messages, message]
       if (event.ui.role === 'assistant') {
         this.liveText = ''
+        this.liveReasoning = ''
         if (this.deltaFrame !== undefined) cancelAnimationFrame(this.deltaFrame)
         this.deltaFrame = undefined
       }
@@ -291,6 +311,16 @@ export class Conversation {
   discard(): void {
     this.stop()
     this.resolveConfirmation(false)
+  }
+
+  /** Live text re-renders at most once per frame, however fast the stream arrives. */
+  private stream(update: () => void): void {
+    update()
+    if (this.deltaFrame !== undefined) return
+    this.deltaFrame = requestAnimationFrame(() => {
+      this.deltaFrame = undefined
+      this.emit()
+    })
   }
 
   private emit(): void {

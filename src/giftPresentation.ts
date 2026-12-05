@@ -5,7 +5,7 @@ import type { Conversation } from './conversations'
 import { isMessageKey } from './i18n'
 import type { Translator } from './i18n'
 import { workBySquareId } from './square'
-import type { Gift } from './types'
+import type { Gift, TodoItem } from './types'
 
 /** Avatar colours of Gifts that did not come from the Square, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
@@ -52,11 +52,15 @@ export function statusText(status: string, t: Translator): string {
           : isMessageKey(key) ? t(key) : base)
 }
 
+/** The plan item being worked on: the one in progress, else the next pending one. */
+export const currentTask = (todos: TodoItem[]): TodoItem | undefined =>
+  todos.find((item) => item.status === 'in_progress') ?? todos.find((item) => item.status === 'pending')
+
 /** What the list shows for a conversation whose agent is still working. */
 export function workingLabel(conversation: Conversation, t: Translator): { text: string; waiting: boolean } | undefined {
   if (!conversation.busy) return undefined
   if (conversation.confirmation) return { text: t('status.awaitingConfirm'), waiting: true }
-  const current = conversation.todos.find((item) => item.status === 'in_progress') ?? conversation.todos.find((item) => item.status === 'pending')
+  const current = currentTask(conversation.todos)
   if (current) {
     const completed = conversation.todos.filter((item) => item.status === 'completed').length
     return { text: `${completed}/${conversation.todos.length} · ${current.content}`, waiting: false }
@@ -66,6 +70,15 @@ export function workingLabel(conversation: Conversation, t: Translator): { text:
 
 /** A Gift with a build the run window can open. */
 export const runnable = (gift: Gift): boolean => !!(gift.releaseSnapshotId || gift.hasDraft)
+
+/** Where a tap on a listed Gift leads: a working session opens its development progress, a Gift
+ *  still in development (a project, a draft, unpublished changes) opens it too, and a released one
+ *  runs its build. No target while it has neither a build nor a project. */
+export function giftTargets(gift: Gift, live: Conversation | undefined): 'run' | 'progress' | undefined {
+  if (live?.busy || live?.queued) return 'progress'
+  if (giftState(gift) === 'published') return runnable(gift) ? 'run' : undefined
+  return gift.hasWorkspace || live ? 'progress' : undefined
+}
 
 /** Newest first by the date that counts: a release by when it was published, a Gift in development by when it was created. */
 export const byDate = (a: Gift, b: Gift): number => (b.publishedAt ?? b.createdAt ?? 0) - (a.publishedAt ?? a.createdAt ?? 0)

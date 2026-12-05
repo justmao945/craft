@@ -13,7 +13,7 @@ export interface DrawerRow {
   name: string
   status: { state: GiftState; text: string; detail: string }
   working?: { text: string; waiting: boolean }
-  /** Tapping runs the Gift; absent while it has no build. */
+  /** Tapping opens the Gift's development progress or runs its build. */
   onOpen?: () => void
 }
 

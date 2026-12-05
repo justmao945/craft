@@ -1,0 +1,52 @@
+/* Development progress of a Gift work session: the live state over the task plan, then the story. */
+.session-page { background: var(--bg); }
+.session-state { display: flex; margin: 14px 18px 0; align-items: center; gap: 11px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 12px 14px; box-shadow: var(--shadow); }
+.session-state-mark { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); }
+.session-state-mark i { width: 8px; height: 8px; border-radius: 50%; background: var(--dot-pending); }
+.session-state-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.session-state-copy strong { overflow: hidden; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.session-state-copy small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.session-state > time { flex: 0 0 auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.session-content { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 14px 18px max(28px, env(safe-area-inset-bottom)); }
+.session-content .plan-card { margin-bottom: 22px; }
+.session-section-title { margin: 0 4px 6px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
+.session-empty { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
+.session-log { display: grid; margin: 0; padding: 0; gap: 2px; list-style: none; }
+.session-log .subagent { margin-left: 16px; }
+
+/* What was said: the brief a run was given, and the report or error it ended with. */
+.session-brief { margin: 10px 0 8px; border-radius: 16px 16px 5px 16px; background: var(--user-bubble); padding: 9px 13px 10px; color: var(--user-ink); }
+.session-brief > span { display: block; margin-bottom: 2px; color: var(--ink-3); font-size: 10.5px; font-weight: 650; letter-spacing: .04em; }
+.session-brief > p { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.session-report { margin: 8px 0 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 12px 14px; box-shadow: var(--shadow); }
+.session-report.live { border-color: var(--notice-line); }
+.session-report.failed { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
+.session-label { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; color: var(--muted); font-size: 10.5px; font-weight: 650; letter-spacing: .04em; }
+.session-report.failed .session-label { color: var(--danger); }
+.session-report .markdown { font-size: 14px; line-height: 1.7; }
+.session-report.failed .markdown { font-size: 13px; }
+.session-duration { display: block; margin-top: 8px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* A step: one line, which opens the reasoning or the call's arguments and result. */
+.session-step { border-radius: 12px; }
+.session-step-head { display: flex; width: 100%; min-height: 42px; align-items: center; gap: 10px; border: 0; border-radius: 12px; background: transparent; padding: 6px 8px; color: var(--ink); text-align: left; }
+.session-step-head:disabled { cursor: default; opacity: 1; }
+.session-step-head:not(:disabled):active { background: var(--soft); }
+.session-glyph { display: grid; width: 26px; height: 26px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: var(--soft); color: var(--ink-2); }
+.session-step.round .session-glyph, .session-step.running .session-glyph { background: var(--accent-soft); color: var(--accent-ink); }
+.session-step.failed .session-glyph { background: var(--danger-soft); color: var(--danger); }
+.session-step-copy { display: grid; min-width: 0; flex: 1; gap: 1px; }
+.session-step-copy strong { display: flex; min-width: 0; align-items: center; overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.session-step.running .session-step-copy strong { font-weight: 600; }
+.session-step-copy strong em { margin-left: 7px; flex: 0 0 auto; border-radius: 6px; background: var(--soft); padding: 1px 6px; color: var(--muted); font-size: 10px; font-style: normal; font-weight: 600; }
+.session-step-copy small { overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.session-step.failed .session-step-copy small { color: var(--danger); }
+.session-step-head > svg { flex: 0 0 auto; color: var(--ink-3); transition: transform .16s ease; }
+.session-step-head > svg.open { transform: rotate(180deg); }
+.session-step-body { max-height: 280px; margin: -2px 8px 8px 44px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--code-bg); padding: 10px 12px; color: var(--ink-2); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.session-step-body.reasoning { background: var(--surface); font-family: inherit; font-size: 12.5px; }
+
+/* A remark the model made on its way to its tool calls. */
+.session-note { margin: 4px 8px 4px 12px; border-left: 2px solid var(--line-strong); padding: 1px 0 1px 12px; color: var(--ink-2); }
+.session-note .markdown { font-size: 13px; line-height: 1.65; }
+.session-note .markdown > :last-child { margin-bottom: 0; }
