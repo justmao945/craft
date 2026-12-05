@@ -6,11 +6,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 
 import androidx.core.splashscreen.SplashScreen;
 import androidx.webkit.WebSettingsCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -49,6 +52,24 @@ public class MainActivity extends BridgeActivity {
             }, 2000);
         });
         super.onCreate(savedInstanceState);
+        // The system can kill the renderer process under memory pressure. Left unhandled, the
+        // WebView reports it nowhere and Android kills the whole app process (verified on the
+        // emulator: "Render process ... wasn't handed by all associated webviews"). Handle it:
+        // rebuild the activity instead of dying or leaving a blank page behind.
+        getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                super.onRenderProcessGone(view, detail);
+                if (!isFinishing() && !isDestroyed()) recreate();
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                pageLoaded = true;
+            }
+        });
         View webView = getBridge().getWebView();
         // Transparent until the page paints: the window background (boot icon) shows
         // through during WebView startup instead of a flat blank backdrop. The page's
@@ -58,6 +79,36 @@ public class MainActivity extends BridgeActivity {
         // re-tint it on top once the app theme turns dark.
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(getBridge().getWebView().getSettings(), false);
         SystemBars.insetContent(webView);
+        // Alarms do not survive force-stop; re-arm every task from craft.db on app start.
+        new Thread(() -> CraftScheduler.sync(getApplicationContext()), "craft-schedule-sync").start();
+    }
+
+    /** Resume watchdog: a page that stopped answering (dead renderer, lost surface) is rebuilt
+     *  instead of showing a blank window. The probe is one trivial JS evaluation, and it only
+     *  runs for a return from a real background stay over a page that loaded once — probing a
+     *  cold start mid-load would recreate in a loop. */
+    private static final long BACKGROUND_PROBE_MIN_MS = 10_000L;
+    private final Handler resumeProbe = new Handler(Looper.getMainLooper());
+    private volatile boolean pageLoaded;
+    private long backgroundedAt;
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        backgroundedAt = System.currentTimeMillis();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        WebView webView = getBridge().getWebView();
+        if (webView == null || !pageLoaded || backgroundedAt == 0
+                || System.currentTimeMillis() - backgroundedAt < BACKGROUND_PROBE_MIN_MS) return;
+        final AtomicBoolean answered = new AtomicBoolean(false);
+        webView.evaluateJavascript("1", value -> answered.set(true));
+        resumeProbe.postDelayed(() -> {
+            if (!answered.get() && !isFinishing() && !isDestroyed()) recreate();
+        }, 5000);
     }
 
     @Override

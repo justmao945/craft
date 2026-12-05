@@ -10,6 +10,7 @@ import android.util.Base64;
 import android.util.Base64OutputStream;
 import android.view.View;
 import android.webkit.ConsoleMessage;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -73,6 +74,15 @@ final class PreviewRenderer {
             }
         });
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Unhandled, a dead renderer takes the whole app down (see MainActivity). Rebuild
+                // the Gift from its stored build; its own state is lost. destroy() drops a pending
+                // rebuild.
+                mainHandler.post(() -> load(giftId, environment));
+                return true;
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 // React commits after the page's scripts; a main-loop turn includes that commit.
