@@ -30,11 +30,39 @@ const storage = {
   },
 }
 
+/** One durable scheduled task as the app stores it, with its latest run's outcome. */
+export interface CraftScheduleTask {
+  id: string
+  title: string
+  brief: string
+  kind: 'reminder' | 'agent'
+  runAt: number
+  nextRunAt: number
+  intervalMinutes: number
+  enabled: boolean
+  status: 'scheduled' | 'completed' | 'failed'
+  createdAt: number
+  lastRunAt: number
+  lastResult: string
+  lastError: string
+}
+
+const schedules = {
+  /** The user's scheduled tasks and the app's clock; only the first-party schedules Gift receives them. */
+  async list(): Promise<{ now: number; tasks: CraftScheduleTask[] }> {
+    const bridge = window.CraftSchedule
+    if (!bridge) throw new Error('Schedules are not available here')
+    const value = JSON.parse(bridge.list()) as { now?: number; tasks?: CraftScheduleTask[]; error?: string }
+    if (value.error) throw new Error(value.error)
+    return { now: value.now ?? Date.now(), tasks: value.tasks ?? [] }
+  },
+}
+
 const craftRuntime = {
   React,
   createRootModule: { createRoot },
   jsxRuntime: { Fragment, jsx, jsxs },
-  sdk: { storage },
+  sdk: { storage, schedules },
 }
 
 window.CraftRuntime = craftRuntime
@@ -42,5 +70,7 @@ window.CraftRuntime = craftRuntime
 declare global {
   interface Window {
     CraftRuntime: typeof craftRuntime
+    /** Read-only schedule rows; the host injects it only for the schedules Gift. */
+    CraftSchedule?: { list: () => string }
   }
 }

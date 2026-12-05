@@ -47,8 +47,8 @@ final class PreviewHtml {
     private static String contextJson(PreviewRenderer renderer) {
         JSONObject ctx = new JSONObject();
         try {
-            ctx.put("activity.giftId", renderer.giftId == null ? "" : renderer.giftId);
-            ctx.put("activity.environment", renderer.environment == null ? "draft" : renderer.environment);
+            ctx.put("giftId", renderer.giftId == null ? "" : renderer.giftId);
+            ctx.put("environment", renderer.environment == null ? "draft" : renderer.environment);
         } catch (Exception ignored) {
             // giftId/environment are plain strings; put cannot fail
         }

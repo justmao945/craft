@@ -66,6 +66,8 @@ final class PreviewRenderer {
         settings.setLoadsImagesAutomatically(true);
         webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
+        // Read-only schedule rows, for the first-party schedules Gift only (the bridge refuses others).
+        webView.addJavascriptInterface(new GiftSchedules(this, store), "CraftSchedule");
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage message) {
