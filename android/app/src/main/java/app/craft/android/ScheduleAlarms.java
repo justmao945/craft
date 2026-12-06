@@ -14,7 +14,8 @@ import android.util.Log;
 /** Exact alarms for scheduled tasks. setExactAndAllowWhileIdle fires through Doze and screen-off.
  *  SCHEDULE_EXACT_ALARM is denied by default to apps targeting 33+ on Android 14+, so
  *  requestAccess() opens the system's access page and the permission-state broadcast re-arms the
- *  alarms; until then they degrade to inexact-but-while-idle instead of failing. Alarms die with
+ *  alarms; until then they degrade to inexact-but-while-idle instead of failing. Short reminders
+ *  finish in the receiver; longer agent work is enqueued as expedited work. Alarms die with
  *  force-stop — the boot receiver and app start re-sync from craft.db. */
 final class ScheduleAlarms {
     static final String ACTION = "app.craft.android.SCHEDULE_ALARM";

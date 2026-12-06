@@ -7,7 +7,9 @@ import java.util.Collections;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.MergeCommand;
+import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
@@ -26,9 +28,9 @@ import org.json.JSONObject;
  * history; builds and pointers live outside the repo in the per-Gift artifact directories.
  *
  * Remotes: {@code upstream} is the official gifts repository (cloned from, fetched on sync);
- * {@code origin} is the user's own fork, configured on first push. A sync fast-forwards only —
- * local commits (a user's own Gifts) or a dirty tree leave the merge to the user, never a
- * silent conflict. All methods run under the CraftStore facade's lock.
+ * {@code origin} is the user's own fork, configured on first push. A clean sync merges remote
+ * history into local main, preserving local Gift commits. Dirty or conflicting work is left
+ * untouched. Methods are serialized on this SourceRepo, independently of the CraftStore lock.
  */
 final class SourceRepo {
     static final String OFFICIAL_URL = "https://github.com/justmao945/gifts.git";
@@ -112,26 +114,8 @@ final class SourceRepo {
             if (upstreamHead == null) {
                 return status("up-to-date");
             }
-            ObjectId head = git.getRepository().resolve("HEAD");
-            String result = "up-to-date";
-            if (head == null) {
-                // Local empty repo: adopt the upstream history wholesale.
-                git.checkout().setName(BRANCH).setStartPoint(upstreamHead.getObjectId().getName())
-                        .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
-                        .setForced(true).call();
-                result = "updated";
-            } else if (!head.equals(upstreamHead.getObjectId())) {
-                try {
-                    org.eclipse.jgit.api.MergeResult merged = git.merge().include(upstreamHead)
-                            .setFastForward(MergeCommand.FastForwardMode.FF_ONLY).call();
-                    result = merged.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.ALREADY_UP_TO_DATE
-                            ? "up-to-date" : merged.getMergeStatus().isSuccessful() ? "updated" : "diverged";
-                } catch (GitAPIException e) {
-                    // Local commits or a dirty tree: keep the user's work untouched.
-                    result = "diverged";
-                }
-            }
-            return status(result);
+            ObjectId upstreamId = upstreamHead.getObjectId();
+            return status(mergeFetched(git, upstreamId));
         } catch (GitAPIException | java.net.URISyntaxException e) {
             throw new IOException("Could not sync gifts repository: " + e.getMessage(), e);
         }
@@ -166,23 +150,43 @@ final class SourceRepo {
                         .call();
                 ObjectId remoteHead = git.getRepository().resolve("FETCH_HEAD");
                 if (remoteHead == null) return status("up-to-date");
-                ObjectId head = git.getRepository().resolve("HEAD");
-                String result = "up-to-date";
-                if (head == null) {
-                    git.checkout().setName(BRANCH).setStartPoint(remoteHead.getName())
-                            .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
-                            .setForced(true).call();
-                    result = "updated";
-                } else if (!head.equals(remoteHead)) {
-                    org.eclipse.jgit.api.MergeResult merged = git.merge().include(remoteHead)
-                            .setFastForward(MergeCommand.FastForwardMode.FF_ONLY).call();
-                    result = merged.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.ALREADY_UP_TO_DATE
-                            ? "up-to-date" : merged.getMergeStatus().isSuccessful() ? "updated" : "diverged";
-                }
-                return status(result);
+                return status(mergeFetched(git, remoteHead));
             } catch (GitAPIException | java.net.URISyntaxException e) {
                 throw new IOException("Could not pull " + credentials.repository + ": " + e.getMessage(), e);
             }
+        }
+    }
+
+    /** Fast-forwards when possible and creates a merge commit for clean divergent histories. A
+     *  dirty tree or conflicting merge returns diverged with the original HEAD and files intact. */
+    static String mergeFetched(Git git, ObjectId remoteHead) throws IOException, GitAPIException {
+        ObjectId head = git.getRepository().resolve("HEAD");
+        if (head == null) {
+            git.checkout().setName(BRANCH).setStartPoint(remoteHead.getName())
+                    .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
+                    .setForced(true).call();
+            return "updated";
+        }
+        if (head.equals(remoteHead)) return "up-to-date";
+        if (!git.status().call().isClean()) return "diverged";
+        try {
+            org.eclipse.jgit.api.MergeResult merged = git.merge().include(remoteHead)
+                    .setStrategy(MergeStrategy.RECURSIVE)
+                    .setFastForward(MergeCommand.FastForwardMode.FF).call();
+            if (merged.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
+                return "up-to-date";
+            }
+            if (merged.getMergeStatus().isSuccessful()) return "updated";
+            git.reset().setMode(ResetCommand.ResetType.HARD).setRef(head.getName()).call();
+            return "diverged";
+        } catch (GitAPIException mergeError) {
+            try {
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(head.getName()).call();
+            } catch (GitAPIException resetError) {
+                mergeError.addSuppressed(resetError);
+                throw new IOException("Could not roll back a failed gifts merge", mergeError);
+            }
+            return "diverged";
         }
     }
 

@@ -255,8 +255,8 @@ export const gitHub = {
   },
 }
 
-/** Persistent Android schedules; exact alarms pull the time, WorkManager owns execution and
- *  craft.db owns user-visible results (see ScheduleAlarms/CraftScheduler). */
+/** Persistent Android schedules; exact alarms fire reminders directly and enqueue expedited agent
+ *  work, while craft.db owns user-visible results (see ScheduleAlarms/CraftScheduler). */
 export const schedules = {
   async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalMinutes: number }): Promise<ScheduledTask> {
     return JSON.parse((await bridge.store.createScheduledTask(options)).task) as ScheduledTask

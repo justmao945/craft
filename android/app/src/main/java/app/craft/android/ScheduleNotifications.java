@@ -8,12 +8,29 @@ import android.content.Intent;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.work.ForegroundInfo;
 
-/** One-shot reminder and scheduled-result notifications; never an ongoing service notification. */
+/** One-shot reminder/result notifications and the foreground notification expedited work needs
+ *  on Android versions where WorkManager runs it through a service. */
 final class ScheduleNotifications {
     private static final String CHANNEL = "schedules";
+    private static final String WORK_CHANNEL = "schedules-work";
 
     private ScheduleNotifications() {}
+
+    /** Required by WorkManager when expedited work uses a foreground service before Android 12. */
+    static ForegroundInfo foreground(Context context, ScheduleStore.Task task) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(WORK_CHANNEL,
+                context.getString(R.string.agent_channel), NotificationManager.IMPORTANCE_LOW));
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(context, WORK_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(task.title)
+                .setContentText(context.getString(R.string.agent_working))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true);
+        return new ForegroundInfo(notificationId(task), notification.build());
+    }
 
     static void show(Context context, ScheduleStore.Task task, String result, String error) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -33,9 +50,13 @@ final class ScheduleNotifications {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true);
         try {
-            NotificationManagerCompat.from(context).notify(10_000 + (task.id.hashCode() & 0x7fff), notification.build());
+            NotificationManagerCompat.from(context).notify(notificationId(task), notification.build());
         } catch (SecurityException ignored) {
             // The result remains in craft.db when notification permission is denied.
         }
+    }
+
+    private static int notificationId(ScheduleStore.Task task) {
+        return 10_000 + (task.id.hashCode() & 0x7fff);
     }
 }

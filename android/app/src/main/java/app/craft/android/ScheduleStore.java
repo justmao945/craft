@@ -124,7 +124,12 @@ final class ScheduleStore {
             values.put("enabled", 0);
             values.put("next_run_at", 0L);
         } else {
-            values.put("next_run_at", now + current.intervalMinutes * 60_000L);
+            long interval = current.intervalMinutes * 60_000L;
+            long nextRunAt = current.nextRunAt;
+            do {
+                nextRunAt += interval;
+            } while (nextRunAt <= now);
+            values.put("next_run_at", nextRunAt);
         }
         return database().update("schedules", values, "id=? AND enabled=1", new String[]{id}) == 1;
     }

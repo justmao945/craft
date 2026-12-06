@@ -3,6 +3,7 @@ package app.craft.android;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
+import androidx.work.ForegroundInfo;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
@@ -27,6 +28,26 @@ public final class ScheduledTaskWorker extends Worker {
 
     public ScheduledTaskWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
+    }
+
+    @NonNull
+    @Override
+    public ForegroundInfo getForegroundInfo() {
+        String id = getInputData().getString(TASK_ID);
+        ScheduleStore.Task task = null;
+        if (id != null) {
+            try {
+                task = new CraftStore(getApplicationContext()).schedules.get(id);
+            } catch (IOException ignored) {
+                // The worker still reports its storage error from doWork().
+            }
+        }
+        if (task == null) {
+            task = new ScheduleStore.Task();
+            task.id = id == null ? "scheduled-task" : id;
+            task.title = getApplicationContext().getString(R.string.schedule_channel);
+        }
+        return ScheduleNotifications.foreground(getApplicationContext(), task);
     }
 
     @NonNull

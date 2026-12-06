@@ -95,7 +95,7 @@ export default function App() {
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
 
-  // No works ship in the package: sync the shared source clone, then show its catalog.
+  // Render immediately, then refresh the shared source clone and catalog in the background.
   const [squareWorks, setSquareWorks] = useState<SquareWork[]>([])
   const [squareState, setSquareState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [installingSquareId, setInstallingSquareId] = useState<string>()
@@ -109,7 +109,7 @@ export default function App() {
   }, [setSquareWorks, setSquareState])
   useEffect(() => {
     let cancelled = false
-    void refreshSquareWorks().then((loaded) => {
+    void refreshSquareWorks(true).then((loaded) => {
       if (cancelled) return
       setSquareWorks(loaded)
       setSquareState('ready')

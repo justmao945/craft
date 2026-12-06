@@ -41,8 +41,9 @@ export interface SquareWork {
 
 /**
  * The Square is the local clone of github.com/justmao945/gifts (SourceRepo): catalog.json at its
- * root, one directory per work. Syncing clones on first use and fast-forwards afterwards; with a
- * clone present, everything below also works offline. Nothing is bundled in the app package.
+ * root, one directory per work. Syncing clones on first use and merges official updates into a
+ * clean local history afterwards; with a clone present, everything below also works offline.
+ * Nothing is bundled in the app package.
  */
 /** Minimum interval between automatic syncs; the agent can always force one. */
 const SYNC_TTL_MS = 6 * 60 * 60 * 1000
@@ -94,8 +95,8 @@ function adopt(catalog: z.infer<typeof catalogSchema>): SquareWork[] {
   return works
 }
 
-/** The catalog from the local clone. A cold start within the sync TTL reads only local files;
- *  a sync happens when stale or forced, and never blocks the rest of the app (no store lock).
+/** The catalog from the local clone. App startup forces a background sync; later refreshes use
+ *  the TTL unless forced, and never block the rest of the app (no store lock).
  *  An offline device with a clone just reads it; only a Square never cloned throws the sync error. */
 export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
   if (!inflight) {
