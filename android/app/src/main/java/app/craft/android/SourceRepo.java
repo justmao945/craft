@@ -2,22 +2,40 @@ package app.craft.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.MergeCommand;
+import org.eclipse.jgit.api.MergeResult;
 import org.eclipse.jgit.api.ResetCommand;
+import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.merge.MergeStrategy;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.CanonicalTreeParser;
+import org.eclipse.jgit.treewalk.filter.PathFilter;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -29,8 +47,9 @@ import org.json.JSONObject;
  *
  * Remotes: {@code upstream} is the official gifts repository (cloned from, fetched on sync);
  * {@code origin} is the user's own fork, configured on first push. A clean sync merges remote
- * history into local main, preserving local Gift commits. Dirty or conflicting work is left
- * untouched. Methods are serialized on this SourceRepo, independently of the CraftStore lock.
+ * history into local main, preserving local Gift commits. Dirty work is left untouched; merge
+ * conflicts remain available for explicit resolution or abort. Methods are serialized on this
+ * SourceRepo, independently of the CraftStore lock.
  */
 final class SourceRepo {
     static final String OFFICIAL_URL = "https://github.com/justmao945/gifts.git";
@@ -92,7 +111,7 @@ final class SourceRepo {
         return files;
     }
 
-    /** Clones the official repository on first use; afterwards fetches and fast-forwards. */
+    /** Clones the official repository on first use; afterwards fetches and merges it. */
     synchronized JSONObject sync() throws IOException, JSONException {
         if (!new File(repoDir(), CraftStore.GIT_DIR).isDirectory()) {
             try (Git git = Git.cloneRepository()
@@ -139,7 +158,7 @@ final class SourceRepo {
         }
     }
 
-    /** Fetches the selected repository and fast-forwards local main; unrelated or dirty work is untouched. */
+    /** Fetches the selected repository and merges local main; unrelated or dirty work is untouched. */
     synchronized JSONObject pullSelected() throws IOException, GeneralSecurityException, JSONException {
         GitHubAuth.Credentials credentials = store.gitHubAuth.credentials();
         try (Git git = open()) {
@@ -157,10 +176,13 @@ final class SourceRepo {
         }
     }
 
-    /** Fast-forwards when possible and creates a merge commit for clean divergent histories. A
-     *  dirty tree or conflicting merge returns diverged with the original HEAD and files intact. */
+    /** Fast-forwards when possible and creates a merge commit for clean divergent histories.
+     *  A non-merging dirty tree is untouched; content conflicts remain staged for resolution. */
     static String mergeFetched(Git git, ObjectId remoteHead) throws IOException, GitAPIException {
-        ObjectId head = git.getRepository().resolve("HEAD");
+        Repository repository = git.getRepository();
+        ObjectId head = repository.resolve("HEAD");
+        if (isMerging(git)) return "conflicted";
+        if (!git.status().call().isClean()) return "dirty";
         if (head == null) {
             git.checkout().setName(BRANCH).setStartPoint(remoteHead.getName())
                     .setUpstreamMode(org.eclipse.jgit.api.CreateBranchCommand.SetupUpstreamMode.TRACK)
@@ -168,15 +190,18 @@ final class SourceRepo {
             return "updated";
         }
         if (head.equals(remoteHead)) return "up-to-date";
-        if (!git.status().call().isClean()) return "diverged";
         try {
-            org.eclipse.jgit.api.MergeResult merged = git.merge().include(remoteHead)
+            repository.writeOrigHead(head);
+            MergeResult merged = git.merge().include(remoteHead)
                     .setStrategy(MergeStrategy.RECURSIVE)
                     .setFastForward(MergeCommand.FastForwardMode.FF).call();
-            if (merged.getMergeStatus() == org.eclipse.jgit.api.MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
+            if (merged.getMergeStatus() == MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
                 return "up-to-date";
             }
             if (merged.getMergeStatus().isSuccessful()) return "updated";
+            if (merged.getConflicts() != null && !merged.getConflicts().isEmpty()) {
+                return "conflicted";
+            }
             git.reset().setMode(ResetCommand.ResetType.HARD).setRef(head.getName()).call();
             return "diverged";
         } catch (GitAPIException mergeError) {
@@ -190,29 +215,199 @@ final class SourceRepo {
         }
     }
 
-    private static void setOrigin(Git git, URIish uri) throws GitAPIException {
-        if (git.getRepository().getConfig().getString("remote", ORIGIN, "url") == null) {
-            git.remoteAdd().setName(ORIGIN).setUri(uri).call();
-        } else {
-            git.remoteSetUrl().setRemoteName(ORIGIN).setRemoteUri(uri).call();
+    private static boolean isMerging(Git git) throws IOException {
+        return git.getRepository().resolve(Constants.MERGE_HEAD) != null;
+    }
+
+    /** Returns stage 1 (base), stage 2 (local) and stage 3 (upstream) for every conflict. */
+    static JSONObject conflictDetails(Git git) throws IOException, JSONException {
+        JSONArray conflicts = new JSONArray();
+        for (Map.Entry<String, String[]> entry : conflictStages(git).entrySet()) {
+            String[] stages = entry.getValue();
+            conflicts.put(new JSONObject()
+                    .put("path", entry.getKey())
+                    .put("base", stages[0] == null ? JSONObject.NULL : stages[0])
+                    .put("local", stages[1] == null ? JSONObject.NULL : stages[1])
+                    .put("upstream", stages[2] == null ? JSONObject.NULL : stages[2]));
+        }
+        return new JSONObject().put("conflicts", conflicts);
+    }
+
+    private static Map<String, String[]> conflictStages(Git git) throws IOException {
+        Repository repository = git.getRepository();
+        DirCache index = repository.readDirCache();
+        Map<String, String[]> conflicts = new TreeMap<>();
+        for (int i = 0; i < index.getEntryCount(); i++) {
+            DirCacheEntry entry = index.getEntry(i);
+            int stage = entry.getStage();
+            if (stage < DirCacheEntry.STAGE_1 || stage > DirCacheEntry.STAGE_3) continue;
+            String[] stages = conflicts.get(entry.getPathString());
+            if (stages == null) {
+                stages = new String[3];
+                conflicts.put(entry.getPathString(), stages);
+            }
+            ObjectLoader loader = repository.open(entry.getObjectId());
+            stages[stage - 1] = new String(loader.getBytes(), StandardCharsets.UTF_8);
+        }
+        return conflicts;
+    }
+
+    /** Aborts only an active merge, restoring the exact pre-merge HEAD, index and tracked files. */
+    static void abortMerge(Git git) throws IOException, GitAPIException {
+        if (!isMerging(git)) throw new IOException("No source repository merge is active");
+        ObjectId originalHead = git.getRepository().resolve(Constants.ORIG_HEAD);
+        // JGit versions that did not persist ORIG_HEAD still keep HEAD at the pre-merge commit
+        // until the conflict is resolved and committed.
+        if (originalHead == null) originalHead = git.getRepository().resolve("HEAD");
+        if (originalHead == null) throw new IOException("The original HEAD is unavailable");
+        git.reset().setMode(ResetCommand.ResetType.HARD).setRef(originalHead.getName()).call();
+    }
+
+    /** Writes and stages only conflict paths, then commits the resolved two-parent merge. */
+    static void resolveMerge(Git git, File repoDir, JSONObject files, String message)
+            throws IOException, GitAPIException, JSONException {
+        if (!isMerging(git)) throw new IOException("No source repository merge is active");
+        if (files == null) throw new IOException("A resolution is required for every conflict");
+        Map<String, String[]> conflicts = conflictStages(git);
+        if (files.length() != conflicts.size()) {
+            throw new IOException("Resolutions must exactly match the conflicted paths");
+        }
+        for (String path : conflicts.keySet()) {
+            if (!files.has(path)) throw new IOException("Missing resolution for " + path);
+            Object resolution = files.get(path);
+            if (resolution != JSONObject.NULL && !(resolution instanceof String)) {
+                throw new IOException("Resolution for " + path + " must be text or null");
+            }
+        }
+        for (String path : conflicts.keySet()) {
+            File file = StoreIo.resolveWorkspaceFile(repoDir, path);
+            Object resolution = files.get(path);
+            if (resolution == JSONObject.NULL) {
+                Files.deleteIfExists(file.toPath());
+            } else {
+                StoreIo.atomicWriteString(file, (String) resolution);
+            }
+        }
+        for (String path : conflicts.keySet()) {
+            if (files.get(path) == JSONObject.NULL) {
+                git.rm().setCached(true).addFilepattern(path).call();
+            } else {
+                git.add().addFilepattern(path).call();
+            }
+        }
+        if (!git.status().call().getConflicting().isEmpty()) {
+            throw new IOException("Source repository conflicts remain after resolution");
+        }
+        PersonIdent ident = new PersonIdent("Craft", "craft@localhost");
+        git.commit().setMessage(message == null ? "Merge source repository changes" : message)
+                .setAuthor(ident).setCommitter(ident).call();
+    }
+
+    synchronized JSONObject conflicts() throws IOException, JSONException {
+        try (Git git = open()) {
+            return conflictDetails(git);
+        }
+    }
+
+    synchronized JSONObject abort() throws IOException, JSONException {
+        try (Git git = open()) {
+            abortMerge(git);
+            return status(git, "aborted");
+        } catch (GitAPIException e) {
+            throw new IOException("Could not abort source repository merge", e);
+        }
+    }
+
+    synchronized JSONObject resolve(JSONObject files, String message) throws IOException, JSONException {
+        try (Git git = open()) {
+            resolveMerge(git, repoDir(), files, message);
+            return status(git, "updated");
+        } catch (GitAPIException e) {
+            throw new IOException("Could not resolve source repository merge", e);
+        }
+    }
+
+    /** Whether this Gift's path differs between a previous commit and HEAD. */
+    synchronized boolean giftChanged(String giftId, String since) throws IOException {
+        try (Git git = open()) {
+            return giftChanged(git, giftId, since);
+        }
+    }
+
+    static boolean giftChanged(Git git, String giftId, String since) throws IOException {
+        String path = giftPath(giftId);
+        if (since == null || since.trim().isEmpty()) return true;
+        Repository repository = git.getRepository();
+        ObjectId headId = repository.resolve("HEAD");
+        if (headId == null) return true;
+        ObjectId sinceId = repository.resolve(since.trim() + "^{commit}");
+        if (sinceId == null) throw new IOException("Unknown source repository commit: " + since);
+        if (headId.equals(sinceId)) return false;
+        try (RevWalk walk = new RevWalk(repository); ObjectReader reader = repository.newObjectReader()) {
+            CanonicalTreeParser oldTree = new CanonicalTreeParser();
+            oldTree.reset(reader, walk.parseCommit(sinceId).getTree());
+            CanonicalTreeParser newTree = new CanonicalTreeParser();
+            newTree.reset(reader, walk.parseCommit(headId).getTree());
+            return !git.diff().setOldTree(oldTree).setNewTree(newTree)
+                    .setPathFilter(PathFilter.create(path)).call().isEmpty();
+        } catch (GitAPIException e) {
+            throw new IOException("Could not compare Gift changes", e);
         }
     }
 
     synchronized JSONObject status(String syncResult) throws IOException, JSONException {
-        JSONObject out = new JSONObject();
         try (Git git = open()) {
-            ObjectId head = git.getRepository().resolve("HEAD");
+            return status(git, syncResult);
+        }
+    }
+
+    static JSONObject status(Git git, String syncResult) throws IOException, JSONException {
+        JSONObject out = new JSONObject();
+        try {
+            Repository repository = git.getRepository();
+            ObjectId head = repository.resolve("HEAD");
+            Status gitStatus = git.status().call();
+            Set<String> changed = new TreeSet<>(gitStatus.getUncommittedChanges());
+            changed.addAll(gitStatus.getUntracked());
+            Set<String> conflicts = new TreeSet<>(gitStatus.getConflicting());
             out.put("initialized", true);
             out.put("head", head == null ? JSONObject.NULL : head.getName());
-            out.put("upstream", git.getRepository().getConfig().getString("remote", UPSTREAM, "url"));
-            out.put("origin", git.getRepository().getConfig().getString("remote", ORIGIN, "url"));
-            out.put("dirty", !git.status().call().isClean());
+            out.put("upstream", repository.getConfig().getString("remote", UPSTREAM, "url"));
+            out.put("origin", repository.getConfig().getString("remote", ORIGIN, "url"));
+            out.put("dirty", !gitStatus.isClean());
+            out.put("changes", new JSONArray(changed));
+            out.put("conflicts", new JSONArray(conflicts));
+            out.put("merging", isMerging(git));
+            Ref upstreamHead = repository.findRef(UPSTREAM_HEAD);
+            ObjectId upstreamId = upstreamHead == null ? null : upstreamHead.getObjectId();
+            out.put("ahead", countCommits(repository, head, upstreamId));
+            out.put("behind", countCommits(repository, upstreamId, head));
             if (syncResult != null) {
                 out.put("sync", syncResult);
             }
             return out;
         } catch (GitAPIException e) {
             throw new IOException("Could not read repository status", e);
+        }
+    }
+
+    private static int countCommits(Repository repository, ObjectId start, ObjectId excluded)
+            throws IOException {
+        if (start == null) return 0;
+        int count = 0;
+        try (RevWalk walk = new RevWalk(repository)) {
+            walk.markStart(walk.parseCommit(start));
+            if (excluded != null) walk.markUninteresting(walk.parseCommit(excluded));
+            for (RevCommit ignored : walk) count++;
+        }
+        return count;
+    }
+
+    private static void setOrigin(Git git, URIish uri) throws GitAPIException {
+        if (git.getRepository().getConfig().getString("remote", ORIGIN, "url") == null) {
+            git.remoteAdd().setName(ORIGIN).setUri(uri).call();
+        } else {
+            git.remoteSetUrl().setRemoteName(ORIGIN).setRemoteUri(uri).call();
         }
     }
 

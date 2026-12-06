@@ -1,9 +1,16 @@
-import { giftManifest, giftStore, preview } from '../native'
+import { giftManifest, giftStore, preview, sourceRepo } from '../native'
 import type { Gift } from '../types'
 import { buildStatus, resolveGift } from './gifts'
 import type { AgentHooks, GiftLayer } from './contracts'
+import { syncOfficialSources } from './squareTools'
 import { stringArgument } from './tools'
 import type { ToolArguments } from './tools'
+
+async function assertNoSourceMerge(): Promise<void> {
+  if ((await sourceRepo.status()).merging) {
+    throw new Error('A source repository merge is active; use square resolve or square abort before changing Gift snapshots')
+  }
+}
 
 /** Assistant Gift management. Development itself belongs to the asynchronous work mailbox. */
 export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, selectGift?: (gift: Gift) => void | Promise<void>): Promise<unknown> {
@@ -40,6 +47,39 @@ export async function executeGiftTool(args: ToolArguments, hooks: AgentHooks, se
       await hooks.onManageGift?.(gift, layer)
       const left = (await giftStore.listGifts()).find((candidate) => candidate.id === gift.id)
       return { ok: true, gift: left ? { id: left.id, name: left.name, status: buildStatus(left), project: left.hasWorkspace } : null }
+    }
+    case 'history': {
+      const gift = await resolveGift(stringArgument(args, 'gift'))
+      return { snapshots: await giftStore.listSnapshots(gift.id) }
+    }
+    case 'checkpoint': {
+      const gift = await resolveGift(stringArgument(args, 'gift'))
+      await assertNoSourceMerge()
+      const snapshot = await giftStore.createSnapshot(gift.id, stringArgument(args, 'message'))
+      return { ok: true, snapshot }
+    }
+    case 'rollback': {
+      const gift = await resolveGift(stringArgument(args, 'gift'))
+      const snapshot = stringArgument(args, 'snapshot')
+      await assertNoSourceMerge()
+      if (!await hooks.confirm(`Roll back ${gift.name} to snapshot ${snapshot}?`, 'rollback')) {
+        return { ok: false, error: 'User did not approve' }
+      }
+      await giftStore.rollback(gift.id, snapshot)
+      await hooks.onGiftsChanged()
+      return { ok: true, gift: { id: gift.id, name: gift.name }, snapshot }
+    }
+    case 'update': {
+      const gift = await resolveGift(stringArgument(args, 'gift'))
+      if (!gift.squareId) throw new Error(`${gift.name} is not a Square Gift`)
+      if (!hooks.onWork) throw new Error('Gift updates require the assistant work session hook')
+      const result = await syncOfficialSources(args.checkpoint !== false)
+      if (!result.ok) return result
+      const changed = await sourceRepo.giftChanged(gift.id, gift.releaseSnapshotId)
+      if (!changed) return { ...result, changed: false }
+      const brief = `The official sources for Square Gift ${gift.name} (${gift.id}) were synchronized, and its current sources differ from the installed release. Inspect the merged sources now in this Gift, build the project, and test its main flow in the real preview. After successful verification, publish a new release with an appropriate message. Do not create another Gift. Report the build, test and publish evidence, or any remaining failure.`
+      const work = await hooks.onWork('start', brief, gift)
+      return { ...result, changed: true, work }
     }
     default:
       throw new Error('Unknown gift action')

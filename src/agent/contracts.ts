@@ -12,7 +12,7 @@ export type GiftLayer = 'uninstall' | 'project'
 /** A whole Gift goes too when a Square work is removed. */
 export type GiftRemoval = GiftLayer | 'all'
 /** What a confirmation card is about; the screen picks its body and button text from it. */
-export type ConfirmationKind = 'publish' | GiftRemoval
+export type ConfirmationKind = 'publish' | 'rollback' | 'merge' | GiftRemoval
 /** Mailbox operation against one persistent Gift work session. */
 export type WorkAction = 'start' | 'send' | 'status' | 'stop'
 /** Immediate mailbox state; completion is delivered separately as an asynchronous report. */

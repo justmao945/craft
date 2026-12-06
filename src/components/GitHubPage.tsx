@@ -141,10 +141,16 @@ export function GitHubPage({ onBack, onPulled, t }: {
     setResult('')
     try {
       const sync = action === 'pull' ? await gitHub.pull() : await gitHub.push()
-      if (action === 'pull') await onPulled()
-      setResult(sync.sync === 'diverged' ? t('github.diverged')
-        : action === 'pull' ? t(`github.pull.${sync.sync === 'updated' ? 'updated' : 'unchanged'}`)
-          : t('github.pushed', { repository: status?.repository ?? '' }))
+      if (action === 'pull') {
+        if (sync.sync !== 'cloned' && sync.sync !== 'updated' && sync.sync !== 'up-to-date') {
+          if (sync.sync === 'dirty' || sync.sync === 'conflicted' || sync.sync === 'diverged') setResult(t(`github.${sync.sync}`))
+          return
+        }
+        await onPulled()
+        setResult(t(`github.pull.${sync.sync === 'updated' || sync.sync === 'cloned' ? 'updated' : 'unchanged'}`))
+      } else {
+        setResult(t('github.pushed', { repository: status?.repository ?? '' }))
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {

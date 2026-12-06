@@ -32,10 +32,12 @@ const emptyParameters = { type: 'object', properties: {} }
 
 const giftDefinition = {
   name: 'gift',
-  description: 'Manage Gifts. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project.',
+  description: 'Manage Gifts and their source snapshots. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: sync a Square Gift, preserving changed local sources in checkpoints, then start verification and publishing work only when its current sources differ from the installed release.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'create', 'open', 'remove'], 'Operation'),
+    action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback', 'update'], 'Operation'),
     gift: giftArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
+    message: { type: 'string', description: 'Checkpoint message' }, snapshot: { type: 'string', description: 'Snapshot id from history' },
+    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed Gift sources before syncing; defaults to true' },
   }, required: ['action'] },
 }
 const workDefinition = {
@@ -48,10 +50,12 @@ const workDefinition = {
 }
 const squareDefinition = {
   name: 'square',
-  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift, project, sessions and history after confirmation. sync: fetch official upstream and fast-forward. push: push local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted. work is the id or localized name from list.',
+  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift after confirmation. status: inspect local changes, conflicts, merge state and ahead/behind counts without network. sync: checkpoint changed registered Gift sources (unless checkpoint=false), then fetch and merge official upstream. conflicts: inspect base/local/upstream versions of conflicted files. resolve: finish a merge with the complete files map (string content, or null to delete) and message. abort: abandon the merge after confirmation. push: push local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted. work is the id or localized name from list.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'install', 'remove', 'sync', 'push'], 'Operation'),
-    work: { type: 'string' },
+    action: actions(['list', 'install', 'remove', 'status', 'sync', 'conflicts', 'resolve', 'abort', 'push'], 'Operation'),
+    work: { type: 'string' }, checkpoint: { type: 'boolean', description: 'Checkpoint changed Gift sources before sync; defaults to true' },
+    files: { type: 'object', description: 'Complete conflicted path map: resolved content or null to delete', additionalProperties: { type: ['string', 'null'] } },
+    message: { type: 'string', description: 'Merge resolution commit message' },
   }, required: ['action'] },
 }
 const fileDefinition = {

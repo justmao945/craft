@@ -107,6 +107,10 @@ export interface CraftStorePlugin {
   selectGitHubRepository(options: { repository: string }): Promise<{ status: string }>
   disconnectGitHub(options: Record<string, never>): Promise<{ ok: boolean }>
   getSourceRepoStatus(): Promise<{ status: string }>
+  getSourceRepoConflicts(): Promise<{ status: string }>
+  abortSourceRepoMerge(): Promise<{ status: string }>
+  resolveSourceRepoMerge(options: { files: Record<string, string | null>; message: string }): Promise<{ status: string }>
+  getSourceRepoGiftChanged(options: { giftId: string; since?: string }): Promise<{ changed: boolean }>
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
   getAgentConfig(): Promise<AgentConfig>
@@ -176,8 +180,20 @@ export interface SourceRepoStatus {
   upstream?: string
   origin?: string
   dirty: boolean
-  /** Present after sync: cloned / updated / up-to-date / diverged. */
+  changes: string[]
+  conflicts: string[]
+  merging: boolean
+  ahead: number
+  behind: number
+  /** Present after sync: cloned / updated / up-to-date / dirty / conflicted / diverged / aborted. */
   sync?: string
+}
+
+export interface SourceRepoConflict {
+  path: string
+  base: string | null
+  local: string | null
+  upstream: string | null
 }
 
 /** The one big source repo: every Gift's sources, cloned from upstream and linked to the user's repository. */
@@ -187,6 +203,19 @@ export const sourceRepo = {
   },
   async status(): Promise<SourceRepoStatus> {
     return JSON.parse((await bridge.store.getSourceRepoStatus()).status) as SourceRepoStatus
+  },
+  async conflicts(): Promise<SourceRepoConflict[]> {
+    const result = JSON.parse((await bridge.store.getSourceRepoConflicts()).status) as { conflicts: SourceRepoConflict[] }
+    return result.conflicts
+  },
+  async abort(): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.abortSourceRepoMerge()).status) as SourceRepoStatus
+  },
+  async resolve(files: Record<string, string | null>, message: string): Promise<SourceRepoStatus> {
+    return JSON.parse((await bridge.store.resolveSourceRepoMerge({ files, message })).status) as SourceRepoStatus
+  },
+  async giftChanged(giftId: string, since?: string): Promise<boolean> {
+    return (await bridge.store.getSourceRepoGiftChanged({ giftId, since })).changed
   },
   async readFile(path: string): Promise<string> {
     return (await bridge.store.readSourceRepoFile({ path })).content

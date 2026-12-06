@@ -415,7 +415,7 @@ public class CraftStore {
     // Deliberately NOT synchronized on the store: clone/fetch/push are network operations and
     // must never block session/registry/config reads (app startup included). SourceRepo has its
     // own lock for git operations.
-    /** Clones/fetches the official gifts repo and fast-forwards when possible. */
+    /** Clones/fetches the official gifts repo, merging clean histories and preserving conflicts. */
     public JSONObject syncSourceRepo() throws IOException, JSONException {
         return sourceRepo.sync();
     }
@@ -425,13 +425,30 @@ public class CraftStore {
         return sourceRepo.pushSelected();
     }
 
-    /** Pulls the selected GitHub repository with fast-forward-only semantics. */
+    /** Pulls the selected GitHub repository, merging clean divergent histories. */
     public JSONObject pullSourceRepo() throws IOException, GeneralSecurityException, JSONException {
         return sourceRepo.pullSelected();
     }
 
     public JSONObject sourceRepoStatus() throws IOException, JSONException {
         return sourceRepo.status(null);
+    }
+
+    public JSONObject sourceRepoConflicts() throws IOException, JSONException {
+        return sourceRepo.conflicts();
+    }
+
+    public JSONObject abortSourceRepoMerge() throws IOException, JSONException {
+        return sourceRepo.abort();
+    }
+
+    public JSONObject resolveSourceRepoMerge(JSONObject files, String message)
+            throws IOException, JSONException {
+        return sourceRepo.resolve(files, message);
+    }
+
+    public boolean sourceRepoGiftChanged(String giftId, String since) throws IOException {
+        return sourceRepo.giftChanged(giftId, since);
     }
 
     public String readSourceRepoFile(String path) throws IOException {

@@ -254,6 +254,26 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getSourceRepoConflicts(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.conflicts(store, call));
+    }
+
+    @PluginMethod
+    public void abortSourceRepoMerge(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.abortMerge(store, call));
+    }
+
+    @PluginMethod
+    public void resolveSourceRepoMerge(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.resolveMerge(store, call));
+    }
+
+    @PluginMethod
+    public void getSourceRepoGiftChanged(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.giftChanged(store, call));
+    }
+
+    @PluginMethod
     public void readSourceRepoFile(PluginCall call) {
         RepoBridge.readFile(store, call);
     }
