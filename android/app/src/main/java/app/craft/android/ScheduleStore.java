@@ -9,7 +9,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.UUID;
 
 /** Durable scheduled tasks and their latest results, stored in craft.db. */
@@ -97,7 +99,7 @@ final class ScheduleStore {
 
     synchronized Task get(String id) throws IOException {
         try (Cursor cursor = database().rawQuery("SELECT " + COLUMNS + " FROM schedules WHERE id=?", new String[]{id})) {
-            return cursor.moveToFirst() ? task(cursor) : null;
+            return cursor.moveToFirst() ? normalizeDaily(task(cursor)) : null;
         }
     }
 
@@ -105,11 +107,29 @@ final class ScheduleStore {
         long expired = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000;
         database().delete("schedules", "enabled=0 AND last_run_at>0 AND last_run_at<?", new String[]{String.valueOf(expired)});
         JSONArray out = new JSONArray();
+        List<Task> tasks = new ArrayList<>();
         try (Cursor cursor = database().rawQuery("SELECT " + COLUMNS
                 + " FROM schedules ORDER BY enabled DESC,next_run_at ASC,created_at DESC LIMIT 200", null)) {
-            while (cursor.moveToNext()) out.put(task(cursor).toJson());
+            while (cursor.moveToNext()) tasks.add(task(cursor));
         }
+        for (Task task : tasks) out.put(normalizeDaily(task).toJson());
         return out;
+    }
+
+    /** Upgrade rows written by the old completion-time algorithm without waiting for another run.
+     *  Past rows stay overdue so startup can catch them up; future rows are re-armed by sync(). */
+    private Task normalizeDaily(Task task) throws IOException {
+        long now = System.currentTimeMillis();
+        if (task.enabled && task.intervalMinutes == 1440 && task.nextRunAt > now) {
+            long corrected = nextRunAt(task, now);
+            if (corrected != task.nextRunAt) {
+                ContentValues values = new ContentValues();
+                values.put("next_run_at", corrected);
+                database().update("schedules", values, "id=?", new String[]{task.id});
+                task.nextRunAt = corrected;
+            }
+        }
+        return task;
     }
 
     /** Records a result only while the task still exists; cancellation wins a concurrent model call. */

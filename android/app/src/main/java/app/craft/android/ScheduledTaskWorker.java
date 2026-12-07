@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.ZonedDateTime;
 
 /** Executes a durable reminder or an independent model prompt without a live WebView. */
 public final class ScheduledTaskWorker extends Worker {
@@ -111,9 +112,7 @@ public final class ScheduledTaskWorker extends Worker {
         if (!endpoint.startsWith("https://")) throw new IOException("Model endpoint must use HTTPS");
         JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content",
-                        "You are running a scheduled Craft task. Complete the request now in the user's language. "
-                                + "No tools or follow-up questions are available. Answer directly and concisely; "
-                                + "if required information is unavailable, state that plainly."))
+                        agentSystemPrompt(ZonedDateTime.now())))
                 .put(new JSONObject().put("role", "user").put("content", brief));
         JSONObject body = new JSONObject()
                 .put("model", config.getString("model"))
@@ -124,6 +123,14 @@ public final class ScheduledTaskWorker extends Worker {
         String content = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
         if (content.trim().isEmpty()) throw new JSONException("Model returned an empty response");
         return content;
+    }
+
+    static String agentSystemPrompt(ZonedDateTime now) {
+        return "You are running a scheduled Craft task. Complete the request now in the user's language. "
+                + "The current device local date and time is " + now + ", timezone "
+                + now.getZone().getId() + ". Use this device time for today, tomorrow and every relative date. "
+                + "No tools or follow-up questions are available. Answer directly and concisely; "
+                + "if required information is unavailable, state that plainly.";
     }
 
     private static JSONObject request(String endpoint, String apiKey, JSONObject body) throws IOException, JSONException {
