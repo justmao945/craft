@@ -283,7 +283,6 @@ export default function App() {
     : []
   /** Opens a Gift's development progress: its task plan, its live state and the steps of its runs. */
   const openProgress = (gift: Gift) => {
-    setDrawerOpen(false)
     setPlusOpen(false)
     void conversations.forGift(gift).load().catch(showError)
     setProgressGiftId(gift.id)
@@ -346,14 +345,14 @@ export default function App() {
         matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
-    <Drawer drawerRef={drawerRef} inert={!drawerOpen && !drawerDragging}
-      query={drawerQuery} onOpenSettings={() => { setDrawerOpen(false); setSettingsSection('root'); setSettingsOpen(true) }}
+    <Drawer drawerRef={drawerRef} inert={(!drawerOpen && !drawerDragging) || settingsOpen || progress !== undefined}
+      query={drawerQuery} onOpenSettings={() => { setSettingsSection('root'); setSettingsOpen(true) }}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
         const live = conversations.peek(gift.id)
         const target = giftTargets(gift, live)
         return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale), working: live && workingLabel(live, t),
-          onOpen: target === 'progress' ? () => openProgress(gift) : target === 'run' ? () => { setDrawerOpen(false); void runGift(gift) } : undefined }
+          onOpen: target === 'progress' ? () => openProgress(gift) : target === 'run' ? () => { void runGift(gift) } : undefined }
       })}
       onQuery={setDrawerQuery}
       repositoryState={squareState}
