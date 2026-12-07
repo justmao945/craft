@@ -94,6 +94,11 @@ export default function App() {
   })
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
+  useEffect(() => {
+    const showDrawer = () => setDrawerOpen(true)
+    window.addEventListener('craft:preview-open', showDrawer)
+    return () => window.removeEventListener('craft:preview-open', showDrawer)
+  }, [setDrawerOpen])
 
   // Render immediately, then refresh the shared source clone and catalog in the background.
   const [squareWorks, setSquareWorks] = useState<SquareWork[]>([])

@@ -5,13 +5,15 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.work.ForegroundInfo;
 
-/** One-shot reminder/result notifications and the foreground notification expedited work needs
- *  on Android versions where WorkManager runs it through a service. */
+/** One-shot reminder/result notifications and the temporary foreground notification shown while
+ *  a scheduled agent call is running (including WorkManager's pre-Android 12 compatibility path). */
 final class ScheduleNotifications {
     private static final String CHANNEL = "schedules";
     private static final String WORK_CHANNEL = "schedules-work";
@@ -29,7 +31,10 @@ final class ScheduleNotifications {
                 .setContentText(context.getString(R.string.agent_working))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
-        return new ForegroundInfo(notificationId(task), notification.build());
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? new ForegroundInfo(notificationId(task), notification.build(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                : new ForegroundInfo(notificationId(task), notification.build());
     }
 
     static void show(Context context, ScheduleStore.Task task, String result, String error) {

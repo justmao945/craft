@@ -1,6 +1,7 @@
 package app.craft.android;
 
 import android.content.Context;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.work.ForegroundInfo;
@@ -63,6 +64,20 @@ public final class ScheduledTaskWorker extends Worker {
             return Result.failure();
         }
         if (task == null || !task.enabled) return Result.success();
+        if (ScheduleStore.AGENT.equals(task.kind)) {
+            try {
+                // Only the active model call needs foreground execution. The exact alarm still
+                // determines the start time; this keeps the process/network alive until it ends.
+                setForegroundAsync(getForegroundInfo()).get();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return Result.failure();
+            } catch (java.util.concurrent.ExecutionException | RuntimeException error) {
+                // A fallback job may not be eligible to start a foreground service. It can still
+                // run normally; the exact-alarm path is allowed by Android's FGS exemption.
+                Log.w("CraftSchedule", "Could not start scheduled foreground work", error);
+            }
+        }
         try {
             String result = ScheduleStore.AGENT.equals(task.kind) ? runAgent(store, task.brief) : task.brief;
             return complete(store, task, id, result, "");

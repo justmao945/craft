@@ -508,9 +508,11 @@ export const generalStore = {
 export const preview = {
   async openDraft(giftId: string, title: string, background = false): Promise<void> {
     await bridge.preview.openDraft({ giftId, title, background })
+    if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
   async openRelease(giftId: string, title: string, background = false): Promise<void> {
     await bridge.preview.openRelease({ giftId, title, background })
+    if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})

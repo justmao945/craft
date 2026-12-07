@@ -9,6 +9,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.Calendar;
 import java.util.UUID;
 
 /** Durable scheduled tasks and their latest results, stored in craft.db. */
@@ -124,14 +125,32 @@ final class ScheduleStore {
             values.put("enabled", 0);
             values.put("next_run_at", 0L);
         } else {
-            long interval = current.intervalMinutes * 60_000L;
-            long nextRunAt = current.nextRunAt;
-            do {
-                nextRunAt += interval;
-            } while (nextRunAt <= now);
-            values.put("next_run_at", nextRunAt);
+            values.put("next_run_at", nextRunAt(current, now));
         }
         return database().update("schedules", values, "id=? AND enabled=1", new String[]{id}) == 1;
+    }
+
+    /** Daily tasks keep the originally requested local wall-clock time, even after a late run or
+     *  an old row whose nextRunAt already drifted. Other intervals retain their fixed spacing. */
+    static long nextRunAt(ScheduleStore.Task task, long now) {
+        if (task.intervalMinutes == 1440) {
+            Calendar anchor = Calendar.getInstance();
+            anchor.setTimeInMillis(task.runAt);
+            Calendar next = Calendar.getInstance();
+            next.setTimeInMillis(now);
+            next.set(Calendar.HOUR_OF_DAY, anchor.get(Calendar.HOUR_OF_DAY));
+            next.set(Calendar.MINUTE, anchor.get(Calendar.MINUTE));
+            next.set(Calendar.SECOND, 0);
+            next.set(Calendar.MILLISECOND, 0);
+            if (next.getTimeInMillis() <= now) next.add(Calendar.DAY_OF_YEAR, 1);
+            return next.getTimeInMillis();
+        }
+        long interval = task.intervalMinutes * 60_000L;
+        long nextRunAt = task.nextRunAt;
+        do {
+            nextRunAt += interval;
+        } while (nextRunAt <= now);
+        return nextRunAt;
     }
 
     synchronized void cancel(String id) throws IOException {

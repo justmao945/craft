@@ -59,6 +59,7 @@ public class MainActivity extends BridgeActivity {
         getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                pageLoaded = false;
                 super.onRenderProcessGone(view, detail);
                 if (!isFinishing() && !isDestroyed()) recreate();
                 return true;
@@ -95,6 +96,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        resumeProbe.removeCallbacksAndMessages(null);
         backgroundedAt = System.currentTimeMillis();
     }
 
@@ -102,13 +104,20 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         WebView webView = getBridge().getWebView();
-        if (webView == null || !pageLoaded || backgroundedAt == 0
+        if (webView == null) return;
+        // A live renderer can still own a stale GPU surface after the activity was stopped.
+        webView.requestLayout();
+        webView.invalidate();
+        if (!pageLoaded || backgroundedAt == 0
                 || System.currentTimeMillis() - backgroundedAt < BACKGROUND_PROBE_MIN_MS) return;
-        final AtomicBoolean answered = new AtomicBoolean(false);
-        webView.evaluateJavascript("1", value -> answered.set(true));
+        backgroundedAt = 0;
+        final AtomicBoolean healthy = new AtomicBoolean(false);
+        webView.evaluateJavascript(
+                "document.getElementById('root') && document.getElementById('root').childElementCount ? 1 : 0",
+                value -> healthy.set("1".equals(value)));
         resumeProbe.postDelayed(() -> {
-            if (!answered.get() && !isFinishing() && !isDestroyed()) recreate();
-        }, 5000);
+            if (!healthy.get() && !isFinishing() && !isDestroyed()) recreate();
+        }, 2000);
     }
 
     @Override
