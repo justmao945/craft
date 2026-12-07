@@ -53,6 +53,20 @@ public final class ScheduleStoreTest {
         }
     }
 
+    @Test
+    public void monthlyTaskUsesRealMonthLengthsWithoutDayDrift() {
+        ScheduleStore.Task task = new ScheduleStore.Task();
+        task.intervalValue = 1;
+        task.intervalUnit = "months";
+        task.runAt = at(2026, Calendar.JANUARY, 31, 9, 0);
+        task.nextRunAt = task.runAt;
+
+        assertEquals(at(2026, Calendar.FEBRUARY, 28, 9, 0),
+                ScheduleStore.nextRunAt(task, at(2026, Calendar.FEBRUARY, 1, 0, 0)));
+        assertEquals(at(2026, Calendar.MARCH, 31, 9, 0),
+                ScheduleStore.nextRunAt(task, at(2026, Calendar.MARCH, 1, 0, 0)));
+    }
+
     private static long at(int year, int month, int day, int hour, int minute) {
         Calendar time = Calendar.getInstance();
         time.clear();

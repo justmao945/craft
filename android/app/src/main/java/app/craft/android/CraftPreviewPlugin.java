@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 
 /**
- * Preview bridge for the native Gift runtime. Dispatches to the PreviewActivity's WebView on
+ * Preview bridge for the native Gift runtime. Dispatches to the MainActivity's WebView on
  * the main thread and resolves plugin calls asynchronously from the JS result.
  */
 @CapacitorPlugin(name = "CraftPreview")
@@ -245,7 +245,8 @@ public class CraftPreviewPlugin extends Plugin {
         getBridge().executeOnMainThread(() -> {
             try {
                 destroyBackground();
-                background = new PreviewRenderer(getContext(), new WebView(getContext()), store);
+                background = new PreviewRenderer(getContext(), new WebView(getContext()), store,
+                        this::onBackgroundRendererGone);
                 background.load(giftId, environment);
                 call.resolve(new JSObject().put("ok", true));
             } catch (Exception e) {
@@ -255,10 +256,10 @@ public class CraftPreviewPlugin extends Plugin {
     }
 
     private Intent previewIntent(String giftId, String environment, String title) {
-        Intent intent = new Intent(getContext(), PreviewActivity.class);
-        intent.putExtra(PreviewActivity.EXTRA_GIFT_ID, giftId);
-        intent.putExtra(PreviewActivity.EXTRA_ENVIRONMENT, environment);
-        intent.putExtra(PreviewActivity.EXTRA_TITLE,
+        Intent intent = new Intent(getContext(), MainActivity.class);
+        intent.putExtra(MainActivity.EXTRA_GIFT_ID, giftId);
+        intent.putExtra(MainActivity.EXTRA_ENVIRONMENT, environment);
+        intent.putExtra(MainActivity.EXTRA_TITLE,
                 title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
         return intent;
     }
@@ -278,16 +279,37 @@ public class CraftPreviewPlugin extends Plugin {
     public void closePreview(PluginCall call) {
         getBridge().executeOnMainThread(() -> {
             destroyBackground();
-            PreviewActivity preview = PreviewActivity.peek();
-            if (preview != null && !preview.isFinishing()) preview.finish();
+            MainActivity activity = MainActivity.peek();
+            if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                activity.closeVisiblePreview();
+            }
+            call.resolve(new JSObject().put("ok", true));
         });
-        call.resolve(new JSObject().put("ok", true));
+    }
+
+    @PluginMethod
+    public void closeBackgroundPreview(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            destroyBackground();
+            call.resolve(new JSObject().put("ok", true));
+        });
     }
 
     private void destroyBackground() {
         PreviewRenderer renderer = background;
         background = null;
         if (renderer != null) renderer.destroy();
+    }
+
+    private void onBackgroundRendererGone(PreviewRenderer renderer) {
+        if (background == renderer) background = null;
+        renderer.destroy();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        destroyBackground();
+        super.handleOnDestroy();
     }
 
     // ------------------------------------------------------------------ probe
@@ -385,8 +407,9 @@ public class CraftPreviewPlugin extends Plugin {
     private PreviewRenderer requirePreview(PluginCall call) {
         PreviewRenderer renderer = background;
         if (renderer == null) {
-            PreviewActivity activity = PreviewActivity.peek();
-            renderer = activity == null || activity.isFinishing() ? null : activity.renderer;
+            MainActivity activity = MainActivity.peek();
+            renderer = activity == null || activity.isFinishing() || activity.isDestroyed()
+                    ? null : activity.getVisiblePreview();
         }
         if (renderer == null) {
             call.reject("No preview is available. Build the Gift first or open a preview.");

@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.util.Base64;
 import android.util.Base64OutputStream;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -28,10 +29,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** One Gift page, either attached to PreviewActivity or kept off-screen for agent debugging. */
+/** One Gift page, either visible in MainActivity or kept off-screen for agent debugging. */
 final class PreviewRenderer {
     interface StringCallback {
         void onResult(String value);
+    }
+
+    interface RendererGoneCallback {
+        void onRendererGone(PreviewRenderer renderer);
     }
 
     private static final String BASE_URL = "https://craft.local/";
@@ -46,15 +51,20 @@ final class PreviewRenderer {
     private final ArrayList<String> logs = new ArrayList<>();
     private final ArrayDeque<Runnable> readyOperations = new ArrayDeque<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private RendererGoneCallback rendererGoneCallback;
     private boolean pageReady;
+    private boolean rendererGone;
+    private boolean destroyed;
     String giftId;
     String environment;
 
     @SuppressLint("SetJavaScriptEnabled")
-    PreviewRenderer(Context context, WebView webView, CraftStore store) {
+    PreviewRenderer(Context context, WebView webView, CraftStore store,
+                    RendererGoneCallback rendererGoneCallback) {
         this.context = context;
         this.webView = webView;
         this.store = store;
+        this.rendererGoneCallback = rendererGoneCallback;
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -78,17 +88,26 @@ final class PreviewRenderer {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                // Unhandled, a dead renderer takes the whole app down (see MainActivity). Rebuild
-                // the Gift from its stored build; its own state is lost. destroy() drops a pending
-                // rebuild.
-                mainHandler.post(() -> load(giftId, environment));
+                if (destroyed || rendererGone) return true;
+                rendererGone = true;
+                pageReady = false;
+                readyOperations.clear();
+                // A WebView whose renderer died must never be reloaded. Its owner destroys this
+                // instance and, for a visible Gift, creates a new renderer in its place.
+                mainHandler.post(() -> {
+                    if (!destroyed && rendererGoneCallback != null) {
+                        rendererGoneCallback.onRendererGone(PreviewRenderer.this);
+                    }
+                });
                 return true;
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (destroyed || rendererGone) return;
                 // React commits after the page's scripts; a main-loop turn includes that commit.
                 mainHandler.post(() -> {
+                    if (destroyed || rendererGone) return;
                     layoutForScreenshot();
                     pageReady = true;
                     flushReady();
@@ -99,6 +118,7 @@ final class PreviewRenderer {
 
     /** Loads a stored build, or the error page when its pointer or files are missing. */
     void load(String giftId, String environment) {
+        if (destroyed || rendererGone) return;
         this.giftId = giftId;
         this.environment = environment;
         pageReady = false;
@@ -159,8 +179,22 @@ final class PreviewRenderer {
     }
 
     void destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        pageReady = false;
         mainHandler.removeCallbacksAndMessages(null);
         readyOperations.clear();
+        rendererGoneCallback = null;
+        giftId = null;
+        environment = null;
+        if (webView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) webView.getParent()).removeView(webView);
+        }
+        webView.stopLoading();
+        webView.clearHistory();
+        webView.removeJavascriptInterface("CraftSchedule");
+        webView.setWebChromeClient(null);
+        webView.setWebViewClient(null);
         webView.destroy();
     }
 
@@ -178,6 +212,7 @@ final class PreviewRenderer {
     }
 
     private void whenReady(Runnable operation) {
+        if (destroyed || rendererGone) return;
         if (pageReady) {
             operation.run();
         } else {

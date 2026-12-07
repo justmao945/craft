@@ -12,11 +12,12 @@ final class ScheduleBridge {
     static void create(CraftStore store, PluginCall call, Activity activity) {
         try {
             Long runAt = call.getLong("runAt");
-            Integer interval = call.getInt("intervalMinutes");
+            Integer intervalValue = call.getInt("intervalValue");
+            String intervalUnit = call.getString("intervalUnit", "");
             if (runAt == null) throw new IllegalArgumentException("runAt is required");
             ScheduleStore.Task task = CraftScheduler.create(store.context(), store, call.getString("title"),
                     call.getString("brief"), call.getString("kind", ScheduleStore.REMINDER),
-                    runAt, interval == null ? 0 : interval);
+                    runAt, intervalValue == null ? 0 : intervalValue, intervalUnit);
             call.resolve(new JSObject().put("task", task.toJson().toString()));
             ScheduleAlarms.requestAccess(activity);
         } catch (Exception error) {

@@ -34,14 +34,17 @@ public final class ScheduleStoreNormalizationTest {
         anchor.set(Calendar.SECOND, 0);
         anchor.set(Calendar.MILLISECOND, 0);
         ScheduleStore.Task created = store.schedules.create("Daily normalization test", "test",
-                ScheduleStore.REMINDER, anchor.getTimeInMillis(), 1440);
+                ScheduleStore.REMINDER, anchor.getTimeInMillis(), 1, "days");
         long stale = System.currentTimeMillis() + 60_000L;
         ContentValues values = new ContentValues();
         values.put("next_run_at", stale);
+        values.put("interval_minutes", 1440);
+        values.put("interval_value", 0);
+        values.put("interval_unit", "");
         store.database.database().update("schedules", values, "id=?", new String[]{created.id});
         try {
             ScheduleStore.Task loaded = store.schedules.get(created.id);
-            long expected = ScheduleStore.nextRunAt(created, System.currentTimeMillis());
+            long expected = ScheduleStore.nextRunAt(loaded, System.currentTimeMillis());
             assertNotEquals(stale, loaded.nextRunAt);
             assertEquals(expected, loaded.nextRunAt);
 

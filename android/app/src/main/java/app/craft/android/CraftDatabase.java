@@ -50,6 +50,8 @@ final class CraftDatabase {
                     + "run_at INTEGER NOT NULL, "
                     + "next_run_at INTEGER NOT NULL, "
                     + "interval_minutes INTEGER NOT NULL DEFAULT 0, "
+                    + "interval_value INTEGER NOT NULL DEFAULT 0, "
+                    + "interval_unit TEXT NOT NULL DEFAULT '', "
                     + "enabled INTEGER NOT NULL DEFAULT 1, "
                     + "created_at INTEGER NOT NULL, "
                     + "last_run_at INTEGER NOT NULL DEFAULT 0, "
@@ -82,6 +84,7 @@ final class CraftDatabase {
             opened.execSQL(CREATE_MEMORY);
             opened.execSQL(CREATE_SETTINGS);
             opened.execSQL(CREATE_SCHEDULES);
+            ensureScheduleColumns(opened);
             // Tool results and reasoning were indexed before memory became dialogue-only.
             opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
         } catch (RuntimeException e) {
@@ -90,6 +93,25 @@ final class CraftDatabase {
         }
         db = opened;
         return db;
+    }
+
+    private static void ensureScheduleColumns(SQLiteDatabase db) {
+        boolean hasIntervalValue = false;
+        boolean hasIntervalUnit = false;
+        try (Cursor cursor = db.rawQuery("PRAGMA table_info(schedules)", null)) {
+            int nameColumn = cursor.getColumnIndexOrThrow("name");
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(nameColumn);
+                if ("interval_value".equals(name)) hasIntervalValue = true;
+                if ("interval_unit".equals(name)) hasIntervalUnit = true;
+            }
+        }
+        if (!hasIntervalValue) {
+            db.execSQL("ALTER TABLE schedules ADD COLUMN interval_value INTEGER NOT NULL DEFAULT 0");
+        }
+        if (!hasIntervalUnit) {
+            db.execSQL("ALTER TABLE schedules ADD COLUMN interval_unit TEXT NOT NULL DEFAULT ''");
+        }
     }
 
     /** The stored JSON text for key, or null when unset. */

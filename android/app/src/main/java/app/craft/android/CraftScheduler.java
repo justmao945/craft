@@ -29,8 +29,8 @@ final class CraftScheduler {
     private CraftScheduler() {}
 
     static ScheduleStore.Task create(Context context, CraftStore store, String title, String brief, String kind,
-            long runAt, int intervalMinutes) throws IOException {
-        ScheduleStore.Task task = store.schedules.create(title, brief, kind, runAt, intervalMinutes);
+            long runAt, int intervalValue, String intervalUnit) throws IOException {
+        ScheduleStore.Task task = store.schedules.create(title, brief, kind, runAt, intervalValue, intervalUnit);
         try {
             enqueueDelayed(context, task.id, task.runAt, ExistingWorkPolicy.REPLACE);
             ScheduleAlarms.schedule(context, task.id, task.runAt);

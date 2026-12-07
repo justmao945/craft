@@ -25,13 +25,6 @@
 
         </activity>
 
-        <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
-            android:hardwareAccelerated="true"
-            android:launchMode="singleTask"
-            android:name=".PreviewActivity"
-            android:exported="false"
-            android:theme="@style/AppTheme.NoActionBar" />
         <!-- Keeps an agent working while the app is in the background: a data-sync service (the
              model stream) with a notification, and the CPU awake with the screen off. -->
         <service

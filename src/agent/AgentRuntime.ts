@@ -152,6 +152,7 @@ export class AgentRuntime {
       })
     } finally {
       this.running = false
+      if (this.mode === 'gift') await preview.closeBackground().catch(() => {})
       await this.saveContext()
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run. A stop aborts this run's controller; the next run

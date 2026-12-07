@@ -39,6 +39,8 @@ export interface CraftScheduleTask {
   runAt: number
   nextRunAt: number
   intervalMinutes: number
+  intervalValue: number
+  intervalUnit: '' | 'hours' | 'days' | 'months'
   enabled: boolean
   status: 'scheduled' | 'completed' | 'failed'
   createdAt: number

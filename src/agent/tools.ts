@@ -104,15 +104,16 @@ const memoryDefinition = {
 }
 const scheduleDefinition = {
   name: 'schedule',
-  description: 'Persistent native Android background tasks, executed even after the Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model and stores/notifies its answer, without chat tools. intervalMinutes optionally repeats runAt/inMinutes tasks and must be at least 15; timing is approximate under Android power management. list returns current time, tasks and latest results; cancel removes a task by id.',
+  description: 'Persistent native Android background tasks, executed even after the Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model with the device date/time/timezone and stores/notifies its answer, without chat tools. For recurrence use interval plus unit=hours|days|months (positive integer); months follow the calendar, not a fixed 30 days. dailyAt cannot be combined with recurrence. list returns current time, tasks and latest results; cancel removes a task by id.',
   parameters: { type: 'object', properties: {
     action: actions(['create', 'list', 'cancel'], 'Schedule operation'),
     id: { type: 'string', description: 'Task id for cancel' },
     kind: { type: 'string', enum: ['reminder', 'agent'], description: 'Local notification or independent model task; default reminder' },
     title: { type: 'string' }, brief: { type: 'string', description: 'Complete notification text or model instruction' },
     inMinutes: { type: 'number', minimum: 1 }, runAt: { type: 'string', description: 'ISO 8601 date-time' },
-    dailyAt: { type: 'string', description: 'Local HH:mm, repeats every 24 hours' },
-    intervalMinutes: { type: 'integer', minimum: 15 },
+    dailyAt: { type: 'string', description: 'Local HH:mm, repeats every day' },
+    interval: { type: 'integer', minimum: 1, description: 'Recurrence amount; requires unit' },
+    unit: { type: 'string', enum: ['hours', 'days', 'months'], description: 'Calendar unit for interval' },
   }, required: ['action'] },
 }
 const webDefinition = {

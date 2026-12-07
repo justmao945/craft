@@ -3,6 +3,7 @@ import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from './types'
 
 export type ScheduleKind = 'reminder' | 'agent'
+export type ScheduleUnit = '' | 'hours' | 'days' | 'months'
 
 export interface ScheduledTask {
   id: string
@@ -12,6 +13,8 @@ export interface ScheduledTask {
   runAt: number
   nextRunAt: number
   intervalMinutes: number
+  intervalValue: number
+  intervalUnit: ScheduleUnit
   enabled: boolean
   status: 'scheduled' | 'completed' | 'failed'
   createdAt: number
@@ -114,7 +117,7 @@ export interface CraftStorePlugin {
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
   getAgentConfig(): Promise<AgentConfig>
-  createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalMinutes: number }): Promise<{ task: string }>
+  createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string }>
   listScheduledTasks(): Promise<{ tasks: string }>
   cancelScheduledTask(options: { id: string }): Promise<{ ok: boolean }>
 }
@@ -144,6 +147,7 @@ export interface CraftPreviewPlugin {
   openDraft(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   openRelease(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
+  closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
   click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
@@ -287,7 +291,7 @@ export const gitHub = {
 /** Persistent Android schedules; exact alarms fire reminders directly and enqueue expedited agent
  *  work, while craft.db owns user-visible results (see ScheduleAlarms/CraftScheduler). */
 export const schedules = {
-  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalMinutes: number }): Promise<ScheduledTask> {
+  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<ScheduledTask> {
     return JSON.parse((await bridge.store.createScheduledTask(options)).task) as ScheduledTask
   },
   async list(): Promise<{ now: number; tasks: ScheduledTask[] }> {
@@ -516,6 +520,9 @@ export const preview = {
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})
+  },
+  async closeBackground(): Promise<void> {
+    await bridge.preview.closeBackgroundPreview({})
   },
   async screenshot(): Promise<string> {
     return (await bridge.preview.screenshot({})).dataUrl
