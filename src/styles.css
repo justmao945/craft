@@ -125,12 +125,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 ::selection { background: var(--selection); }
 .app-shell { --drawer-w: min(280px, 76vw); position: relative; display: flex; width: 100%; max-width: 720px; height: 100dvh; margin: 0 auto; flex-direction: column; overflow: hidden; background: var(--bg); touch-action: pan-y; }
 .screen { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-/* Drawer and chat move as one plane: the chat slides right by the drawer's width while the drawer
-   slides in beside it. The shell's data-drawer picks the snapped position; while a finger drags,
-   --drag carries the live offset for both. The chat's shadow falls on the drawer once it shows. */
-.craft-screen { position: relative; z-index: 1; box-shadow: var(--edge-shadow); transition: transform .28s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
-.app-shell[data-drawer=open] .craft-screen { transform: translateX(var(--drawer-w)); }
-.app-shell[data-drawer=dragging] .craft-screen { transform: translateX(var(--drag)); transition: none; }
+/* Mirrored drawer and chat motion lives with the drawer components in drawers.css. */
 .craft-mark { display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); box-shadow: 0 5px 14px rgba(91, 85, 231, .18); }
 .craft-mark.normal { width: 32px; height: 32px; }
 .craft-mark.normal svg { width: 18px; height: 18px; }
@@ -197,6 +192,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .older-dots span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .message { margin-bottom: 26px; }
 .message-time { display: table; margin: 0 auto 16px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.4; }
+/* Quiet divider where a context compaction archived earlier messages. */
+.compacted-divider { display: table; margin: 0 auto 16px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); color: var(--ink-3); font-size: 11px; line-height: 1.4; }
 .assistant-label { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .message-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; row-gap: 2px; }
 .message-duration { color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -333,22 +330,7 @@ button.work-card:active { border-color: var(--notice-line); background: var(--no
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* Drawer beside the chat: Gifts and the model settings share one row geometry. A tap runs a Gift
-   with a build; one without shows its state only. Its position follows .craft-screen above. */
-@keyframes scrim-in { from { opacity: 0; } }
-.drawer { position: absolute; z-index: 0; top: 0; bottom: 0; left: 0; display: flex; width: var(--drawer-w); flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); padding: max(12px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); transform: translateX(-100%); transition: transform .28s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
-.app-shell[data-drawer=open] .drawer { transform: translateX(0); }
-.app-shell[data-drawer=dragging] .drawer { transform: translateX(calc(var(--drag) - 100%)); transition: none; }
-.drawer-search { display: flex; height: 40px; flex: 0 0 auto; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 0 12px; color: var(--muted); }
-.drawer-search:focus-within { border-color: var(--focus); }
-.drawer-search input { min-width: 0; height: 100%; flex: 1; border: 0; background: transparent; color: var(--ink); font-size: 14px; }
-.drawer-search input:focus-visible { outline: 0; }
-.drawer-search input::placeholder { color: var(--placeholder); }
-.drawer-label { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; margin: 10px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
-.drawer-label span { color: var(--ink-3); font-weight: 500; }
-.drawer-works { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: none; }
-.drawer-works::-webkit-scrollbar { display: none; }
-.drawer-empty { margin: 18px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+/* Shared rows remain here for settings and chat cards; the drawers themselves use app grids. */
 .drawer-row { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 11px; overflow: hidden; border: 0; border-radius: 13px; background: transparent; padding: 8px 6px 8px 8px; text-align: left; user-select: none; -webkit-touch-callout: none; }
 button.drawer-row:active { background: var(--accent-soft); }
 .drawer-row > svg { flex: 0 0 auto; color: var(--ink-3); }
@@ -356,13 +338,7 @@ button.drawer-row:active { background: var(--accent-soft); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .drawer-row-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row-copy .row-working { justify-content: flex-start; font-size: 11px; }
-.repository-row > svg { flex: 0 0 auto; color: var(--accent-ink); }
-.repository-row:disabled { cursor: default; opacity: .55; }
-.repository-row:has(.spin) { opacity: 1; }
-.repository-row small { overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.drawer-list-state { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 8px 10px 12px; border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; text-align: center; }
-button.drawer-list-state { color: var(--accent-ink); }
-.drawer-footer { flex: 0 0 auto; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+/* Repository installs and settings use the same desktop tiles as installed Gifts. */
 .toast { position: fixed; z-index: 70; bottom: 118px; left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 11px 17px; color: var(--toast-ink); box-shadow: var(--shadow-raised); font-size: 12px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
 

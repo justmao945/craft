@@ -209,8 +209,8 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void pullSourceRepo(PluginCall call) {
-        repoExecutor.execute(() -> RepoBridge.pull(store, call));
+    public void adoptUpstreamSources(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.adoptUpstream(store, call));
     }
 
     @PluginMethod
@@ -254,21 +254,6 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getSourceRepoConflicts(PluginCall call) {
-        repoExecutor.execute(() -> RepoBridge.conflicts(store, call));
-    }
-
-    @PluginMethod
-    public void abortSourceRepoMerge(PluginCall call) {
-        repoExecutor.execute(() -> RepoBridge.abortMerge(store, call));
-    }
-
-    @PluginMethod
-    public void resolveSourceRepoMerge(PluginCall call) {
-        repoExecutor.execute(() -> RepoBridge.resolveMerge(store, call));
-    }
-
-    @PluginMethod
     public void getSourceRepoGiftChanged(PluginCall call) {
         repoExecutor.execute(() -> RepoBridge.giftChanged(store, call));
     }
@@ -281,6 +266,11 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void getSourceRepoFiles(PluginCall call) {
         RepoBridge.files(store, call);
+    }
+
+    @PluginMethod
+    public void listUpstreamFiles(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.listUpstreamFiles(store, call));
     }
 
     @PluginMethod

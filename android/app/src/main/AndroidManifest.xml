@@ -67,10 +67,12 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Exact alarms so reminders fire at their time through Doze. Denied by default on Android 14+
-         until the user allows "Alarms and reminders" (ScheduleAlarms.requestAccess opens that
-         page); falls back to an inexact alarm meanwhile. -->
+    <!-- Exact alarms so reminders fire at their time through Doze. USE_EXACT_ALARM is granted at
+         install and cannot be revoked, so no task depends on a settings switch. SCHEDULE_EXACT_ALARM
+         is the same right on Android 12L, where the user may revoke it (ScheduleAlarms.requestAccess
+         then opens the system page) and an inexact alarm steps in meanwhile. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- Prompted by Capacitor's WebChromeClient when the WebView calls getUserMedia. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

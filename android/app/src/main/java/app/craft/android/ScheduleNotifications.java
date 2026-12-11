@@ -41,8 +41,7 @@ final class ScheduleNotifications {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,
                 context.getString(R.string.schedule_channel), NotificationManager.IMPORTANCE_DEFAULT));
-        Intent open = new Intent(context, MainActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent open = MainActivity.notificationIntent(context);
         PendingIntent pending = PendingIntent.getActivity(context, task.id.hashCode(), open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String text = error == null || error.isEmpty() ? result : context.getString(R.string.schedule_failed) + "\n" + error;

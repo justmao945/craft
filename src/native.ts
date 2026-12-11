@@ -23,6 +23,29 @@ export interface ScheduledTask {
   lastError: string
 }
 
+/** What decides whether a task fires on time and is seen. */
+export interface ScheduleHealth {
+  exactAlarms: boolean
+  notifications: boolean
+  /** A maker whose phones keep an alarm from starting an app not allowed to start itself; empty elsewhere. */
+  vendor: '' | 'vivo'
+  /** Whether an alarm has started Craft itself: proven, not yet, or the newest run shows its alarm never arrived. */
+  background: 'verified' | 'unverified' | 'failed'
+}
+
+/** One started run against the time it was due. */
+export interface ScheduleRun {
+  title: string
+  kind: ScheduleKind
+  scheduledAt: number
+  startedAt: number
+  lateMs: number
+  /** `alarm` fired on time; `fallback` and `startup` ran because no alarm started the run. */
+  source: 'alarm' | 'fallback' | 'startup'
+  /** The process was young enough to have been started for this run. */
+  cold: boolean
+}
+
 export interface ConversationEventInput {
   id: string
   createdAt: number
@@ -101,7 +124,7 @@ export interface CraftStorePlugin {
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   syncSourceRepo(): Promise<{ status: string }>
   pushSourceRepo(options: Record<string, never>): Promise<{ status: string }>
-  pullSourceRepo(options: Record<string, never>): Promise<{ status: string }>
+  adoptUpstreamSources(options: { giftId: string; message: string }): Promise<{ snapshot: Snapshot }>
   startGitHubAuth(): Promise<{ session: string }>
   pollGitHubAuth(): Promise<{ result: string }>
   cancelGitHubAuth(options: Record<string, never>): Promise<{ ok: boolean }>
@@ -110,15 +133,13 @@ export interface CraftStorePlugin {
   selectGitHubRepository(options: { repository: string }): Promise<{ status: string }>
   disconnectGitHub(options: Record<string, never>): Promise<{ ok: boolean }>
   getSourceRepoStatus(): Promise<{ status: string }>
-  getSourceRepoConflicts(): Promise<{ status: string }>
-  abortSourceRepoMerge(): Promise<{ status: string }>
-  resolveSourceRepoMerge(options: { files: Record<string, string | null>; message: string }): Promise<{ status: string }>
   getSourceRepoGiftChanged(options: { giftId: string; since?: string }): Promise<{ changed: boolean }>
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
+  listUpstreamFiles(options: { path?: string; limit?: number }): Promise<{ files: string[] }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
   getAgentConfig(): Promise<AgentConfig>
-  createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string }>
-  listScheduledTasks(): Promise<{ tasks: string }>
+  createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string; health: string }>
+  listScheduledTasks(): Promise<{ tasks: string; health: string; recent: string }>
   cancelScheduledTask(options: { id: string }): Promise<{ ok: boolean }>
 }
 
@@ -177,125 +198,21 @@ export const foreground = {
   },
 }
 
-/** State of the one shared source repository (Documents/Craft/gifts). */
-export interface SourceRepoStatus {
-  initialized: boolean
-  head?: string
-  upstream?: string
-  origin?: string
-  dirty: boolean
-  changes: string[]
-  conflicts: string[]
-  merging: boolean
-  ahead: number
-  behind: number
-  /** Present after sync: cloned / updated / up-to-date / dirty / conflicted / diverged / aborted. */
-  sync?: string
-}
-
-export interface SourceRepoConflict {
-  path: string
-  base: string | null
-  local: string | null
-  upstream: string | null
-}
-
-/** The one big source repo: every Gift's sources, cloned from upstream and linked to the user's repository. */
-export const sourceRepo = {
-  async sync(): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.syncSourceRepo()).status) as SourceRepoStatus
-  },
-  async status(): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.getSourceRepoStatus()).status) as SourceRepoStatus
-  },
-  async conflicts(): Promise<SourceRepoConflict[]> {
-    const result = JSON.parse((await bridge.store.getSourceRepoConflicts()).status) as { conflicts: SourceRepoConflict[] }
-    return result.conflicts
-  },
-  async abort(): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.abortSourceRepoMerge()).status) as SourceRepoStatus
-  },
-  async resolve(files: Record<string, string | null>, message: string): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.resolveSourceRepoMerge({ files, message })).status) as SourceRepoStatus
-  },
-  async giftChanged(giftId: string, since?: string): Promise<boolean> {
-    return (await bridge.store.getSourceRepoGiftChanged({ giftId, since })).changed
-  },
-  async readFile(path: string): Promise<string> {
-    return (await bridge.store.readSourceRepoFile({ path })).content
-  },
-  async files(directory: string): Promise<Record<string, string>> {
-    return JSON.parse((await bridge.store.getSourceRepoFiles({ directory })).files) as Record<string, string>
-  },
-}
-
-export interface GitHubAuthSession {
-  userCode: string
-  verificationUri: string
-  verificationUriComplete: string
-  expiresIn: number
-  interval: number
-}
-
-export interface GitHubStatus {
-  connected: boolean
-  login?: string
-  avatarUrl?: string
-  repository?: string
-  branch?: string
-}
-
-export interface GitHubRepository {
-  fullName: string
-  url: string
-  private: boolean
-  defaultBranch: string
-  selected: boolean
-}
-
-export interface GitHubPollResult extends Partial<GitHubStatus> {
-  status?: 'authorization_pending' | 'slow_down'
-}
-
-/** GitHub App device flow. Token exchange, refresh and git authentication stay in Android. */
-export const gitHub = {
-  async start(): Promise<GitHubAuthSession> {
-    return JSON.parse((await bridge.store.startGitHubAuth()).session) as GitHubAuthSession
-  },
-  async poll(): Promise<GitHubPollResult> {
-    return JSON.parse((await bridge.store.pollGitHubAuth()).result) as GitHubPollResult
-  },
-  async cancel(): Promise<void> {
-    await bridge.store.cancelGitHubAuth({})
-  },
-  async status(): Promise<GitHubStatus> {
-    return JSON.parse((await bridge.store.getGitHubAuthStatus()).status) as GitHubStatus
-  },
-  async repositories(): Promise<GitHubRepository[]> {
-    return JSON.parse((await bridge.store.listGitHubRepositories()).repositories) as GitHubRepository[]
-  },
-  async select(repository: string): Promise<GitHubStatus> {
-    return JSON.parse((await bridge.store.selectGitHubRepository({ repository })).status) as GitHubStatus
-  },
-  async disconnect(): Promise<void> {
-    await bridge.store.disconnectGitHub({})
-  },
-  async pull(): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.pullSourceRepo({})).status) as SourceRepoStatus
-  },
-  async push(): Promise<SourceRepoStatus> {
-    return JSON.parse((await bridge.store.pushSourceRepo({})).status) as SourceRepoStatus
-  },
-}
-
 /** Persistent Android schedules; exact alarms fire reminders directly and enqueue expedited agent
  *  work, while craft.db owns user-visible results (see ScheduleAlarms/CraftScheduler). */
 export const schedules = {
-  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<ScheduledTask> {
-    return JSON.parse((await bridge.store.createScheduledTask(options)).task) as ScheduledTask
+  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: ScheduledTask; health: ScheduleHealth }> {
+    const created = await bridge.store.createScheduledTask(options)
+    return { task: JSON.parse(created.task) as ScheduledTask, health: JSON.parse(created.health) as ScheduleHealth }
   },
-  async list(): Promise<{ now: number; tasks: ScheduledTask[] }> {
-    return { now: Date.now(), tasks: JSON.parse((await bridge.store.listScheduledTasks()).tasks) as ScheduledTask[] }
+  async list(): Promise<{ now: number; tasks: ScheduledTask[]; health: ScheduleHealth; recent: ScheduleRun[] }> {
+    const listed = await bridge.store.listScheduledTasks()
+    return {
+      now: Date.now(),
+      tasks: JSON.parse(listed.tasks) as ScheduledTask[],
+      health: JSON.parse(listed.health) as ScheduleHealth,
+      recent: JSON.parse(listed.recent) as ScheduleRun[],
+    }
   },
   async cancel(id: string): Promise<void> {
     await bridge.store.cancelScheduledTask({ id })
@@ -379,6 +296,11 @@ export const giftStore = {
   /** Recreates a Square Gift's deleted sources from upstream history; the release is untouched. */
   async restoreSquareWorkspace(giftId: string, message: string): Promise<Gift> {
     return (await bridge.store.restoreSquareWorkspace({ giftId, message })).gift
+  },
+
+  /** Replaces a Square Gift's workspace with fetched upstream sources and records a snapshot. */
+  async adoptUpstreamSources(giftId: string, message: string): Promise<Snapshot> {
+    return (await bridge.store.adoptUpstreamSources({ giftId, message })).snapshot
   },
 
   async getWorkspace(giftId: string): Promise<Workspace> {

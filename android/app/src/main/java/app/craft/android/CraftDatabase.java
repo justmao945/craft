@@ -58,6 +58,18 @@ final class CraftDatabase {
                     + "last_result TEXT NOT NULL DEFAULT '', "
                     + "last_error TEXT NOT NULL DEFAULT '')";
 
+    /** When each scheduled run started and what started it: how a late or missed task is explained. */
+    private static final String CREATE_SCHEDULE_LOG =
+            "CREATE TABLE IF NOT EXISTS schedule_log ("
+                    + "seq INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    + "at INTEGER NOT NULL, "
+                    + "task_id TEXT NOT NULL, "
+                    + "title TEXT NOT NULL, "
+                    + "kind TEXT NOT NULL, "
+                    + "scheduled_at INTEGER NOT NULL, "
+                    + "source TEXT NOT NULL, "
+                    + "cold INTEGER NOT NULL)";
+
     private final File rootDir;
     private SQLiteDatabase db;
 
@@ -84,6 +96,7 @@ final class CraftDatabase {
             opened.execSQL(CREATE_MEMORY);
             opened.execSQL(CREATE_SETTINGS);
             opened.execSQL(CREATE_SCHEDULES);
+            opened.execSQL(CREATE_SCHEDULE_LOG);
             ensureScheduleColumns(opened);
             // Tool results and reasoning were indexed before memory became dialogue-only.
             opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");

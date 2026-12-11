@@ -26,6 +26,16 @@ import java.util.concurrent.TimeUnit;
  *  owns model retries and result notifications. Alarms do not survive force-stop; the boot receiver
  *  and app start re-sync them. */
 final class CraftScheduler {
+    /** What started a run: the alarm is on time; the others explain a late one. */
+    static final String SOURCE_ALARM = "alarm";
+    static final String SOURCE_FALLBACK = "fallback";
+    /** App start, boot or a grant change, catching up a task whose alarm never arrived. */
+    static final String SOURCE_STARTUP = "startup";
+    /** The fallback waits this long past the due time. Due together with the alarm, it could start
+     *  an agent run first, as plain work that cannot get the foreground service an alarm-started
+     *  run gets; now the alarm starts the run and the fallback steps in only when it did not. */
+    private static final long FALLBACK_GRACE_MS = 60_000L;
+
     private CraftScheduler() {}
 
     static ScheduleStore.Task create(Context context, CraftStore store, String title, String brief, String kind,
@@ -58,11 +68,12 @@ final class CraftScheduler {
             if (ScheduleStore.REMINDER.equals(task.kind)) {
                 WorkManager.getInstance(context).cancelUniqueWork(workName(id));
                 if (store.schedules.finish(id, task.brief, "")) {
+                    store.schedules.log(task, SOURCE_ALARM, ScheduleStore.coldProcess());
                     ScheduleNotifications.show(context, task, task.brief, "");
                 }
                 armNextRun(context, store.schedules.get(id));
             } else {
-                runNow(context, id);
+                runNow(context, id, SOURCE_ALARM);
             }
         } catch (Exception error) {
             Log.w("CraftSchedule", "trigger failed for " + id, error);
@@ -84,7 +95,7 @@ final class CraftScheduler {
                 if (running(context, id)) continue;
                 long nextRunAt = row.optLong("nextRunAt");
                 if (nextRunAt <= now) {
-                    runNow(context, id);
+                    runNow(context, id, SOURCE_STARTUP);
                 } else {
                     ScheduleAlarms.schedule(context, id, nextRunAt);
                     enqueueDelayed(context, id, nextRunAt, ExistingWorkPolicy.REPLACE);
@@ -105,22 +116,23 @@ final class CraftScheduler {
         }
     }
 
-    private static void runNow(Context context, String id) {
-        Log.i("CraftSchedule", "running now: " + id);
+    private static void runNow(Context context, String id, String source) {
+        Log.i("CraftSchedule", "running now (" + source + "): " + id);
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ScheduledTaskWorker.class)
-                .setInputData(input(id))
+                .setInputData(input(id, source, ScheduleStore.coldProcess()))
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build();
         WorkManager.getInstance(context).enqueueUniqueWork(workName(id), ExistingWorkPolicy.REPLACE, request);
     }
 
-    /** The delayed fallback: if the alarm is missed the job still fires, late. The alarm replaces
-     *  it with immediate work; recurrence appends the next fallback after the current worker. */
+    /** The delayed fallback: when the alarm is not delivered the job still fires, a grace period
+     *  late. The alarm replaces it with immediate work; recurrence appends the next fallback
+     *  after the current worker. */
     private static void enqueueDelayed(Context context, String id, long runAt, ExistingWorkPolicy policy) {
-        long delay = Math.max(0, runAt - System.currentTimeMillis());
+        long delay = Math.max(0, runAt + FALLBACK_GRACE_MS - System.currentTimeMillis());
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ScheduledTaskWorker.class)
-                .setInputData(input(id))
+                .setInputData(input(id, SOURCE_FALLBACK, false))
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build();
@@ -140,8 +152,12 @@ final class CraftScheduler {
         return false;
     }
 
-    private static Data input(String id) {
-        return new Data.Builder().putString(ScheduledTaskWorker.TASK_ID, id).build();
+    private static Data input(String id, String source, boolean cold) {
+        return new Data.Builder()
+                .putString(ScheduledTaskWorker.TASK_ID, id)
+                .putString(ScheduledTaskWorker.SOURCE, source)
+                .putBoolean(ScheduledTaskWorker.COLD, cold)
+                .build();
     }
 
     private static String workName(String id) {

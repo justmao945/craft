@@ -99,8 +99,22 @@ final class GiftLifecycle {
         if (store.workspaceFiles.workspaceDir(giftId).isDirectory()) {
             return gift;
         }
-        store.sourceRepo.restoreFromUpstream(gift.squareId);
+        store.sourceRepo.adoptFromUpstream(gift.squareId);
         store.artifacts.createSnapshot(giftId, message, null);
         return store.registry.requireGift(giftId);
+    }
+
+    /**
+     * Adopts a Square Gift's fetched {@code upstream/master} sources into its workspace and records
+     * the result as a local snapshot. The caller checkpoints dirty sources first.
+     */
+    public CraftStore.SnapshotInfo adoptUpstreamSources(String giftId, String message)
+            throws IOException, JSONException {
+        CraftStore.GiftInfo gift = store.registry.requireGift(giftId);
+        if (gift.squareId == null) {
+            throw new IllegalArgumentException("Only a Square Gift can adopt upstream sources: " + giftId);
+        }
+        store.sourceRepo.adoptFromUpstream(giftId);
+        return store.artifacts.createSnapshot(giftId, message, null);
     }
 }

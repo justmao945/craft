@@ -11,10 +11,10 @@ export async function executeScheduleTool(args: ToolArguments): Promise<unknown>
       const kind = optionalString(args, 'kind') ?? 'reminder'
       if (kind !== 'reminder' && kind !== 'agent') throw new Error('Schedule kind must be reminder or agent')
       const timing = scheduleTime(args)
-      const task = await schedules.create({
+      const { task, health } = await schedules.create({
         title: optionalString(args, 'title') ?? brief.slice(0, 60), brief, kind, ...timing,
       })
-      return { task }
+      return { task, health }
     }
     case 'list':
       return schedules.list()

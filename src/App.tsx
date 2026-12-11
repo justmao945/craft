@@ -11,13 +11,14 @@ import { BootScreen, StorageGate } from './components/Startup'
 import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
+import { DevelopmentDrawer } from './components/DevelopmentDrawer'
 import { GitHubPage } from './components/GitHubPage'
 import { ModelSettingsPage } from './components/ModelSettingsPage'
 import { SettingsPage } from './components/SettingsPage'
 import { WorkSessionPage } from './components/WorkSessionPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftStatus, giftTargets, runnable, statusText, workingLabel } from './giftPresentation'
-import { installSquareWork, refreshSquareWorks, reloadSquareWorks } from './square'
+import { appearanceOf, byDate, giftState, giftStatus, giftTargets, runnable, statusText, workingLabel } from './giftPresentation'
+import { installSquareWork, refreshSquareWorks } from './square'
 import type { SquareWork } from './square'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
@@ -51,11 +52,14 @@ export default function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
-  // Revealing the drawer drops the keyboard and the plus panel; the composer's text stays.
-  const { open: drawerOpen, setOpen: setDrawerOpen, dragging: drawerDragging, shellRef, drawerRef, touchHandlers } = useDrawerGesture(() => {
+  // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
+  const { open: drawerSide, setOpen: setDrawerSide, dragging: drawerDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture(() => {
     composerRef.current?.blur()
     setPlusOpen(false)
   })
+  const drawerOpen = drawerSide === 'left'
+  const tasksOpen = drawerSide === 'right'
+  const anyDrawerOpen = drawerSide !== undefined
 
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
@@ -72,7 +76,7 @@ export default function App() {
   /** The work session on the progress page, and its Gift, while one is open. */
   const progress = progressGiftId ? conversations.peek(progressGiftId) : undefined
   const progressGift = progressGiftId ? gifts.find((gift) => gift.id === progressGiftId) : undefined
-  useSyncExternalStore(conversations.subscribe, () => drawerOpen || progress ? conversations.revision : active?.revision ?? conversations.revision)
+  useSyncExternalStore(conversations.subscribe, () => anyDrawerOpen || progress ? conversations.revision : active?.revision ?? conversations.revision)
   // Agents keep working with the app in the background: a foreground service holds the process and
   // the CPU while any of them works, and lets go once all are idle. Its notification names the live
   // step; the result one, posted if work ends while the user is away, says whether a reply is ready.
@@ -95,10 +99,21 @@ export default function App() {
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
   useEffect(() => {
-    const showDrawer = () => setDrawerOpen(true)
+    const showDrawer = () => setDrawerSide('left')
     window.addEventListener('craft:preview-open', showDrawer)
     return () => window.removeEventListener('craft:preview-open', showDrawer)
-  }, [setDrawerOpen])
+  }, [setDrawerSide])
+
+  // Plans are durable even when their sessions are not running. Load them only when the
+  // development drawer is used, not during every cold start.
+  useEffect(() => {
+    if (!tasksOpen) return
+    for (const gift of gifts) {
+      if (gift.hasWorkspace && giftState(gift) !== 'published') {
+        void conversations.forGift(gift).load().catch(showError)
+      }
+    }
+  }, [tasksOpen, gifts, conversations, showError])
 
   // Render immediately, then refresh the shared source clone and catalog in the background.
   const [squareWorks, setSquareWorks] = useState<SquareWork[]>([])
@@ -131,15 +146,15 @@ export default function App() {
   }, [notice])
 
   useEffect(() => {
-    if (!drawerOpen && !plusOpen) return
+    if (!anyDrawerOpen && !plusOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      setDrawerOpen(false)
+      setDrawerSide(undefined)
       setPlusOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [drawerOpen, plusOpen, setDrawerOpen])
+  }, [anyDrawerOpen, plusOpen, setDrawerSide])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
     active, input, composerRef, settingsOpen: settingsOpen || progress !== undefined,
@@ -147,7 +162,7 @@ export default function App() {
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
-  useBackGesture(drawerOpen, () => setDrawerOpen(false))
+  useBackGesture(anyDrawerOpen, () => setDrawerSide(undefined))
   useBackGesture(settingsOpen, () => {
     if (settingsSection === 'root') setSettingsOpen(false)
     else setSettingsSection('root')
@@ -271,6 +286,18 @@ export default function App() {
   const isHome = !!active?.isGeneral
   const needle = drawerQuery.trim().toLocaleLowerCase(locale)
   const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
+  const developmentGifts = gifts.filter((gift) => {
+    const live = conversations.peek(gift.id)
+    return gift.hasWorkspace && (giftState(gift) !== 'published' || live?.busy || live?.queued)
+  }).sort((a, b) => {
+    const aLive = conversations.peek(a.id)
+    const bLive = conversations.peek(b.id)
+    return Number(!!(bLive?.busy || bLive?.queued)) - Number(!!(aLive?.busy || aLive?.queued)) || byDate(a, b)
+  })
+  const runningDevelopment = developmentGifts.filter((gift) => {
+    const live = conversations.peek(gift.id)
+    return live?.busy || live?.queued
+  }).length
   const repositoryWorks = squareWorks.filter((work) =>
     !gifts.some((gift) => gift.squareId === work.id && gift.releaseSnapshotId) &&
     (!needle || work.name[language].toLocaleLowerCase(locale).includes(needle)))
@@ -328,9 +355,11 @@ export default function App() {
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
 
-  return <div ref={shellRef} className="app-shell" data-drawer={drawerDragging ? 'dragging' : drawerOpen ? 'open' : 'closed'} {...touchHandlers}>
+  return <div ref={shellRef} className="app-shell"
+    data-left-drawer={drawerDragging === 'left' ? 'dragging' : drawerOpen ? 'open' : 'closed'}
+    data-right-drawer={drawerDragging === 'right' ? 'dragging' : tasksOpen ? 'open' : 'closed'} {...touchHandlers}>
     {!settingsOpen && active && !progress && <>
-    <main className="screen craft-screen" inert={drawerOpen}>
+    <main className="screen craft-screen" inert={anyDrawerOpen}>
       <ConversationView active={active} gifts={gifts} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunGift={(gift) => void runGift(gift)} onSuggestion={startSuggestion}
@@ -345,7 +374,7 @@ export default function App() {
         matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
-    <Drawer drawerRef={drawerRef} inert={(!drawerOpen && !drawerDragging) || settingsOpen || progress !== undefined}
+    <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || settingsOpen || progress !== undefined}
       query={drawerQuery} onOpenSettings={() => { setSettingsSection('root'); setSettingsOpen(true) }}
       rows={drawerGifts.map((gift) => {
         const { Icon, tone } = appearanceOf(gift, gifts)
@@ -364,6 +393,17 @@ export default function App() {
       onRetryRepository={() => { setSquareState('loading'); void loadSquareWorks() }}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
+    <DevelopmentDrawer drawerRef={rightDrawerRef} inert={(!tasksOpen && drawerDragging !== 'right') || settingsOpen || progress !== undefined}
+      rows={developmentGifts.map((gift) => {
+        const { Icon, tone } = appearanceOf(gift, gifts)
+        const live = conversations.peek(gift.id)
+        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale),
+          working: live && workingLabel(live, t), todos: live?.todos ?? [] }
+      })}
+      running={runningDevelopment} onOpen={(id) => {
+        const gift = gifts.find((candidate) => candidate.id === id)
+        if (gift) openProgress(gift)
+      }} t={t} />
     </>}
     {!settingsOpen && progress && progressGift && <WorkSessionPage conversation={progress} gift={progressGift} locale={locale}
       waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressGiftId(undefined)}
@@ -378,11 +418,6 @@ export default function App() {
       t={t} />}
     {settingsOpen && settingsSection === 'github' && <GitHubPage
       onBack={() => setSettingsSection('root')}
-      onPulled={async () => {
-        setSquareWorks(await reloadSquareWorks())
-        setSquareState('ready')
-        await refreshGifts()
-      }}
       t={t} />}
     {settingsOpen && settingsSection === 'model' && <ModelSettingsPage
       config={config}

@@ -12,7 +12,7 @@ export type GiftLayer = 'uninstall' | 'project'
 /** A whole Gift goes too when a Square work is removed. */
 export type GiftRemoval = GiftLayer | 'all'
 /** What a confirmation card is about; the screen picks its body and button text from it. */
-export type ConfirmationKind = 'publish' | 'rollback' | 'merge' | GiftRemoval
+export type ConfirmationKind = 'publish' | 'rollback' | GiftRemoval
 /** Mailbox operation against one persistent Gift work session. */
 export type WorkAction = 'start' | 'send' | 'status' | 'stop'
 /** Immediate mailbox state; completion is delivered separately as an asynchronous report. */
@@ -28,6 +28,8 @@ export interface WorkSessionResult {
 
 export interface AgentHooks {
   onStatus: (text: string) => void
+  /** A compaction archived this many earlier model messages; the chat shows a divider for it. */
+  onCompacted?: (archivedMessages: number) => void
   /** Assistant text accumulated so far while the response streams in; not persisted. */
   onDelta?: (text: string) => void
   /** Reasoning text accumulated so far in the running model round; `subagent` while a delegate thinks. */

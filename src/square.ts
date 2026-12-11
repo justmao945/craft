@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { compileProject } from './compiler/compiler'
 import { detectLanguage, translate } from './i18n'
 import type { Language } from './i18n'
-import { appSettings, giftStore, sourceRepo } from './native'
+import { appSettings, giftStore } from './native'
+import { sourceRepo } from './repository'
 import type { Gift } from './types'
 
 /** Sources and compiled output of one work, ready for installation. */
@@ -35,15 +36,15 @@ export interface SquareWork {
   description: LocalizedText
   /** Published releases, newest first. */
   releases: readonly SquareRelease[]
-  /** Reads the work's sources from the local clone and compiles them on device. */
+  /** Reads the work's sources from fetched upstream/master and compiles them on device. */
   load: () => Promise<SquareBundle>
 }
 
 /**
- * The Square is the local clone of github.com/justmao945/gifts (SourceRepo): catalog.json at its
- * root, one directory per work. Syncing clones on first use and merges official updates into a
- * clean local history afterwards; with a clone present, everything below also works offline.
- * Nothing is bundled in the app package.
+ * The Square is the fetched upstream/master of github.com/justmao945/craft (SourceRepo):
+ * gifts/catalog.json, one gifts/<id>/ directory per work. Syncing clones on first use and only fetches
+ * official updates afterwards, never touching local workspaces; with a clone present, everything
+ * below also works offline. Nothing is bundled in the app package.
  */
 /** Minimum interval between automatic syncs; the agent can always force one. */
 const SYNC_TTL_MS = 6 * 60 * 60 * 1000
@@ -95,8 +96,8 @@ function adopt(catalog: z.infer<typeof catalogSchema>): SquareWork[] {
   return works
 }
 
-/** The catalog from the local clone. App startup forces a background sync; later refreshes use
- *  the TTL unless forced, and never block the rest of the app (no store lock).
+/** The catalog from fetched upstream/master. App startup forces a background fetch; later refreshes
+ *  use the TTL unless forced, and never block the rest of the app (no store lock).
  *  An offline device with a clone just reads it; only a Square never cloned throws the sync error. */
 export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
   if (!inflight) {
@@ -118,7 +119,7 @@ export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
         }
       }
       try {
-        return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('catalog.json'))))
+        return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('gifts/catalog.json'))))
       } catch (error) {
         if (syncError) throw syncError
         throw error
@@ -130,9 +131,9 @@ export function refreshSquareWorks(force = false): Promise<SquareWork[]> {
   return inflight
 }
 
-/** Re-reads the selected repository's catalog after a pull, without syncing official upstream. */
+/** Re-reads the catalog from already fetched upstream/master, without another network fetch. */
 export async function reloadSquareWorks(): Promise<SquareWork[]> {
-  return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('catalog.json'))))
+  return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('gifts/catalog.json'))))
 }
 
 /** Publishes a Square work that kept only its project: the workspace as it stands is built and released. */

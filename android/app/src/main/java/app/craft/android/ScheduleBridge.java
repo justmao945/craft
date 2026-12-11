@@ -18,7 +18,9 @@ final class ScheduleBridge {
             ScheduleStore.Task task = CraftScheduler.create(store.context(), store, call.getString("title"),
                     call.getString("brief"), call.getString("kind", ScheduleStore.REMINDER),
                     runAt, intervalValue == null ? 0 : intervalValue, intervalUnit);
-            call.resolve(new JSObject().put("task", task.toJson().toString()));
+            call.resolve(new JSObject()
+                    .put("task", task.toJson().toString())
+                    .put("health", ScheduleHealth.json(store.context(), store.schedules).toString()));
             ScheduleAlarms.requestAccess(activity);
         } catch (Exception error) {
             call.reject("Could not create scheduled task: " + error.getMessage(), error);
@@ -27,7 +29,10 @@ final class ScheduleBridge {
 
     static void list(CraftStore store, PluginCall call) {
         try {
-            call.resolve(new JSObject().put("tasks", store.schedules.list().toString()));
+            call.resolve(new JSObject()
+                    .put("tasks", store.schedules.list().toString())
+                    .put("health", ScheduleHealth.json(store.context(), store.schedules).toString())
+                    .put("recent", store.schedules.recent().toString()));
         } catch (Exception error) {
             call.reject("Could not list scheduled tasks: " + error.getMessage(), error);
         }

@@ -1,5 +1,6 @@
 import { AgentRuntime } from './agent/AgentRuntime'
 import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/contracts'
+import { COMPACTION_DIVIDER_TEXT } from './agent/context'
 import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
 import { assistantContextStore, giftContextStore } from './agent/contextStore'
@@ -86,6 +87,10 @@ export class Conversation {
         this.emit()
       },
     onEvent: (event) => this.handleEvent(event),
+    onCompacted: (count) => {
+      // Only the assistant's chat has a transcript; a Gift session keeps no UI history.
+      if (this.isGeneral) this.append('status', `${COMPACTION_DIVIDER_TEXT}:${count}`)
+    },
     onGiftsChanged: async () => {
       await this.owner.giftsChanged()
     },
@@ -143,7 +148,12 @@ export class Conversation {
   load(): Promise<void> {
     this.history ??= (async () => {
       this.todos = await readTodo(this.key)
-      if (!this.isGeneral) return
+      // Development plans are read asynchronously when the right drawer or session page opens;
+      // without this emission a restored plan stayed invisible until another agent event.
+      if (!this.isGeneral) {
+        this.emit()
+        return
+      }
       const page = await generalStore.page(undefined, 50)
       this.messages = page.messages
       this.hasOlder = page.hasOlder

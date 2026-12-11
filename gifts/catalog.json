@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "works": [
+    {
+      "id": "focus",
+      "icon": "Timer",
+      "tone": "mint",
+      "category": "productivity",
+      "author": "Craft",
+      "name": {
+        "zh": "专注计时器",
+        "en": "Focus timer"
+      },
+      "description": {
+        "zh": "专注一会儿，看见每天的进步",
+        "en": "Focus for a while, see daily progress"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ledger",
+      "icon": "BarChart3",
+      "tone": "blue",
+      "category": "finance",
+      "author": "Craft",
+      "name": {
+        "zh": "轻量记账",
+        "en": "Light ledger"
+      },
+      "description": {
+        "zh": "简单记录，清楚每笔收支",
+        "en": "Simple entries, clear cash flow"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "habit",
+      "icon": "CalendarCheck2",
+      "tone": "orange",
+      "category": "productivity",
+      "author": "Craft",
+      "name": {
+        "zh": "习惯打卡",
+        "en": "Habit tracker"
+      },
+      "description": {
+        "zh": "把想坚持的事变成日常",
+        "en": "Turn intentions into routines"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "travel",
+      "icon": "Map",
+      "tone": "lavender",
+      "category": "lifestyle",
+      "author": "Craft",
+      "name": {
+        "zh": "旅行手帐",
+        "en": "Travel journal"
+      },
+      "description": {
+        "zh": "收藏路上的风景和故事",
+        "en": "Keep the views and stories"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "words",
+      "icon": "BookOpen",
+      "tone": "yellow",
+      "category": "learning",
+      "author": "Craft",
+      "name": {
+        "zh": "单词卡片",
+        "en": "Word cards"
+      },
+      "description": {
+        "zh": "利用碎片时间轻松记忆",
+        "en": "Memorize in spare moments"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "water",
+      "icon": "GlassWater",
+      "tone": "cyan",
+      "category": "lifestyle",
+      "author": "Craft",
+      "name": {
+        "zh": "喝水记录",
+        "en": "Water tracker"
+      },
+      "description": {
+        "zh": "一杯一杯，完成今日目标",
+        "en": "One cup at a time"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-11-25",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    },
+    {
+      "id": "schedules",
+      "icon": "AlarmClock",
+      "tone": "lavender",
+      "category": "productivity",
+      "author": "Craft",
+      "name": {
+        "zh": "定时任务",
+        "en": "Scheduled tasks"
+      },
+      "description": {
+        "zh": "查看定时任务和每次运行的结果",
+        "en": "See timed tasks and how each run went"
+      },
+      "releases": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-05",
+          "note": {
+            "zh": "首个版本",
+            "en": "First release"
+          }
+        }
+      ]
+    }
+  ]
+}

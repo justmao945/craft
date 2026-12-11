@@ -1,0 +1,18 @@
+{
+  "name": "craft-gifts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Official Square Gifts inside the Craft monorepo; the app compiles them on device",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm run build"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.3"
+  }
+}

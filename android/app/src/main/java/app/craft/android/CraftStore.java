@@ -24,7 +24,7 @@ import java.util.List;
  *                                                    events, model context snapshot, general memory index, app settings
  *   Documents/Craft/gifts/                           ONE git repository holding every Gift's sources;
  *                                                    a Gift's workspace is gifts/<giftId>/, flat (entry main.tsx).
- *                                                    upstream = official gifts repo, origin = the user's fork.
+ *                                                    upstream = official Craft monorepo, origin = the user's backup repository.
  *   Documents/Craft/<giftId>/context.jsonl            Gift development model context (JSONL)
  *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
  *                                                    (snapshot commits live in the shared repo, path-scoped)
@@ -415,44 +415,38 @@ public class CraftStore {
     // Deliberately NOT synchronized on the store: clone/fetch/push are network operations and
     // must never block session/registry/config reads (app startup included). SourceRepo has its
     // own lock for git operations.
-    /** Clones/fetches the official gifts repo, merging clean histories and preserving conflicts. */
+    /** Clones/fetches the official Craft monorepo; local main and the worktree are never rewritten. */
     public JSONObject syncSourceRepo() throws IOException, JSONException {
         return sourceRepo.sync();
     }
 
-    /** Pushes main to the GitHub repository selected by the authorized user. */
+    /** Backs up local main to the GitHub repository selected by the authorized user. */
     public JSONObject pushSourceRepo() throws IOException, GeneralSecurityException, JSONException {
         return sourceRepo.pushSelected();
     }
 
-    /** Pulls the selected GitHub repository, merging clean divergent histories. */
-    public JSONObject pullSourceRepo() throws IOException, GeneralSecurityException, JSONException {
-        return sourceRepo.pullSelected();
+    /** Adopts a Square Gift's fetched upstream sources with a local snapshot. */
+    public SnapshotInfo adoptUpstreamSources(String giftId, String message)
+            throws IOException, JSONException {
+        return lifecycle.adoptUpstreamSources(giftId, message);
     }
 
     public JSONObject sourceRepoStatus() throws IOException, JSONException {
         return sourceRepo.status(null);
     }
 
-    public JSONObject sourceRepoConflicts() throws IOException, JSONException {
-        return sourceRepo.conflicts();
-    }
-
-    public JSONObject abortSourceRepoMerge() throws IOException, JSONException {
-        return sourceRepo.abort();
-    }
-
-    public JSONObject resolveSourceRepoMerge(JSONObject files, String message)
-            throws IOException, JSONException {
-        return sourceRepo.resolve(files, message);
-    }
-
+    /** Whether a Gift's upstream sources differ from the installed release commit. */
     public boolean sourceRepoGiftChanged(String giftId, String since) throws IOException {
-        return sourceRepo.giftChanged(giftId, since);
+        return sourceRepo.giftChangedFromUpstream(giftId, since);
     }
 
     public String readSourceRepoFile(String path) throws IOException {
         return sourceRepo.readRepoFile(path);
+    }
+
+    /** File paths under one upstream/master directory, or the whole tree; capped at 500. */
+    public JSONArray listUpstreamFiles(String path, int limit) throws IOException {
+        return sourceRepo.listUpstreamFiles(path, limit);
     }
 
     /** All files under one repo directory, e.g. a Square work's sources before installation. */

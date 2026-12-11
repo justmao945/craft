@@ -136,7 +136,8 @@ public class AgentService extends Service {
 
     /** A Craft notification with `text` that opens the app; one for work under way also offers Stop. */
     static Notification notification(Context context, String text, boolean working) {
-        PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class),
+        Intent openApp = MainActivity.notificationIntent(context);
+        PendingIntent open = PendingIntent.getActivity(context, 0, openApp,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, working ? CHANNEL : DONE_CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)

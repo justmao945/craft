@@ -5,7 +5,7 @@ import com.getcapacitor.PluginCall;
 
 import org.json.JSONObject;
 
-/** Source repository plugin methods: sync with upstream, push to the user's fork, read files. */
+/** Source repository plugin methods: fetch upstream, adopt upstream sources, back up, read files. */
 final class RepoBridge {
     private RepoBridge() {
     }
@@ -26,11 +26,17 @@ final class RepoBridge {
         }
     }
 
-    static void pull(CraftStore store, PluginCall call) {
+    static void adoptUpstream(CraftStore store, PluginCall call) {
+        String giftId = call.getString("giftId");
+        if (giftId == null || giftId.trim().isEmpty()) {
+            call.reject("giftId is required");
+            return;
+        }
         try {
-            call.resolve(new JSObject().put("status", store.pullSourceRepo().toString()));
+            CraftStore.SnapshotInfo snapshot = store.adoptUpstreamSources(giftId, call.getString("message"));
+            call.resolve(new JSObject().put("snapshot", GiftBridgeSupport.snapshotJson(snapshot)));
         } catch (Exception e) {
-            call.reject("Could not pull source repository: " + e.getMessage(), e);
+            call.reject("Could not adopt upstream sources: " + e.getMessage(), e);
         }
     }
 
@@ -39,36 +45,6 @@ final class RepoBridge {
             call.resolve(new JSObject().put("status", store.sourceRepoStatus().toString()));
         } catch (Exception e) {
             call.reject("Could not read source repository: " + e.getMessage(), e);
-        }
-    }
-
-    static void conflicts(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("status", store.sourceRepoConflicts().toString()));
-        } catch (Exception e) {
-            call.reject("Could not read source repository conflicts: " + e.getMessage(), e);
-        }
-    }
-
-    static void abortMerge(CraftStore store, PluginCall call) {
-        try {
-            call.resolve(new JSObject().put("status", store.abortSourceRepoMerge().toString()));
-        } catch (Exception e) {
-            call.reject("Could not abort source repository merge: " + e.getMessage(), e);
-        }
-    }
-
-    static void resolveMerge(CraftStore store, PluginCall call) {
-        JSONObject files = call.getObject("files");
-        if (files == null) {
-            call.reject("files is required");
-            return;
-        }
-        try {
-            JSONObject status = store.resolveSourceRepoMerge(files, call.getString("message"));
-            call.resolve(new JSObject().put("status", status.toString()));
-        } catch (Exception e) {
-            call.reject("Could not resolve source repository merge: " + e.getMessage(), e);
         }
     }
 
@@ -96,6 +72,15 @@ final class RepoBridge {
             call.resolve(new JSObject().put("content", store.readSourceRepoFile(path)));
         } catch (Exception e) {
             call.reject("Could not read repository file: " + e.getMessage(), e);
+        }
+    }
+
+    static void listUpstreamFiles(CraftStore store, PluginCall call) {
+        int limit = call.getInt("limit", 500);
+        try {
+            call.resolve(new JSObject().put("files", store.listUpstreamFiles(call.getString("path", ""), limit)));
+        } catch (Exception e) {
+            call.reject("Could not list upstream files: " + e.getMessage(), e);
         }
     }
 

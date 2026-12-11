@@ -32,12 +32,12 @@ const emptyParameters = { type: 'object', properties: {} }
 
 const giftDefinition = {
   name: 'gift',
-  description: 'Manage Gifts and their source snapshots. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: sync a Square Gift, preserving changed local sources in checkpoints, then start verification and publishing work only when its current sources differ from the installed release.',
+  description: 'Manage Gifts and their source snapshots. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: for a Square Gift, checkpoint changed local sources, fetch official upstream, adopt that Gift\'s upstream sources with a local snapshot, then start verification and publishing work only when upstream differs from the installed release.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback', 'update'], 'Operation'),
     gift: giftArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
     message: { type: 'string', description: 'Checkpoint message' }, snapshot: { type: 'string', description: 'Snapshot id from history' },
-    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed Gift sources before syncing; defaults to true' },
+    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed Gift sources before adopting upstream; defaults to true' },
   }, required: ['action'] },
 }
 const workDefinition = {
@@ -50,12 +50,19 @@ const workDefinition = {
 }
 const squareDefinition = {
   name: 'square',
-  description: 'Square works and the shared source repository (one local clone of the gifts repo; every Gift\'s sources live in its <id>/ directory). list: discover works and installation state. install: compile a work from the clone and install/reuse it as a Gift. remove: remove the installed Square Gift after confirmation. status: inspect local changes, conflicts, merge state and ahead/behind counts without network. sync: checkpoint changed registered Gift sources (unless checkpoint=false), then fetch and merge official upstream. conflicts: inspect base/local/upstream versions of conflicted files. resolve: finish a merge with the complete files map (string content, or null to delete) and message. abort: abandon the merge after confirmation. push: push local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted. work is the id or localized name from list.',
+  description: 'Square works and the shared source repository (one local clone of the official Craft monorepo; every Gift\'s sources live under gifts/<id>/). list: discover works and installation state. install: compile a work from fetched upstream/master and install/reuse it as a Gift. remove: remove the installed Square Gift after confirmation. status: inspect local changes and ahead/behind counts without network. sync: fetch official upstream only; it never changes a local workspace, and the catalog and work sources are always read from gifts/catalog.json and gifts/<id>/ in upstream/master. push: back up local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted, and a rejected non-fast-forward push is reported as-is. work is the id or localized name from list.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'install', 'remove', 'status', 'sync', 'conflicts', 'resolve', 'abort', 'push'], 'Operation'),
-    work: { type: 'string' }, checkpoint: { type: 'boolean', description: 'Checkpoint changed Gift sources before sync; defaults to true' },
-    files: { type: 'object', description: 'Complete conflicted path map: resolved content or null to delete', additionalProperties: { type: ['string', 'null'] } },
-    message: { type: 'string', description: 'Merge resolution commit message' },
+    action: actions(['list', 'install', 'remove', 'status', 'sync', 'push'], 'Operation'),
+    work: { type: 'string' },
+  }, required: ['action'] },
+}
+const craftDefinition = {
+  name: 'craft',
+  description: 'Read-only official Craft host source at upstream/master, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from a Gift. list: repo-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one upstream file with offset/limit. It cannot write, edit or read outside upstream, and never addresses a Gift workspace.',
+  parameters: { type: 'object', properties: {
+    action: actions(['list', 'read'], 'Read-only operation'),
+    path: { type: 'string', description: 'Upstream directory to list, or the file to read (required for read)' },
+    offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
   }, required: ['action'] },
 }
 const fileDefinition = {
@@ -104,7 +111,7 @@ const memoryDefinition = {
 }
 const scheduleDefinition = {
   name: 'schedule',
-  description: 'Persistent native Android background tasks, executed even after the Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model with the device date/time/timezone and stores/notifies its answer, without chat tools. For recurrence use interval plus unit=hours|days|months (positive integer); months follow the calendar, not a fixed 30 days. dailyAt cannot be combined with recurrence. list returns current time, tasks and latest results; cancel removes a task by id.',
+  description: 'Persistent native Android background tasks, executed even after the Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model with the device date/time/timezone and stores/notifies its answer, without chat tools. For recurrence use interval plus unit=hours|days|months (positive integer); months follow the calendar, not a fixed 30 days. dailyAt cannot be combined with recurrence. list returns current time, tasks and latest results; cancel removes a task by id. create and list also return health. exactAlarms=false: tasks may run late until the user allows alarms and reminders for Craft in system settings. notifications=false: results stay invisible until Craft notifications are on. background says whether an alarm has started Craft itself; while vendor is vivo and background is not verified, or background is failed, add one short note asking the user to allow auto-start and background power use for Craft in the system settings (vivo/iQOO, verified on OriginOS: app info > 权限 > 所有权限 > 自启动, and app info > 电量 > 后台耗电管理 > 允许后台耗电), because otherwise an alarm cannot wake a frozen or killed app and the task only runs when Craft is next opened. recent lists the latest runs with source and lateMs: alarm is on time; fallback or startup means that run\'s alarm never arrived, which explains a late or missed task.',
   parameters: { type: 'object', properties: {
     action: actions(['create', 'list', 'cancel'], 'Schedule operation'),
     id: { type: 'string', description: 'Task id for cancel' },
@@ -148,7 +155,7 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [giftDefinition, workDefinition, squareDefinition, craftDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -158,5 +165,5 @@ function toolsNamed(names: readonly string[]): ToolList {
 export const unboundTools = toolsNamed(['gift'])
 /** The assistant supervises work; it never edits/builds a Gift directly. */
 export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
-export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
-export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])
+export const projectTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
+export const subagentTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'web'])

@@ -25,6 +25,9 @@ import java.time.ZonedDateTime;
 /** Executes a durable reminder or an independent model prompt without a live WebView. */
 public final class ScheduledTaskWorker extends Worker {
     static final String TASK_ID = "taskId";
+    /** What started the run (a CraftScheduler source) and whether the process was young when it was queued. */
+    static final String SOURCE = "source";
+    static final String COLD = "cold";
     private static final int CONNECT_TIMEOUT_MS = 30_000;
     private static final int READ_TIMEOUT_MS = 180_000;
 
@@ -65,6 +68,14 @@ public final class ScheduledTaskWorker extends Worker {
             return Result.failure();
         }
         if (task == null || !task.enabled) return Result.success();
+        if (getRunAttemptCount() == 0) {
+            try {
+                store.schedules.log(task, getInputData().getString(SOURCE), getInputData().getBoolean(COLD, false));
+            } catch (IOException error) {
+                // The run still counts; only the record of how it started is lost.
+                Log.w("CraftSchedule", "could not record the start of " + id, error);
+            }
+        }
         if (ScheduleStore.AGENT.equals(task.kind)) {
             try {
                 // Only the active model call needs foreground execution. The exact alarm still

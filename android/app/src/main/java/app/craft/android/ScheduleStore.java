@@ -3,6 +3,8 @@ package app.craft.android;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.Process;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -57,6 +59,14 @@ final class ScheduleStore {
 
     private static final String COLUMNS = "id,title,brief,kind,run_at,next_run_at,interval_minutes,"
             + "interval_value,interval_unit,enabled,created_at,last_run_at,last_result,last_error";
+
+    private static final String LOG_INSERT =
+            "INSERT INTO schedule_log(at, task_id, title, kind, scheduled_at, source, cold) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+    /** Runs kept for the assistant; a series stays judgeable and the table small. */
+    private static final int LOG_KEEP = 30;
+    /** A process this young was started by what runs now, as an alarm starts a closed app. */
+    private static final long COLD_PROCESS_MS = 15_000L;
     private final CraftStore store;
 
     ScheduleStore(CraftStore store) {
@@ -148,6 +158,55 @@ final class ScheduleStore {
         }
         for (Task task : tasks) out.put(normalizeDaily(task).toJson());
         return out;
+    }
+
+    /** One started run: `source` is what started it and `cold` that the process was young enough
+     *  to have been started for it, next to the time the run was due. */
+    synchronized void log(Task task, String source, boolean cold) throws IOException {
+        database().execSQL(LOG_INSERT, new Object[]{ System.currentTimeMillis(), task.id, task.title, task.kind,
+                task.nextRunAt, source, cold ? 1 : 0 });
+        database().execSQL("DELETE FROM schedule_log WHERE seq NOT IN "
+                + "(SELECT seq FROM schedule_log ORDER BY seq DESC LIMIT " + LOG_KEEP + ")");
+    }
+
+    /** The newest runs, newest first: what the assistant reads to explain a late or missed task. */
+    synchronized JSONArray recent() throws IOException, JSONException {
+        JSONArray out = new JSONArray();
+        try (Cursor cursor = database().rawQuery(
+                "SELECT at, title, kind, scheduled_at, source, cold FROM schedule_log ORDER BY seq DESC LIMIT 8", null)) {
+            while (cursor.moveToNext()) {
+                out.put(new JSONObject()
+                        .put("title", cursor.getString(1))
+                        .put("kind", cursor.getString(2))
+                        .put("scheduledAt", cursor.getLong(3))
+                        .put("startedAt", cursor.getLong(0))
+                        .put("lateMs", cursor.getLong(0) - cursor.getLong(3))
+                        .put("source", cursor.getString(4))
+                        .put("cold", cursor.getInt(5) == 1));
+            }
+        }
+        return out;
+    }
+
+    /** Whether alarms have shown they can start Craft themselves. The newest run that says
+     *  something decides: an alarm that woke a young process proves it, a fallback or startup run
+     *  means the alarm before it never arrived, and an alarm into a running app says nothing. */
+    synchronized String wakeState() throws IOException {
+        try (Cursor cursor = database().rawQuery(
+                "SELECT source, cold FROM schedule_log ORDER BY seq DESC LIMIT " + LOG_KEEP, null)) {
+            while (cursor.moveToNext()) {
+                if (CraftScheduler.SOURCE_ALARM.equals(cursor.getString(0))) {
+                    if (cursor.getInt(1) == 1) return "verified";
+                } else {
+                    return "failed";
+                }
+            }
+        }
+        return "unverified";
+    }
+
+    static boolean coldProcess() {
+        return SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < COLD_PROCESS_MS;
     }
 
     /** Upgrade rows written by the old completion-time algorithm without waiting for another run.

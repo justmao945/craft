@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
+import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
 import { appearanceOf, giftStatus, giftTargets, statusText, workingLabel } from '../giftPresentation'
 import type { Gift } from '../types'
 import type { MessageKey, Translator } from '../i18n'
@@ -42,6 +43,14 @@ function formatMessageTime(createdAt: number, locale: string): string {
 function formatReplyDuration(durationMs: number): string {
   const seconds = durationMs / 1000
   return seconds < 10 ? (Math.round(seconds * 10) / 10).toFixed(1) : String(Math.round(seconds))
+}
+
+/** The quiet divider where a compaction archived earlier messages; the archived count follows the marker. */
+function CompactedDivider({ text, t }: { text: string; t: Translator }) {
+  const archived = Number(text.slice(COMPACTION_DIVIDER_TEXT.length + 1))
+  return <div className="compacted-divider" role="separator">
+    {Number.isInteger(archived) && archived > 0 ? t('chat.compacted', { count: archived }) : t('chat.compactedPlain')}
+  </div>
 }
 
 /** The conversation on screen: the welcome screen with its suggestions while it is empty, then the
@@ -213,6 +222,9 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
           const timestamp = showMessageTime(message.createdAt, previous?.createdAt)
             ? <time className="message-time" dateTime={new Date(message.createdAt).toISOString()}>{formatMessageTime(message.createdAt, locale)}</time>
             : undefined
+          if (message.role === 'status' && message.text.startsWith(COMPACTION_DIVIDER_TEXT)) {
+            return <CompactedDivider key={message.id} text={message.text} t={t} />
+          }
           if (message.role === 'work') {
             const gift = gifts.find((candidate) => candidate.id === message.giftId)
             // A deleted Gift leaves no card behind.

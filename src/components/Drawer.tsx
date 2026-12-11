@@ -3,9 +3,10 @@ import type { LucideIcon } from 'lucide-react'
 import type { RefObject } from 'react'
 import type { GiftState } from '../giftPresentation'
 import type { Translator } from '../i18n'
-import { StatusLine, WorkRow } from './workViews'
+import { CraftMark } from './workViews'
+import './drawers.css'
 
-/** A Gift row of the drawer; the app resolves its name, state and live work state. */
+/** A Gift tile of the app drawer; the app resolves its name, state and live work state. */
 export interface DrawerRow {
   id: string
   icon: LucideIcon
@@ -31,8 +32,7 @@ export interface DrawerRepositoryRow {
 
 export type RepositoryState = 'loading' | 'ready' | 'error'
 
-/** One searchable Gift list: the user's own and installed Gifts first, repository installs after.
- *  It stays mounted; the app's swipe moves the drawer and chat as one plane. */
+/** A desktop-like app grid, not an editing surface: tiles only open Gifts or the fixed Settings app. */
 export function Drawer({ drawerRef, inert, query, rows, repositoryRows, repositoryState, onQuery, onRetryRepository, onOpenSettings, emptyLabel, t }: {
   drawerRef: RefObject<HTMLElement | null>
   /** Closed and at rest: nothing in it takes focus. */
@@ -47,22 +47,41 @@ export function Drawer({ drawerRef, inert, query, rows, repositoryRows, reposito
   emptyLabel: string
   t: Translator
 }) {
-  return <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')} inert={inert}>
-    <label className="drawer-search"><Search size={17} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>
-    <h2 className="drawer-label">{t('drawer.works')}<span>{rows.length + repositoryRows.length}</span></h2>
+  return <aside ref={drawerRef} className="drawer app-drawer" role="dialog" aria-modal="true" aria-label={t('drawer.title')} inert={inert}>
+    <header className="drawer-heading"><CraftMark size="small" /><strong>{t('drawer.apps')}</strong><span>{rows.length}</span></header>
+    <label className="drawer-search"><Search size={16} /><input type="search" aria-label={t('drawer.search')} placeholder={t('drawer.search')} value={query} onChange={(event) => onQuery(event.target.value)} /></label>
     <div className="drawer-works">
-      {rows.map(({ id, status, ...row }) => <WorkRow key={id} {...row} status={<StatusLine {...status} />} />)}
-      {repositoryRows.map(({ id, icon: Icon, tone, name, description, installing, disabled, onInstall }) => <button key={id} className="drawer-row repository-row" aria-label={`${t('drawer.install')} ${name}`} disabled={disabled} onClick={onInstall}>
-        <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
-        <span className="drawer-row-copy"><strong>{name}</strong><small>{installing ? t('drawer.installing') : description}</small></span>
-        {installing ? <LoaderCircle className="spin" size={17} /> : <Download size={17} />}
-      </button>)}
+      <h2 className="drawer-label">{t('drawer.works')}<span>{rows.length}</span></h2>
+      <div className="app-grid">
+        {rows.map(({ id, icon: Icon, tone, name, status, working, onOpen }) => <button key={id} className="app-tile" disabled={!onOpen}
+          aria-label={`${name}, ${working?.text ?? `${status.text} ${status.detail}`}`} title={`${name} · ${working?.text ?? status.text}`} onClick={onOpen}>
+          <span className={`app-icon tone-${tone}`}><Icon size={27} strokeWidth={1.8} />
+            {working && <span className="app-badge live">{working.waiting ? <i /> : <LoaderCircle className="spin" size={12} />}</span>}
+            {!working && status.state !== 'published' && <span className={`app-state-dot state-${status.state}`} />}
+          </span>
+          <span className="app-name">{name}</span>
+        </button>)}
+      </div>
+      {rows.length === 0 && repositoryRows.length === 0 && repositoryState === 'ready' && <p className="drawer-empty">{emptyLabel}</p>}
+
+      {repositoryRows.length > 0 && <h2 className="drawer-label repository-label">{t('drawer.square')}<span>{repositoryRows.length}</span></h2>}
+      <div className="app-grid">
+        {repositoryRows.map(({ id, icon: Icon, tone, name, description, installing, disabled, onInstall }) => <button key={id} className="app-tile repository-tile"
+          aria-label={`${t('drawer.install')} ${name}`} title={description} disabled={disabled} onClick={onInstall}>
+          <span className={`app-icon tone-${tone}`}><Icon size={27} strokeWidth={1.8} />
+            <span className="app-badge install">{installing ? <LoaderCircle className="spin" size={12} /> : <Download size={12} />}</span>
+          </span>
+          <span className="app-name">{name}</span>
+        </button>)}
+      </div>
       {repositoryState === 'loading' && <p className="drawer-list-state"><LoaderCircle className="spin" size={14} />{t('drawer.repositoryLoading')}</p>}
       {repositoryState === 'error' && <button className="drawer-list-state" onClick={onRetryRepository}>{t('drawer.repositoryRetry')}<RefreshCw size={14} /></button>}
-      {repositoryState === 'ready' && rows.length === 0 && repositoryRows.length === 0 && <p className="drawer-empty">{emptyLabel}</p>}
     </div>
-    <div className="drawer-footer">
-      <WorkRow icon={Settings} tone="accent" name={t('settings.title')} status={<StatusLine text={t('settings.drawerStatus')} />} onOpen={onOpenSettings} />
+    <div className="app-dock">
+      <button className="app-tile settings-tile" onClick={onOpenSettings}>
+        <span className="app-icon tone-accent"><Settings size={26} strokeWidth={1.8} /></span>
+        <span className="app-name">{t('settings.title')}</span>
+      </button>
     </div>
   </aside>
 }

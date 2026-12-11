@@ -1,5 +1,6 @@
 import { compileProject } from '../compiler/compiler'
 import { generalStore, giftStore, preview } from '../native'
+import { sourceRepo } from '../repository'
 import { executeSquareTool } from './squareTools'
 import { executeGiftTool } from './giftTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
@@ -7,7 +8,7 @@ import { uploadImage } from './imageClient'
 import type { AgentConfig, Gift, BuildArtifact, TokenUsage, WorkStep } from '../types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
-  applyFileEdit, decodeContextJsonl, encodeContextJsonl, sliceFileLines,
+  applyFileEdit, decodeContextJsonl, encodeContextJsonl, repairModelContext, sliceFileLines,
 } from './context'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
@@ -58,6 +59,11 @@ export class AgentRuntime {
   /** The Gift the running subagent works on; every Gift-scoped call it makes is its own. */
   private subagentGift: Gift | undefined
 
+  /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
+  private readonly compacted = (archivedMessages: number): void => {
+    if (!this.subagentRunning) this.hooks.onCompacted?.(archivedMessages)
+  }
+
   /** omp-style user abort: stop the active run (nested subagents included) at the next round boundary. */
   abort(): void {
     this.abortRequested = true
@@ -97,11 +103,12 @@ export class AgentRuntime {
     return encodeContextJsonl(this.messages)
   }
 
-  /** Fast snapshot restore plus events written after that snapshot; no UI-history approximation. */
+  /** Fast snapshot restore plus events written after that snapshot; no UI-history approximation.
+   *  A context saved by an older build is repaired first, so it can be sent to the provider again. */
   restoreContext(jsonl: string, lastSeq: number, tail: string[]): void {
     const restored = jsonl ? decodeContextJsonl(jsonl) : [this.messages[0]]
     restored[0] = this.messages[0]
-    this.messages = [...restored, ...tail.flatMap((model) => JSON.parse(model) as ModelMessage[])]
+    this.messages = repairModelContext([...restored, ...tail.flatMap((model) => JSON.parse(model) as ModelMessage[])])
     this.lastSeq = lastSeq
   }
 
@@ -188,14 +195,14 @@ export class AgentRuntime {
     const subagent = this.subagentRunning
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
-      await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus)
+      await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus, this.compacted)
       const plan = todoPrompt(await readTodo(this.planKey()))
       this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
       const thinking = startStep(record, { kind: 'round', round, subagent })
       let assistant: AssistantMessage
       try {
-        assistant = await requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan)
+        assistant = await requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
       } finally {
         endStep(record, thinking)
       }
@@ -286,6 +293,18 @@ export class AgentRuntime {
       }
       case 'square':
         return executeSquareTool(args, this.hooks)
+      case 'craft': {
+        switch (stringArgument(args, 'action')) {
+          case 'list':
+            return { files: await sourceRepo.list(optionalString(args, 'path'), optionalNumber(args, 'limit')) }
+          case 'read': {
+            const path = stringArgument(args, 'path')
+            return { path, ...sliceFileLines(await sourceRepo.readFile(path), optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
+          }
+          default:
+            throw new Error('Unknown craft action')
+        }
+      }
       case 'web': {
         const retry = this.networkRetry(this.subagentRunning ? SUBAGENT_STATUS_PREFIX : '')
         switch (stringArgument(args, 'action')) {

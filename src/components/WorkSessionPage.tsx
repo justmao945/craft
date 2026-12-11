@@ -14,7 +14,7 @@ import './WorkSessionPage.css'
 type Entry = { key: string; at: number; message: ChatMessage } | { key: string; at: number; step: WorkStep }
 
 const fileGlyphs = { list: Files, read: FileCode, write: FilePen, edit: FilePen }
-const toolGlyphs = { build: Hammer, preview: Smartphone, todo: ListTodo, delegate: Users, web: Globe, publish: Rocket }
+const toolGlyphs = { build: Hammer, preview: Smartphone, todo: ListTodo, delegate: Users, web: Globe, craft: FileCode, publish: Rocket }
 
 /** Minutes and seconds as on a clock, `2:05`. */
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`

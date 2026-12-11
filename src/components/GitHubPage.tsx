@@ -1,18 +1,17 @@
 import { App as CapacitorApp } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
-import { ArrowDownToLine, ArrowUpToLine, Check, Copy, ExternalLink, GitFork, LoaderCircle, RefreshCw } from 'lucide-react'
+import { ArrowUpToLine, Check, Copy, ExternalLink, GitFork, LoaderCircle, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { gitHub } from '../native'
-import type { GitHubAuthSession, GitHubRepository, GitHubStatus } from '../native'
+import { gitHub } from '../repository'
+import type { GitHubAuthSession, GitHubRepository, GitHubStatus } from '../repository'
 import type { Translator } from '../i18n'
 import { PageBack, PageHeader } from './PageHeader'
 
 const APP_INSTALL_URL = 'https://github.com/apps/craft-gifts/installations/new'
 
-/** GitHub App device authorization and the user's selected source repository. */
-export function GitHubPage({ onBack, onPulled, t }: {
+/** GitHub App device authorization and the user's selected backup repository. */
+export function GitHubPage({ onBack, t }: {
   onBack: () => void
-  onPulled: () => Promise<void>
   t: Translator
 }) {
   const [status, setStatus] = useState<GitHubStatus>()
@@ -135,22 +134,14 @@ export function GitHubPage({ onBack, onPulled, t }: {
     }
   }
 
-  const synchronize = async (action: 'pull' | 'push') => {
-    setBusy(action)
+  const backup = async () => {
+    if (!status?.repository) return
+    setBusy('push')
     setError('')
     setResult('')
     try {
-      const sync = action === 'pull' ? await gitHub.pull() : await gitHub.push()
-      if (action === 'pull') {
-        if (sync.sync !== 'cloned' && sync.sync !== 'updated' && sync.sync !== 'up-to-date') {
-          if (sync.sync === 'dirty' || sync.sync === 'conflicted' || sync.sync === 'diverged') setResult(t(`github.${sync.sync}`))
-          return
-        }
-        await onPulled()
-        setResult(t(`github.pull.${sync.sync === 'updated' || sync.sync === 'cloned' ? 'updated' : 'unchanged'}`))
-      } else {
-        setResult(t('github.pushed', { repository: status?.repository ?? '' }))
-      }
+      await gitHub.push()
+      setResult(t('github.pushed', { repository: status.repository }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -232,10 +223,7 @@ export function GitHubPage({ onBack, onPulled, t }: {
                 <RefreshCw className={busy === 'load' ? 'spin' : undefined} size={15} />{t('github.refreshRepositories')}
               </button>
               <div className="github-actions">
-                <button type="button" disabled={!status.repository || !!busy} onClick={() => void synchronize('pull')}>
-                  {busy === 'pull' ? <LoaderCircle className="spin" size={17} /> : <ArrowDownToLine size={17} />}{t('github.pull')}
-                </button>
-                <button type="button" disabled={!status.repository || !!busy} onClick={() => void synchronize('push')}>
+                <button type="button" disabled={!status.repository || !!busy} onClick={() => void backup()}>
                   {busy === 'push' ? <LoaderCircle className="spin" size={17} /> : <ArrowUpToLine size={17} />}{t('github.push')}
                 </button>
               </div>

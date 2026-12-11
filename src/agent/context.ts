@@ -3,6 +3,15 @@
 /** Status emitted while a bounded text digest replaces earlier working-context messages. */
 export const COMPACTION_STATUS = 'Compacting earlier context and building a text digest'
 
+/** Marker text of the persisted chat divider shown when a compaction archived earlier messages;
+ *  the archived count follows the colon. The role ('status'), not the text, drives rendering. */
+export const COMPACTION_DIVIDER_TEXT = 'craft:context-compacted'
+
+/** The user message that stands in for archived context: a note carrying the digest between tags. */
+const COMPACTION_NOTE = '[Context compacted]'
+const DIGEST_OPEN = '<context-digest>\n'
+const DIGEST_CLOSE = '</context-digest>'
+
 export interface ToolCall {
   id: string
   /** Provider call kind ('function'); absent only in contexts saved before it was echoed back. */
@@ -36,7 +45,7 @@ export function dialogueBlocks(messages: ModelMessage[]): string[] {
   return messages.flatMap((message) => {
     if (message.role !== 'user' && message.role !== 'assistant') return []
     const text = messageText(message).trim()
-    if (!text || text.startsWith('[Context compacted]') || text.startsWith('Latest real Craft preview screenshot')) return []
+    if (!text || text.startsWith(COMPACTION_NOTE) || text.startsWith('Latest real Craft preview screenshot')) return []
     return [`[${message.role}]\n${text}`]
   })
 }
@@ -76,11 +85,62 @@ export function contextChars(messages: ModelMessage[]): number {
   return messages.reduce((total, message) => total + JSON.stringify(message).length, 0)
 }
 
+/** The digest of an earlier compaction: the inside of its note. */
+function earlierDigest(message: ModelMessage): string[] {
+  const text = messageText(message)
+  if (message.role !== 'user' || !text.startsWith(COMPACTION_NOTE) || !text.endsWith(DIGEST_CLOSE)) return []
+  const start = text.indexOf(DIGEST_OPEN)
+  return start < 0 ? [] : [text.slice(start + DIGEST_OPEN.length, -DIGEST_CLOSE.length)]
+}
+
+/** The dialogue of `messages` within `maxChars`: earlier digests first, so a second compaction
+ *  carries the first instead of dropping it with its note. What does not fit is elided in the middle. */
 export function summarizeContext(messages: ModelMessage[], maxChars = 12_000): string {
-  const digest = dialogueBlocks(messages).join('\n\n')
+  const digest = [...messages.flatMap(earlierDigest), ...dialogueBlocks(messages)].join('\n\n')
   if (digest.length <= maxChars) return digest
   const head = Math.floor(maxChars / 3)
   return `${digest.slice(0, head)}\n\n[… ${digest.length - maxChars} digest chars elided …]\n\n${digest.slice(-(maxChars - head))}`
+}
+
+/** The note the model reads in place of archived messages, with `digest` of the dialogue before it. */
+export function compactionNote(digest: string, recall: string): string {
+  return `${COMPACTION_NOTE} Earlier conversation is summarized below; only user and assistant dialogue is retained.${recall}\n\n${DIGEST_OPEN}${digest}${DIGEST_CLOSE}`
+}
+
+/**
+ * Repairs what a compaction in an older build could save: a tool result whose request was
+ * archived, or tool calls whose results were. The provider refuses both, which left the whole
+ * conversation unable to continue. An orphan result is dropped; a call left unanswered gets an
+ * error result, so the model repeats the tool instead of assuming it answered.
+ */
+export function repairModelContext(messages: ModelMessage[]): ModelMessage[] {
+  const repaired: ModelMessage[] = []
+  let open: ToolCall[] = []
+  const closeCalls = () => {
+    for (const call of open) {
+      repaired.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: false, error: 'This tool result was lost when the context was compacted; call the tool again if needed.' }) })
+    }
+    open = []
+  }
+  for (const message of messages) {
+    if (message.role === 'assistant' && message.tool_calls?.length) {
+      closeCalls()
+      open = [...message.tool_calls]
+      repaired.push(message)
+      continue
+    }
+    if (message.role === 'tool') {
+      const at = open.findIndex((call) => call.id === message.tool_call_id)
+      if (at < 0) continue
+      open.splice(at, 1)
+      repaired.push(message)
+      continue
+    }
+    closeCalls()
+    repaired.push(message)
+  }
+  closeCalls()
+  return repaired
 }
 
 /**
@@ -96,6 +156,9 @@ export function findCompactionCut(messages: ModelMessage[], recentCharLimit: num
     if (kept >= recentCharLimit) break
     cut -= 1
   }
-  while (cut < messages.length - 1 && messages[cut].role === 'tool') cut += 1
-  return Math.max(1, Math.min(cut, messages.length - 1))
+  // A tool result never leads the kept part. A cut that lands inside a call batch moves back to
+  // the assistant that issued it: the batch stays whole however large its results are, since the
+  // provider refuses a result whose request was archived.
+  while (cut > 1 && messages[cut].role === 'tool') cut -= 1
+  return Math.max(cut, 1)
 }
