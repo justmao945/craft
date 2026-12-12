@@ -1,4 +1,4 @@
-/* Development progress of a Gift work session: the live state over the task plan, then the story. */
+/* Development progress of an App work session: the live state over the task plan, then the story. */
 .session-page { background: var(--bg); }
 .session-state { display: flex; margin: 14px 18px 0; align-items: center; gap: 11px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 12px 14px; box-shadow: var(--shadow); }
 .session-state-mark { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); }
@@ -7,7 +7,7 @@
 .session-state-copy strong { overflow: hidden; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .session-state-copy small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .session-state > time { flex: 0 0 auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.session-content { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 14px 18px max(28px, env(safe-area-inset-bottom)); }
+.session-content { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 14px 18px calc(var(--system-inset-bottom) + 28px); }
 .session-content .plan-card { margin-bottom: 22px; }
 .session-section-title { margin: 0 4px 6px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
 .session-empty { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }

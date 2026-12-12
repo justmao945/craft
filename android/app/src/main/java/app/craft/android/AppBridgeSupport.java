@@ -3,9 +3,9 @@ package app.craft.android;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 
-/** Argument validation and JSON shapes used by the GiftBridge dispatcher. */
-final class GiftBridgeSupport {
-    private GiftBridgeSupport() {
+/** Argument validation and JSON shapes used by the AppBridge dispatcher. */
+final class AppBridgeSupport {
+    private AppBridgeSupport() {
     }
 
     static String requiredString(PluginCall call, String key, String label) {
@@ -17,22 +17,22 @@ final class GiftBridgeSupport {
         return value;
     }
 
-    static JSObject giftJson(CraftStore.GiftInfo gift) {
+    static JSObject appJson(CraftStore.AppInfo app) {
         JSObject obj = new JSObject();
-        obj.put("id", gift.id);
-        obj.put("name", gift.name);
-        obj.put("createdAt", gift.createdAt);
-        obj.put("updatedAt", gift.updatedAt);
-        if (gift.publishedAt > 0) {
-            obj.put("publishedAt", gift.publishedAt);
+        obj.put("id", app.id);
+        obj.put("name", app.name);
+        obj.put("createdAt", app.createdAt);
+        obj.put("updatedAt", app.updatedAt);
+        if (app.publishedAt > 0) {
+            obj.put("publishedAt", app.publishedAt);
         }
-        obj.put("hasDraft", gift.hasDraft);
-        obj.put("hasWorkspace", gift.hasWorkspace);
-        if (gift.squareId != null) {
-            obj.put("squareId", gift.squareId);
+        obj.put("hasDraft", app.hasDraft);
+        obj.put("hasWorkspace", app.hasWorkspace);
+        if (app.storeId != null) {
+            obj.put("storeId", app.storeId);
         }
-        if (gift.releaseSnapshotId != null) {
-            obj.put("releaseSnapshotId", gift.releaseSnapshotId);
+        if (app.releaseSnapshotId != null) {
+            obj.put("releaseSnapshotId", app.releaseSnapshotId);
         }
         return obj;
     }

@@ -1,14 +1,15 @@
 import { ArrowUp, LoaderCircle, Mic, Play, Plus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import type { AppGlyphIcon } from './AppGlyph'
+import { AppGlyph } from './AppGlyph'
 import type { Translator } from '../i18n'
 import type { VoiceState } from '../useVoice'
 import { ActionGrid } from './workViews'
 import type { ActionEntry } from './workViews'
 
 /** A work the text being typed would open, offered above the composer before anything is sent. */
-export type MatchEntry = { key: string; Icon: LucideIcon; tone: string; name: string; hint: string; run: () => void }
+export type MatchEntry = { key: string; Icon: AppGlyphIcon; tone: string; name: string; hint: string; run: () => void }
 
 /** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
  * the voice status and the attachment. The trailing button stops the agent while one runs, sends
@@ -55,7 +56,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   return <div className="composer-area">
     {matches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
       {matches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
-        <span className={`match-icon tone-${tone}`}><Icon size={18} /></span>
+        <span className={`match-icon tone-${tone}`}><AppGlyph icon={Icon} size={18} /></span>
         <span><strong>{name}</strong><small>{hint}</small></span>
         <Play size={14} fill="currentColor" />
       </button>)}

@@ -11,27 +11,27 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** gifts.json: registry CRUD, dating and GiftInfo mapping. */
-final class GiftRegistry {
+/** apps.json: registry CRUD, dating and AppInfo mapping. */
+final class AppRegistry {
     private final CraftStore store;
 
-    GiftRegistry(CraftStore store) {
+    AppRegistry(CraftStore store) {
         this.store = store;
     }
 
-    public List<CraftStore.GiftInfo> listGifts() throws IOException {
+    public List<CraftStore.AppInfo> listApps() throws IOException {
         JSONObject registry = readRegistry();
-        JSONArray gifts = registry.optJSONArray("gifts");
-        List<CraftStore.GiftInfo> out = new ArrayList<>();
-        if (gifts == null) {
+        JSONArray apps = registry.optJSONArray("apps");
+        List<CraftStore.AppInfo> out = new ArrayList<>();
+        if (apps == null) {
             return out;
         }
         boolean dated = false;
-        for (int i = 0; i < gifts.length(); i++) {
-            JSONObject entry = gifts.optJSONObject(i);
+        for (int i = 0; i < apps.length(); i++) {
+            JSONObject entry = apps.optJSONObject(i);
             if (entry != null) {
                 dated |= fillDates(entry);
-                out.add(giftFromEntry(entry));
+                out.add(appFromEntry(entry));
             }
         }
         if (dated) {
@@ -40,80 +40,80 @@ final class GiftRegistry {
         return out;
     }
 
-    public CraftStore.GiftInfo requireGift(String giftId) throws IOException {
-        if (giftId == null || !giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
-            throw new IllegalArgumentException("Invalid gift id: " + (giftId == null ? "(null)" : giftId));
+    public CraftStore.AppInfo requireApp(String appId) throws IOException {
+        if (appId == null || !appId.matches(CraftStore.APP_ID_PATTERN)) {
+            throw new IllegalArgumentException("Invalid app id: " + (appId == null ? "(null)" : appId));
         }
-        JSONArray gifts = readRegistry().optJSONArray("gifts");
-        if (gifts != null) {
-            for (int i = 0; i < gifts.length(); i++) {
-                JSONObject entry = gifts.optJSONObject(i);
-                if (entry != null && giftId.equals(entry.optString("id"))) {
-                    return giftFromEntry(entry);
+        JSONArray apps = readRegistry().optJSONArray("apps");
+        if (apps != null) {
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject entry = apps.optJSONObject(i);
+                if (entry != null && appId.equals(entry.optString("id"))) {
+                    return appFromEntry(entry);
                 }
             }
         }
-        throw new IllegalArgumentException("Unknown gift: " + giftId);
+        throw new IllegalArgumentException("Unknown app: " + appId);
     }
 
-    public CraftStore.GiftInfo createGift(String name, String squareId) throws IOException {
+    public CraftStore.AppInfo createApp(String name, String storeId) throws IOException {
         if (name == null || name.trim().isEmpty()) {
-            throw new IllegalArgumentException("Gift name is required");
+            throw new IllegalArgumentException("App name is required");
         }
         String trimmed = name.trim();
         JSONObject registry = readRegistry();
-        JSONArray gifts = registry.optJSONArray("gifts");
-        if (gifts == null) {
-            gifts = new JSONArray();
+        JSONArray apps = registry.optJSONArray("apps");
+        if (apps == null) {
+            apps = new JSONArray();
         }
         String slug = slugify(trimmed);
-        String giftId;
-        if (squareId != null && !squareId.isEmpty()) {
-            // A Square work keeps its catalog id: its directory already exists in the clone.
-            giftId = squareId;
-            if (!giftId.matches(CraftStore.GIFT_ID_PATTERN) || containsGift(gifts, giftId)) {
-                throw new IllegalArgumentException("Square work id unavailable: " + giftId);
+        String appId;
+        if (storeId != null && !storeId.isEmpty()) {
+            // An App Store work keeps its catalog id: its directory already exists in the clone.
+            appId = storeId;
+            if (!appId.matches(CraftStore.APP_ID_PATTERN) || containsApp(apps, appId)) {
+                throw new IllegalArgumentException("App Store work id unavailable: " + appId);
             }
         } else {
             do {
-                giftId = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
-            } while (containsGift(gifts, giftId) || store.workspaceFiles.workspaceDir(giftId).isDirectory());
+                appId = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
+            } while (containsApp(apps, appId) || store.workspaceFiles.workspaceDir(appId).isDirectory());
         }
 
         JSONObject entry = new JSONObject();
         try {
-            entry.put("id", giftId);
+            entry.put("id", appId);
             entry.put("name", trimmed);
-            if (squareId != null && !squareId.isEmpty()) {
-                entry.put("squareId", squareId);
+            if (storeId != null && !storeId.isEmpty()) {
+                entry.put("storeId", storeId);
             }
             long now = System.currentTimeMillis();
             entry.put("createdAt", now);
             entry.put("updatedAt", now);
-            gifts.put(entry);
-            registry.put("gifts", gifts);
+            apps.put(entry);
+            registry.put("apps", apps);
         } catch (JSONException e) {
-            throw new IOException("Could not build gift registry entry", e);
+            throw new IOException("Could not build app registry entry", e);
         }
         StoreIo.atomicWriteString(registryFile(), registry.toString());
 
-        File giftDir = store.giftDir(giftId);
+        File appDir = store.appDir(appId);
         //noinspection ResultOfMethodCallIgnored
-        store.workspaceFiles.workspaceDir(giftId).mkdirs();
+        store.workspaceFiles.workspaceDir(appId).mkdirs();
         //noinspection ResultOfMethodCallIgnored
-        new File(giftDir, CraftStore.SNAPSHOTS_DIR).mkdirs();
+        new File(appDir, CraftStore.SNAPSHOTS_DIR).mkdirs();
         //noinspection ResultOfMethodCallIgnored
-        new File(giftDir, CraftStore.BUILDS_DIR).mkdirs();
-        return giftFromEntry(entry);
+        new File(appDir, CraftStore.BUILDS_DIR).mkdirs();
+        return appFromEntry(entry);
     }
 
-    CraftStore.GiftInfo updateGiftRelease(String giftId, String snapshotId) throws IOException {
+    CraftStore.AppInfo updateAppRelease(String appId, String snapshotId) throws IOException {
         JSONObject registry = readRegistry();
-        JSONArray gifts = registry.optJSONArray("gifts");
-        if (gifts != null) {
-            for (int i = 0; i < gifts.length(); i++) {
-                JSONObject entry = gifts.optJSONObject(i);
-                if (entry != null && giftId.equals(entry.optString("id"))) {
+        JSONArray apps = registry.optJSONArray("apps");
+        if (apps != null) {
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject entry = apps.optJSONObject(i);
+                if (entry != null && appId.equals(entry.optString("id"))) {
                     try {
                         if (snapshotId != null) {
                             entry.put("releaseSnapshotId", snapshotId);
@@ -124,32 +124,32 @@ final class GiftRegistry {
                         }
                         entry.put("updatedAt", System.currentTimeMillis());
                     } catch (JSONException e) {
-                        throw new IOException("Could not update gift entry", e);
+                        throw new IOException("Could not update app entry", e);
                     }
                     StoreIo.atomicWriteString(registryFile(), registry.toString());
-                    return giftFromEntry(entry);
+                    return appFromEntry(entry);
                 }
             }
         }
-        throw new IllegalArgumentException("Unknown gift: " + giftId);
+        throw new IllegalArgumentException("Unknown app: " + appId);
     }
 
-    private CraftStore.GiftInfo giftFromEntry(JSONObject entry) throws IOException {
+    private CraftStore.AppInfo appFromEntry(JSONObject entry) throws IOException {
         String releaseSnapshotId = entry.has("releaseSnapshotId") && !entry.isNull("releaseSnapshotId")
                 ? entry.optString("releaseSnapshotId")
                 : null;
-        String squareId = entry.optString("squareId", "");
+        String storeId = entry.optString("storeId", "");
         String id = entry.optString("id");
         String draftBuild = store.artifacts.pointerBuildId(id, "draft");
         boolean hasDraft = draftBuild != null && !draftBuild.equals(store.artifacts.pointerBuildId(id, "release"));
-        return new CraftStore.GiftInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
-                entry.optLong("publishedAt"), entry.optLong("updatedAt"), squareId.isEmpty() ? null : squareId, hasDraft,
+        return new CraftStore.AppInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
+                entry.optLong("publishedAt"), entry.optLong("updatedAt"), storeId.isEmpty() ? null : storeId, hasDraft,
                 store.workspaceFiles.workspaceDir(id).isDirectory());
     }
 
     /**
      * Entries saved before the registry kept dates get them once, and the registry is written back.
-     * A published Gift was created no later than its first snapshot and released at the snapshot the
+     * A published App was created no later than its first snapshot and released at the snapshot the
      * release points at; one in development keeps the creation time in updatedAt, which nothing
      * changes before the first release.
      */
@@ -165,7 +165,7 @@ final class GiftRegistry {
                         createdAt = snapshots.get(snapshots.size() - 1).createdAt;
                     }
                 } catch (JSONException e) {
-                    throw new IOException("Could not date gift " + id, e);
+                    throw new IOException("Could not date app " + id, e);
                 }
                 entry.put("createdAt", createdAt);
                 filled = true;
@@ -182,15 +182,15 @@ final class GiftRegistry {
                 filled = true;
             }
         } catch (JSONException e) {
-            throw new IOException("Could not date gift entry", e);
+            throw new IOException("Could not date app entry", e);
         }
         return filled;
     }
 
-    private static boolean containsGift(JSONArray gifts, String giftId) {
-        for (int i = 0; i < gifts.length(); i++) {
-            JSONObject entry = gifts.optJSONObject(i);
-            if (entry != null && giftId.equals(entry.optString("id"))) {
+    private static boolean containsApp(JSONArray apps, String appId) {
+        for (int i = 0; i < apps.length(); i++) {
+            JSONObject entry = apps.optJSONObject(i);
+            if (entry != null && appId.equals(entry.optString("id"))) {
                 return true;
             }
         }
@@ -216,7 +216,7 @@ final class GiftRegistry {
         try {
             return new JSONObject(StoreIo.readString(file));
         } catch (JSONException e) {
-            throw new IOException("Corrupted gift registry: " + CraftStore.REGISTRY_FILE, e);
+            throw new IOException("Corrupted app registry: " + CraftStore.REGISTRY_FILE, e);
         }
     }
 
@@ -224,26 +224,26 @@ final class GiftRegistry {
         return new File(store.rootDir, CraftStore.REGISTRY_FILE);
     }
 
-    public void deleteGift(String giftId) throws IOException {
-        requireGift(giftId);
+    public void deleteApp(String appId) throws IOException {
+        requireApp(appId);
         JSONObject registry = readRegistry();
-        JSONArray gifts = registry.optJSONArray("gifts");
+        JSONArray apps = registry.optJSONArray("apps");
         JSONArray kept = new JSONArray();
-        if (gifts != null) {
-            for (int i = 0; i < gifts.length(); i++) {
-                JSONObject entry = gifts.optJSONObject(i);
-                if (entry != null && !giftId.equals(entry.optString("id"))) {
+        if (apps != null) {
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject entry = apps.optJSONObject(i);
+                if (entry != null && !appId.equals(entry.optString("id"))) {
                     kept.put(entry);
                 }
             }
         }
         try {
-            registry.put("gifts", kept);
+            registry.put("apps", kept);
         } catch (JSONException e) {
-            throw new IOException("Could not update gift registry", e);
+            throw new IOException("Could not update app registry", e);
         }
         StoreIo.atomicWriteString(registryFile(), registry.toString());
-        StoreIo.deleteRecursively(store.giftDir(giftId));
-        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(giftId));
+        StoreIo.deleteRecursively(store.appDir(appId));
+        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(appId));
     }
 }

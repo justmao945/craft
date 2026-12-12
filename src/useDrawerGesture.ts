@@ -54,6 +54,12 @@ export function useDrawerGesture(onReveal: () => void) {
     open, setOpen, dragging, shellRef, leftDrawerRef, rightDrawerRef,
     touchHandlers: {
       onTouchStart(event: TouchEvent<HTMLDivElement>) {
+        // Desktop icons own their whole touch sequence; otherwise the drawer starts moving before
+        // the icon's hold threshold and its stopped touch-end leaves the shell stuck mid-drag.
+        if (event.target instanceof Element && event.target.closest('.app-tile')) {
+          drag.current = null
+          return
+        }
         const item = event.changedTouches[0]
         const side = openRef.current
         const width = side ? widthOf(side) : Math.max(widthOf('left'), widthOf('right'))

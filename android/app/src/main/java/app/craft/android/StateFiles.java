@@ -9,8 +9,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * UI session, agent configuration and per-Gift model context, stored as JSON files in the Craft
- * root. Gift model context lives at {@code <giftId>/context.jsonl} and never enters craft.db.
+ * UI session, agent configuration and per-App model context, stored as JSON files in the Craft
+ * root. App model context lives at {@code <appId>/context.jsonl} and never enters craft.db.
  */
 final class StateFiles {
     private final CraftStore store;
@@ -19,21 +19,21 @@ final class StateFiles {
         this.store = store;
     }
 
-    /** A registered Gift's development model context; a missing file reads as empty. */
-    public String readGiftContext(String giftId) throws IOException {
-        File file = giftContextFile(giftId);
+    /** A registered App's development model context; a missing file reads as empty. */
+    public String readAppContext(String appId) throws IOException {
+        File file = appContextFile(appId);
         return file.isFile() ? StoreIo.readString(file) : "";
     }
 
-    /** Atomically replaces a registered Gift's development model context. */
-    public void writeGiftContext(String giftId, String jsonl) throws IOException {
-        StoreIo.atomicWriteString(giftContextFile(giftId), jsonl);
+    /** Atomically replaces a registered App's development model context. */
+    public void writeAppContext(String appId, String jsonl) throws IOException {
+        StoreIo.atomicWriteString(appContextFile(appId), jsonl);
     }
 
-    /** Validates the id and registration before resolving a path under the Gift directory. */
-    private File giftContextFile(String giftId) throws IOException {
-        store.requireGift(giftId);
-        return new File(store.giftDir(giftId), CraftStore.MODEL_CONTEXT_FILE);
+    /** Validates the id and registration before resolving a path under the App directory. */
+    private File appContextFile(String appId) throws IOException {
+        store.requireApp(appId);
+        return new File(store.appDir(appId), CraftStore.MODEL_CONTEXT_FILE);
     }
 
     public String readSession() throws IOException {
@@ -46,7 +46,7 @@ final class StateFiles {
         StoreIo.atomicWriteString(new File(store.rootDir, CraftStore.SESSION_FILE), json);
     }
 
-    /** The shared plan of one assistant or Gift conversation; absent plans read empty. */
+    /** The shared plan of one assistant or App conversation; absent plans read empty. */
     public JSONArray readTodo(String key) throws IOException, JSONException {
         File file = new File(store.rootDir, CraftStore.TODO_FILE);
         if (!file.isFile()) return new JSONArray();

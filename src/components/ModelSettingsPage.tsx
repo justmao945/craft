@@ -7,6 +7,7 @@ import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, DEEPSEEK_MODEL } from '../
 import { fetchBalance } from '../agent/modelClient'
 import type { ModelBalance } from '../agent/modelClient'
 import type { AgentConfig } from '../types'
+import './drawerPages.css'
 
 /** The currency sign of a provider balance, or its code when the sign is unknown. */
 const money = (balance: ModelBalance) => `${balance.currency === 'CNY' ? '¥' : balance.currency === 'USD' ? '$' : `${balance.currency} `}${balance.total}`

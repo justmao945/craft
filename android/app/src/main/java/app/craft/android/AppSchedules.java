@@ -5,25 +5,25 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 
 /**
- * Read-only schedule rows for the first-party schedules Gift. Every Gift page runs untrusted code,
- * so this bridge answers only that one Gift; any other id gets "not available" without touching the
+ * Read-only schedule rows for the first-party schedules App. Every App page runs untrusted code,
+ * so this bridge answers only that one App; any other id gets "not available" without touching the
  * database. Writes stay with the assistant's tools.
  */
-final class GiftSchedules {
-    /** The only Gift allowed to read the user's scheduled tasks. */
-    static final String GIFT_ID = "schedules";
+final class AppSchedules {
+    /** The only App allowed to read the user's scheduled tasks. */
+    static final String APP_ID = "schedules";
 
     private final PreviewRenderer renderer;
     private final CraftStore store;
 
-    GiftSchedules(PreviewRenderer renderer, CraftStore store) {
+    AppSchedules(PreviewRenderer renderer, CraftStore store) {
         this.renderer = renderer;
         this.store = store;
     }
 
     @JavascriptInterface
     public String list() {
-        if (!GIFT_ID.equals(renderer.giftId)) return "{\"error\":\"Schedules are not available for this Gift\"}";
+        if (!APP_ID.equals(renderer.appId)) return "{\"error\":\"Schedules are not available for this App\"}";
         try {
             return new JSONObject()
                     .put("now", System.currentTimeMillis())

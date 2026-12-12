@@ -2,7 +2,7 @@ import { bridge } from '../native'
 import type { TodoItem } from '../types'
 
 export const GENERAL_PLAN_KEY = '__general__'
-export const NEW_GIFT_PLAN_KEY = '__new__'
+export const NEW_APP_PLAN_KEY = '__new__'
 
 type TodoInput = { id?: unknown; content?: unknown; status?: unknown }
 

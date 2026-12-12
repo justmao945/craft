@@ -1,11 +1,11 @@
 import type { BuildOptions, Loader, OutputFile, Plugin } from 'esbuild'
 
 /**
- * Gift project compile core, shared by the in-app compiler worker (esbuild-wasm) and the
- * build-time bundler for Square works (esbuild). Pure: no platform imports.
+ * App project compile core, shared by the in-app compiler worker (esbuild-wasm) and the
+ * build-time bundler for App Store works (esbuild). Pure: no platform imports.
  */
 
-/** Modules every Gift may import; resolved from the page-level runtime instead of bundled. */
+/** Modules every App may import; resolved from the page-level runtime instead of bundled. */
 const virtualModules: Record<string, string> = {
   react: 'module.exports = window.CraftRuntime.React',
   'react/jsx-runtime': 'module.exports = window.CraftRuntime.jsxRuntime',
@@ -42,7 +42,7 @@ function loaderFor(path: string): Loader {
   return 'js'
 }
 
-/** Resolves a Gift's in-memory files plus the runtime modules; rejects every other package. */
+/** Resolves an App's in-memory files plus the runtime modules; rejects every other package. */
 export function projectPlugin(files: Record<string, string>): Plugin {
   return {
     name: 'craft-project',
@@ -74,7 +74,7 @@ export function projectPlugin(files: Record<string, string>): Plugin {
   }
 }
 
-/** Options shared by every Gift bundle; callers add entryPoints and plugins. */
+/** Options shared by every App bundle; callers add entryPoints and plugins. */
 export const projectBuildOptions: BuildOptions = {
   bundle: true,
   write: false,

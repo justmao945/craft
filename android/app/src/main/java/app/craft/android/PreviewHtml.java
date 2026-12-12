@@ -47,10 +47,10 @@ final class PreviewHtml {
     private static String contextJson(PreviewRenderer renderer) {
         JSONObject ctx = new JSONObject();
         try {
-            ctx.put("giftId", renderer.giftId == null ? "" : renderer.giftId);
+            ctx.put("appId", renderer.appId == null ? "" : renderer.appId);
             ctx.put("environment", renderer.environment == null ? "draft" : renderer.environment);
         } catch (Exception ignored) {
-            // giftId/environment are plain strings; put cannot fail
+            // appId/environment are plain strings; put cannot fail
         }
         return ctx.toString();
     }

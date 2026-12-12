@@ -17,6 +17,8 @@ import androidx.work.ForegroundInfo;
 final class ScheduleNotifications {
     private static final String CHANNEL = "schedules";
     private static final String WORK_CHANNEL = "schedules-work";
+    /** The task UUID is the notification tag, so results never collide with runs or other tasks. */
+    private static final int RESULT_NOTIFICATION = 20_000;
 
     private ScheduleNotifications() {}
 
@@ -51,10 +53,9 @@ final class ScheduleNotifications {
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(pending)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(true);
+                .setAutoCancel(true);
         try {
-            NotificationManagerCompat.from(context).notify(notificationId(task), notification.build());
+            NotificationManagerCompat.from(context).notify(task.id, RESULT_NOTIFICATION, notification.build());
         } catch (SecurityException ignored) {
             // The result remains in craft.db when notification permission is denied.
         }

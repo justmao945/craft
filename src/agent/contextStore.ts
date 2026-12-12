@@ -1,4 +1,4 @@
-import { generalStore, giftStore } from '../native'
+import { generalStore, appStore } from '../native'
 
 /** Restorable working context; tail events are used only by the assistant's event-sourced store. */
 export interface ModelContextState {
@@ -7,7 +7,7 @@ export interface ModelContextState {
   tail: string[]
 }
 
-/** Same compaction/image policy above; only persistence differs between assistant and Gift work. */
+/** Same compaction/image policy above; only persistence differs between assistant and App work. */
 export interface ModelContextStore {
   load(): Promise<ModelContextState>
   save(jsonl: string, lastSeq: number): Promise<void>
@@ -24,14 +24,14 @@ export const assistantContextStore: ModelContextStore = {
   },
 }
 
-/** Gift work: one compacted JSONL working context, with no independent UI conversation. */
-export function giftContextStore(giftId: string): ModelContextStore {
+/** App work: one compacted JSONL working context, with no independent UI conversation. */
+export function appContextStore(appId: string): ModelContextStore {
   return {
     async load(): Promise<ModelContextState> {
-      return { jsonl: await giftStore.getModelContext(giftId), lastSeq: 0, tail: [] }
+      return { jsonl: await appStore.getModelContext(appId), lastSeq: 0, tail: [] }
     },
     async save(jsonl: string): Promise<void> {
-      await giftStore.saveModelContext(giftId, jsonl)
+      await appStore.saveModelContext(appId, jsonl)
     },
   }
 }

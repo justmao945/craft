@@ -9,7 +9,7 @@ import java.util.List;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Live workspace source files: the general workspace, and each Gift's directory in SourceRepo. */
+/** Live workspace source files: the general workspace, and each App's directory in SourceRepo. */
 final class WorkspaceFiles {
     private final CraftStore store;
 
@@ -17,27 +17,27 @@ final class WorkspaceFiles {
         this.store = store;
     }
 
-    public JSONObject workspaceFiles(String giftId) throws IOException, JSONException {
-        store.registry.requireGift(giftId);
+    public JSONObject workspaceFiles(String appId) throws IOException, JSONException {
+        store.registry.requireApp(appId);
         JSONObject files = new JSONObject();
-        File workspace = workspaceDir(giftId);
+        File workspace = workspaceDir(appId);
         StoreIo.collectFiles(workspace, "", files);
         return files;
     }
 
-    public List<String> listWorkspaceFiles(String giftId) throws IOException {
-        store.registry.requireGift(giftId);
-        return listFilesIn(workspaceDir(giftId));
+    public List<String> listWorkspaceFiles(String appId) throws IOException {
+        store.registry.requireApp(appId);
+        return listFilesIn(workspaceDir(appId));
     }
 
-    public String readFile(String giftId, String path) throws IOException {
-        store.registry.requireGift(giftId);
-        return readFileIn(workspaceDir(giftId), path);
+    public String readFile(String appId, String path) throws IOException {
+        store.registry.requireApp(appId);
+        return readFileIn(workspaceDir(appId), path);
     }
 
-    public void writeFile(String giftId, String path, String content) throws IOException {
-        store.registry.requireGift(giftId);
-        writeFileIn(workspaceDir(giftId), path, content);
+    public void writeFile(String appId, String path, String content) throws IOException {
+        store.registry.requireApp(appId);
+        writeFileIn(workspaceDir(appId), path, content);
     }
 
     public List<String> listGeneralFiles() throws IOException {
@@ -72,8 +72,8 @@ final class WorkspaceFiles {
         StoreIo.atomicWriteString(StoreIo.resolveWorkspaceFile(workspace, path), content == null ? "" : content);
     }
 
-    File workspaceDir(String giftId) {
-        return store.sourceRepo.giftDir(giftId);
+    File workspaceDir(String appId) {
+        return store.sourceRepo.appDir(appId);
     }
 
     private File generalWorkspaceDir() {

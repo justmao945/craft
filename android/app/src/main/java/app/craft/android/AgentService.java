@@ -45,6 +45,8 @@ public class AgentService extends Service {
     private static final long HEARTBEAT_MS = 15_000;
     /** The running service; the page pushes live steps through it. */
     private static volatile AgentService active;
+    /** The latest step, including one reported before onStartCommand has made the service active. */
+    private static volatile String pendingStatus = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** The step the page last reported; the heartbeat repeats it with the current time. */
     private String status = "";
@@ -70,10 +72,24 @@ public class AgentService extends Service {
 
     /** A step reported by the page; ignored once the work it belongs to has ended. */
     static void setStatus(String text) {
+        pendingStatus = text == null ? "" : text;
         AgentService service = active;
         if (service == null || !service.foreground) return;
-        service.status = text == null ? "" : text;
+        service.status = pendingStatus;
         service.postWorking();
+    }
+
+    /** Work is over: remove the live step now, while the plugin's short service grace still runs. */
+    static void finish() {
+        pendingStatus = "";
+        AgentService service = active;
+        if (service == null) return;
+        service.foreground = false;
+        service.status = "";
+        service.handler.removeCallbacks(service.heartbeat);
+        ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE);
+        NotificationManagerCompat.from(service).cancel(WORKING_NOTIFICATION);
+        if (service.wakeLock != null && service.wakeLock.isHeld()) service.wakeLock.release();
     }
 
     /** {@code HH:mm · step}: the heartbeat keeps the time fresh, so a frozen process shows a stale one. */
@@ -103,6 +119,9 @@ public class AgentService extends Service {
         }
         String text = intent == null ? null : intent.getStringExtra(EXTRA_TEXT);
         if (text != null) status = text;
+        // JS posts its first real step immediately after starting the service, often before this
+        // callback. The buffered step must win over the generic launch text.
+        if (!pendingStatus.isEmpty()) status = pendingStatus;
         // Nothing restarts the service on its own: the agents it serves live in the WebView, and
         // if the process went, so did they.
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC : 0;
@@ -128,8 +147,9 @@ public class AgentService extends Service {
     @Override
     public void onDestroy() {
         foreground = false;
-        active = null;
+        if (active == this) active = null;
         handler.removeCallbacksAndMessages(null);
+        NotificationManagerCompat.from(this).cancel(WORKING_NOTIFICATION);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
     }
@@ -146,7 +166,7 @@ public class AgentService extends Service {
                 .setContentIntent(open)
                 .setOnlyAlertOnce(working)
                 .setSilent(working)
-                .setShowWhen(false);
+                .setShowWhen(!working);
         if (working) {
             PendingIntent stop = PendingIntent.getService(context, 1, new Intent(context, AgentService.class).setAction(ACTION_STOP),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

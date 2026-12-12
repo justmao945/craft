@@ -27,14 +27,14 @@ final class RepoBridge {
     }
 
     static void adoptUpstream(CraftStore store, PluginCall call) {
-        String giftId = call.getString("giftId");
-        if (giftId == null || giftId.trim().isEmpty()) {
-            call.reject("giftId is required");
+        String appId = call.getString("appId");
+        if (appId == null || appId.trim().isEmpty()) {
+            call.reject("appId is required");
             return;
         }
         try {
-            CraftStore.SnapshotInfo snapshot = store.adoptUpstreamSources(giftId, call.getString("message"));
-            call.resolve(new JSObject().put("snapshot", GiftBridgeSupport.snapshotJson(snapshot)));
+            CraftStore.SnapshotInfo snapshot = store.adoptUpstreamSources(appId, call.getString("message"));
+            call.resolve(new JSObject().put("snapshot", AppBridgeSupport.snapshotJson(snapshot)));
         } catch (Exception e) {
             call.reject("Could not adopt upstream sources: " + e.getMessage(), e);
         }
@@ -48,17 +48,17 @@ final class RepoBridge {
         }
     }
 
-    static void giftChanged(CraftStore store, PluginCall call) {
-        String giftId = call.getString("giftId");
-        if (giftId == null || giftId.trim().isEmpty()) {
-            call.reject("giftId is required");
+    static void appChanged(CraftStore store, PluginCall call) {
+        String appId = call.getString("appId");
+        if (appId == null || appId.trim().isEmpty()) {
+            call.reject("appId is required");
             return;
         }
         try {
-            boolean changed = store.sourceRepoGiftChanged(giftId, call.getString("since"));
+            boolean changed = store.sourceRepoAppChanged(appId, call.getString("since"));
             call.resolve(new JSObject().put("changed", changed));
         } catch (Exception e) {
-            call.reject("Could not compare Gift changes: " + e.getMessage(), e);
+            call.reject("Could not compare App changes: " + e.getMessage(), e);
         }
     }
 

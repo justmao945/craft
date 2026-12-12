@@ -16,8 +16,8 @@ import java.util.List;
 /**
  * Assistant conversation events and the derived model-context snapshot in craft.db.
  *
- * <p>Only assistant events are stored here; a Gift's model working context lives in
- * {@code <giftId>/context.jsonl} and never enters craft.db. One event carries an optional complete
+ * <p>Only assistant events are stored here; an App's model working context lives in
+ * {@code <appId>/context.jsonl} and never enters craft.db. One event carries an optional complete
  * UI message, an optional {@code ModelMessage[]} JSON string, or both. Every event that supplies
  * memory is indexed for long-term search in the same transaction. Events are append-only and
  * ordered by seq.

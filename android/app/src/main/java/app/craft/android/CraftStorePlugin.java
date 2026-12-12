@@ -17,9 +17,9 @@ import java.util.concurrent.Executors;
 
 
 /**
- * Storage bridge for Gifts and assistant state: workspaces, immutable source
+ * Storage bridge for Apps and assistant state: workspaces, immutable source
  * snapshots, immutable builds, draft/release pointers, assistant conversation events and model
- * context, per-Gift model context, general memory and agent configuration.
+ * context, per-App model context, general memory and agent configuration.
  */
 @CapacitorPlugin(name = "CraftStore")
 public class CraftStorePlugin extends Plugin {
@@ -79,93 +79,93 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void listGifts(PluginCall call) {
-        GiftBridge.listGifts(store, call);
+    public void listApps(PluginCall call) {
+        AppBridge.listApps(store, call);
     }
 
     @PluginMethod
-    public void createGift(PluginCall call) {
-        GiftBridge.createGift(store, call);
+    public void createApp(PluginCall call) {
+        AppBridge.createApp(store, call);
     }
 
     @PluginMethod
-    public void installSquareWork(PluginCall call) {
-        GiftBridge.installSquareWork(store, call);
+    public void installStoreWork(PluginCall call) {
+        AppBridge.installStoreWork(store, call);
     }
 
     @PluginMethod
     public void getWorkspace(PluginCall call) {
-        GiftBridge.getWorkspace(store, call);
+        AppBridge.getWorkspace(store, call);
     }
 
     @PluginMethod
     public void listFiles(PluginCall call) {
-        GiftBridge.listFiles(store, call);
+        AppBridge.listFiles(store, call);
     }
 
     @PluginMethod
     public void readFile(PluginCall call) {
-        GiftBridge.readFile(store, call);
+        AppBridge.readFile(store, call);
     }
 
     @PluginMethod
     public void writeFile(PluginCall call) {
-        GiftBridge.writeFile(store, call);
+        AppBridge.writeFile(store, call);
     }
 
     @PluginMethod
     public void listGeneralFiles(PluginCall call) {
-        GiftBridge.listGeneralFiles(store, call);
+        AppBridge.listGeneralFiles(store, call);
     }
 
     @PluginMethod
     public void readGeneralFile(PluginCall call) {
-        GiftBridge.readGeneralFile(store, call);
+        AppBridge.readGeneralFile(store, call);
     }
 
     @PluginMethod
     public void writeGeneralFile(PluginCall call) {
-        GiftBridge.writeGeneralFile(store, call);
+        AppBridge.writeGeneralFile(store, call);
     }
 
     @PluginMethod
     public void createSnapshot(PluginCall call) {
-        GiftBridge.createSnapshot(store, call);
+        AppBridge.createSnapshot(store, call);
     }
 
     @PluginMethod
     public void listSnapshots(PluginCall call) {
-        GiftBridge.listSnapshots(store, call);
+        AppBridge.listSnapshots(store, call);
     }
 
     @PluginMethod
     public void saveBuild(PluginCall call) {
-        GiftBridge.saveBuild(store, call);
+        AppBridge.saveBuild(store, call);
     }
 
     @PluginMethod
     public void publish(PluginCall call) {
-        GiftBridge.publish(store, call);
+        AppBridge.publish(store, call);
     }
 
     @PluginMethod
     public void rollback(PluginCall call) {
-        GiftBridge.rollback(store, call);
+        AppBridge.rollback(store, call);
     }
 
     @PluginMethod
-    public void uninstallGift(PluginCall call) {
-        GiftBridge.uninstallGift(store, call);
+    public void uninstallApp(PluginCall call) {
+        AppBridge.uninstallApp(store, call);
     }
 
     @PluginMethod
     public void deleteWorkspace(PluginCall call) {
-        GiftBridge.deleteWorkspace(store, call);
+        AppBridge.deleteWorkspace(store, call);
     }
 
     @PluginMethod
-    public void restoreSquareWorkspace(PluginCall call) {
-        GiftBridge.restoreSquareWorkspace(store, call);
+    public void restoreStoreWorkspace(PluginCall call) {
+        AppBridge.restoreStoreWorkspace(store, call);
     }
 
     @PluginMethod
@@ -254,8 +254,8 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getSourceRepoGiftChanged(PluginCall call) {
-        repoExecutor.execute(() -> RepoBridge.giftChanged(store, call));
+    public void getSourceRepoAppChanged(PluginCall call) {
+        repoExecutor.execute(() -> RepoBridge.appChanged(store, call));
     }
 
     @PluginMethod
@@ -299,13 +299,13 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getGiftModelContext(PluginCall call) {
-        AssistantBridge.getGiftModelContext(store, call);
+    public void getAppModelContext(PluginCall call) {
+        AssistantBridge.getAppModelContext(store, call);
     }
 
     @PluginMethod
-    public void saveGiftModelContext(PluginCall call) {
-        AssistantBridge.saveGiftModelContext(store, call);
+    public void saveAppModelContext(PluginCall call) {
+        AssistantBridge.saveAppModelContext(store, call);
     }
 
     @PluginMethod

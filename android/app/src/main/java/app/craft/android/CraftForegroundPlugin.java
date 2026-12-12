@@ -43,14 +43,16 @@ public class CraftForegroundPlugin extends Plugin {
     /** What that notification says about the end; the page words it in the user's language. */
     private String doneText;
     private final Runnable release = () -> {
-        if (!resumed && !stoppedFromNotification) {
-            String text = doneText != null ? doneText : getContext().getString(R.string.agent_done);
-            AgentService.createChannels(getContext());
-            NotificationManagerCompat.from(getContext()).notify(DONE_NOTIFICATION, AgentService.notification(getContext(), text, false));
-        }
         doneText = null;
         getContext().stopService(new Intent(getContext(), AgentService.class));
     };
+
+    private void postDone() {
+        if (resumed || stoppedFromNotification) return;
+        String text = doneText != null ? doneText : getContext().getString(R.string.agent_done);
+        AgentService.createChannels(getContext());
+        NotificationManagerCompat.from(getContext()).notify(DONE_NOTIFICATION, AgentService.notification(getContext(), text, false));
+    }
 
     @Override
     public void load() {
@@ -75,6 +77,7 @@ public class CraftForegroundPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         handler.removeCallbacksAndMessages(null);
+        AgentService.stopAction = null;
         getContext().stopService(new Intent(getContext(), AgentService.class));
     }
 
@@ -90,11 +93,14 @@ public class CraftForegroundPlugin extends Plugin {
             }
             started = false;
             doneText = call.getString("done");
+            AgentService.finish();
+            postDone();
             handler.postDelayed(release, GRACE_MS);
             call.resolve();
             return;
         }
         stoppedFromNotification = false;
+        NotificationManagerCompat.from(getContext()).cancel(DONE_NOTIFICATION);
         try {
             Intent intent = new Intent(getContext(), AgentService.class).putExtra(AgentService.EXTRA_TEXT, call.getString("text"));
             ContextCompat.startForegroundService(getContext(), intent);

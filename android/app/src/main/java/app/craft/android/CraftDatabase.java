@@ -8,8 +8,8 @@ import java.io.IOException;
 
 /**
  * The single structured store, {@code Documents/Craft/craft.db}: assistant conversation events,
- * the single assistant model-context snapshot, the general memory FTS index and scheduled tasks/results. Gift development
- * conversations live outside craft.db, in {@code <giftId>/context.jsonl}. Opened lazily; WAL,
+ * the single assistant model-context snapshot, the general memory FTS index and scheduled tasks/results. App development
+ * conversations live outside craft.db, in {@code <appId>/context.jsonl}. Opened lazily; WAL,
  * foreign keys and the schema are applied once per process.
  */
 final class CraftDatabase {

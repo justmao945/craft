@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Gift fills the preview window; native insets keep it clear of the system bars. -->
+<!-- The App fills the preview window; native insets keep it clear of the system bars. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/preview_root"
     android:layout_width="match_parent"

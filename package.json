@@ -2,7 +2,7 @@
   "name": "craft",
   "private": true,
   "version": "0.1.0",
-  "description": "Craft: an on-device Android host that grows its own Gifts (feature modules) with a self-developed coding agent",
+  "description": "Craft: an on-device Android host that grows its own Apps (feature modules) with a self-developed coding agent",
   "type": "module",
   "scripts": {
     "runtime:build": "node scripts/build-runtime.mjs",

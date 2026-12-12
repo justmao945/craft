@@ -21,7 +21,7 @@ function isContextOverflow(error: unknown): boolean {
  * (output/context cap), compact locally (no model call involved) and retry once. Without
  * progress — nothing archivable — the original failure or truncated message stands.
  * A round is one request over unchanged messages, so a lost connection is simply sent again.
- * `general` is the assistant's conversation; a Gift work session is anything else.
+ * `general` is the assistant's conversation; an App work session is anything else.
  * `onCompacted` hears how many model messages a compaction archived.
  */
 export async function requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, control: RequestControl, retry: NetworkRetryHooks, general: boolean, setStatus: (text: string) => void, plan?: string, onCompacted?: (archivedMessages: number) => void): Promise<AssistantMessage> {
@@ -38,7 +38,7 @@ export async function requestWithRecovery(config: AgentConfig, messages: ModelMe
   }
 }
 
-/** Shared assistant/Gift compaction; only the persistence and recall guarantees differ. */
+/** Shared assistant/App compaction; only the persistence and recall guarantees differ. */
 export async function compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force: boolean, general: boolean, setStatus: (text: string) => void, onCompacted?: (archivedMessages: number) => void): Promise<boolean> {
   if (!force && usage.promptTokens < triggerTokens) return false
   const cut = findCompactionCut(messages, RECENT_CHAR_LIMIT)

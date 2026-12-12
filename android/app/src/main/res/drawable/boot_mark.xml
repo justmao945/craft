@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Craft mark on its own: purple rounded square + white blocks glyph.
+<!-- The Craft mark on its own: purple rounded box + white blocks glyph.
      Shared by the system splash icon and the post-splash window background
      so every cold-start phase shows the same mark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

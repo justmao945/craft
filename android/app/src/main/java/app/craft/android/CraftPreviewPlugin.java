@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 
 /**
- * Preview bridge for the native Gift runtime. Dispatches to the MainActivity's WebView on
+ * Preview bridge for the native App runtime. Dispatches to the MainActivity's WebView on
  * the main thread and resolves plugin calls asynchronously from the JS result.
  */
 @CapacitorPlugin(name = "CraftPreview")
@@ -224,22 +224,22 @@ public class CraftPreviewPlugin extends Plugin {
     }
 
     private void openPreview(PluginCall call, String environment) {
-        String giftId = call.getString("giftId");
-        if (giftId == null || giftId.isEmpty()) {
-            call.reject("giftId is required");
+        String appId = call.getString("appId");
+        if (appId == null || appId.isEmpty()) {
+            call.reject("appId is required");
             return;
         }
         CraftStore store = new CraftStore(getContext());
         try {
-            store.requireGift(giftId);
-            store.getBuildFor(giftId, environment);
+            store.requireApp(appId);
+            store.getBuildFor(appId, environment);
         } catch (Exception e) {
             call.reject(e.getMessage(), e);
             return;
         }
         boolean offscreen = call.getBoolean("background") != null && call.getBoolean("background");
         if (!offscreen) {
-            show(call, previewIntent(giftId, environment, call.getString("title")));
+            show(call, previewIntent(appId, environment, call.getString("title")));
             return;
         }
         getBridge().executeOnMainThread(() -> {
@@ -247,7 +247,7 @@ public class CraftPreviewPlugin extends Plugin {
                 destroyBackground();
                 background = new PreviewRenderer(getContext(), new WebView(getContext()), store,
                         this::onBackgroundRendererGone);
-                background.load(giftId, environment);
+                background.load(appId, environment);
                 call.resolve(new JSObject().put("ok", true));
             } catch (Exception e) {
                 call.reject("Could not start background preview: " + e.getMessage(), e);
@@ -255,9 +255,9 @@ public class CraftPreviewPlugin extends Plugin {
         });
     }
 
-    private Intent previewIntent(String giftId, String environment, String title) {
+    private Intent previewIntent(String appId, String environment, String title) {
         Intent intent = new Intent(getContext(), MainActivity.class);
-        intent.putExtra(MainActivity.EXTRA_GIFT_ID, giftId);
+        intent.putExtra(MainActivity.EXTRA_APP_ID, appId);
         intent.putExtra(MainActivity.EXTRA_ENVIRONMENT, environment);
         intent.putExtra(MainActivity.EXTRA_TITLE,
                 title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
@@ -412,7 +412,7 @@ public class CraftPreviewPlugin extends Plugin {
                     ? null : activity.getVisiblePreview();
         }
         if (renderer == null) {
-            call.reject("No preview is available. Build the Gift first or open a preview.");
+            call.reject("No preview is available. Build the App first or open a preview.");
             return null;
         }
         return renderer;

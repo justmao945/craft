@@ -1,10 +1,10 @@
 import { Brain, ChevronDown, FileCode, FilePen, Files, Globe, Hammer, ListTodo, LoaderCircle, Play, Rocket, Smartphone, Square, Terminal, Users, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Conversation } from '../conversations'
-import { currentTask, giftStatus, statusText } from '../giftPresentation'
+import { currentTask, appStatus, statusText } from '../appPresentation'
 import { isMessageKey } from '../i18n'
 import type { Translator } from '../i18n'
-import type { ChatMessage, Gift, WorkStep } from '../types'
+import type { ChatMessage, AppInfo, WorkStep } from '../types'
 import { Markdown } from './Markdown'
 import { PageBack, PageHeader } from './PageHeader'
 import { PlanCard } from './workViews'
@@ -98,18 +98,18 @@ const Entry = memo(function Entry({ entry, live, t }: { entry: Entry; live?: str
 })
 
 /**
- * A Gift work session on its own page: its state and task plan on top, then the story of its runs,
+ * An App work session on its own page: its state and task plan on top, then the story of its runs,
  * each brief, every round of thinking and tool call with the model's text between them, and the
  * report. It follows a running session at its bottom; an idle one opens at its plan.
  */
-export function WorkSessionPage({ conversation, gift, locale, waitingConfirmation, onBack, onRun, t }: {
+export function WorkSessionPage({ conversation, app, locale, waitingConfirmation, onBack, onRun, t }: {
   conversation: Conversation
-  gift: Gift
+  app: AppInfo
   locale: string
   /** The assistant's chat is showing a question; a session inside a publish call is waiting for that answer. */
   waitingConfirmation: boolean
   onBack: () => void
-  /** Runs the Gift's newest build; absent while it has none. */
+  /** Runs the App's newest build; absent while it has none. */
   onRun?: () => void
   t: Translator
 }) {
@@ -160,9 +160,9 @@ export function WorkSessionPage({ conversation, gift, locale, waitingConfirmatio
     if (pinned.current && element) element.scrollTop = element.scrollHeight
   })
 
-  const status = giftStatus(gift, t, locale)
+  const status = appStatus(app, t, locale)
   return <main className="screen session-page">
-    <PageHeader title={gift.name} subtitle={`${status.text} · ${status.detail}`} leading={<PageBack label={t('page.back')} onClick={onBack} />}
+    <PageHeader title={app.name} subtitle={`${status.text} · ${status.detail}`} leading={<PageBack label={t('page.back')} onClick={onBack} />}
       trailing={busy
         ? <button className="round-icon" aria-label={t('chat.stop')} onClick={() => conversation.stop()}><Square size={14} fill="currentColor" /></button>
         : onRun && <button className="round-icon" aria-label={t('match.open')} onClick={onRun}><Play size={16} /></button>} />

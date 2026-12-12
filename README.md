@@ -2,7 +2,7 @@
 
 **Put personal agents, apps, and information access back in individual hands.**
 
-Craft is an open-source personal agent for Android. Talk to it directly to create your own tools, workflows, and app modules—called **Gifts** in Craft.
+Craft is an open-source personal agent for Android. Talk to it directly to create your own tools, workflows, and app modules—called **Apps** in Craft.
 
 ## Why Craft
 
@@ -17,10 +17,10 @@ Craft is not another closed platform. It is a starting point for software that i
 - Chat with your assistant, search for information, and use images and voice.
 - Create personal tools for focus, budgeting, habits, travel, vocabulary, and more—starting with a sentence.
 - Let the agent keep building in the background and report back in the conversation.
-- Test Gifts in a real preview and keep Drafts, Releases, and version history.
-- Inspect, modify, and share the source code of your Gifts.
+- Test Apps in a real preview and keep Drafts, Releases, and version history.
+- Inspect, modify, and share the source code of your Apps.
 
-Gifts are app modules that run inside Craft, not standalone APKs. All sources live in one git repository on the device (a clone of the [gifts repository](https://github.com/justmao945/gifts)): each Gift is a directory, installing compiles it on device, and the Square syncs with upstream. Your own Gifts live in the same repository and can be pushed to your own fork; anyone can contribute a Gift upstream with a single pull request.
+Apps are app modules that run inside Craft, not standalone APKs. All sources live in one git repository on the device (a clone of the [Craft repository](https://github.com/justmao945/craft), with each App Store app under `apps/<id>/`): installing compiles an app on device, and the App Store syncs with upstream. Anyone can contribute an app upstream with a single pull request.
 
 ## Getting Started
 
@@ -31,10 +31,10 @@ Gifts are app modules that run inside Craft, not standalone APKs. All sources li
 
 ## Data and Boundaries
 
-- Conversations, Gift source code, builds, and version history are stored on your device in `Documents/Craft`.
+- Conversations, app source code, builds, and version history are stored on your device in `Documents/Craft`.
 - Your API key is encrypted with Android Keystore.
 - Model inference, web search, and image uploads currently use DeepSeek; they are not processed locally.
-- Gifts have isolated data, and the assistant's memory does not belong to any Gift.
+- Apps have isolated data, and the assistant's memory does not belong to any app.
 
 ## Long-Term Direction
 
@@ -55,4 +55,4 @@ npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
 
-See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions. To add or improve a Square Gift, contribute to [justmao945/gifts](https://github.com/justmao945/gifts).
+See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions. To add or improve an App Store app, contribute to [justmao945/craft](https://github.com/justmao945/craft).

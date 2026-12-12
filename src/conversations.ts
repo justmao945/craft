@@ -1,16 +1,16 @@
 import { AgentRuntime } from './agent/AgentRuntime'
-import type { AgentEvent, AgentHooks, ConfirmationKind, GiftRemoval, WorkAction, WorkSessionResult } from './agent/contracts'
+import type { AgentEvent, AgentHooks, ConfirmationKind, AppRemoval, WorkAction, WorkSessionResult } from './agent/contracts'
 import { COMPACTION_DIVIDER_TEXT } from './agent/context'
 import type { ModelMessage } from './agent/context'
 import { memoryForModels } from './agent/memory'
-import { assistantContextStore, giftContextStore } from './agent/contextStore'
+import { assistantContextStore, appContextStore } from './agent/contextStore'
 import type { ModelContextStore } from './agent/contextStore'
 import { generalStore, preview } from './native'
-import type { ChatMessage, Gift, TodoItem, WorkStep } from './types'
+import type { ChatMessage, AppInfo, TodoItem, WorkStep } from './types'
 import { readTodo, writeTodo } from './agent/plan'
 
 export const GENERAL_KEY = '__general__'
-export const NEW_GIFT_KEY = '__new__'
+export const NEW_APP_KEY = '__new__'
 
 /** The development process serves the progress page only; a long session keeps its newest steps. */
 const STEP_LIMIT = 400
@@ -22,24 +22,24 @@ export interface Confirmation {
   resolve: (approved: boolean) => void
 }
 
-/** What the app does when an agent created or changed a Gift. */
+/** What the app does when an agent created or changed an App. */
 export interface ConversationHost {
-  giftsChanged(): Promise<void>
-  /** Starts, queues, inspects or stops a persistent Gift work session without leaving the assistant. */
-  work(action: WorkAction, brief: string | undefined, gift: Gift | undefined): Promise<WorkSessionResult>
-  /** Removes a layer of a Gift the user approved; rejects while that Gift's conversation is still working. */
-  manageGift(gift: Gift, layer: GiftRemoval): Promise<void>
+  appsChanged(): Promise<void>
+  /** Starts, queues, inspects or stops a persistent App work session without leaving the assistant. */
+  work(action: WorkAction, brief: string | undefined, app: AppInfo | undefined): Promise<WorkSessionResult>
+  /** Removes a layer of an App the user approved; rejects while that App's conversation is still working. */
+  manageApp(app: AppInfo, layer: AppRemoval): Promise<void>
 }
 
 /**
- * One conversation with its agent: the general chat, a Gift not created yet, or a Gift.
+ * One conversation with its agent: the general chat, an App not created yet, or an App.
  * State lives here rather than in the app component, so an agent keeps working and
  * recording into its own conversation while the user is elsewhere in the app.
  */
 export class Conversation {
   /** Changes with every update; the value React subscribes to. */
   revision = 0
-  gift: Gift | undefined
+  app: AppInfo | undefined
   messages: ChatMessage[] = []
   hasOlder = false
   loadingOlder = false
@@ -48,7 +48,7 @@ export class Conversation {
   todos: TodoItem[] = []
   /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
   liveText = ''
-  /** The development process of a Gift work session, oldest first: each round, remark and tool call. */
+  /** The development process of an App work session, oldest first: each round, remark and tool call. */
   steps: WorkStep[] = []
   /** Reasoning streamed so far in the running model round; live in the progress page, never persisted. */
   liveReasoning = ''
@@ -88,22 +88,22 @@ export class Conversation {
       },
     onEvent: (event) => this.handleEvent(event),
     onCompacted: (count) => {
-      // Only the assistant's chat has a transcript; a Gift session keeps no UI history.
+      // Only the assistant's chat has a transcript; an App session keeps no UI history.
       if (this.isGeneral) this.append('status', `${COMPACTION_DIVIDER_TEXT}:${count}`)
     },
-    onGiftsChanged: async () => {
-      await this.owner.giftsChanged()
+    onAppsChanged: async () => {
+      await this.owner.appsChanged()
     },
-    onGiftSelected: async (gift) => {
+    onAppSelected: async (app) => {
       const previousKey = this.key
-      this.gift = gift
-      this.contextStore = giftContextStore(gift.id)
+      this.app = app
+      this.contextStore = appContextStore(app.id)
       if (this.todos.length) {
         await writeTodo(this.key, this.todos)
         await writeTodo(previousKey, [])
       }
-      this.owner.bound(this, gift)
-      this.owner.general().showWork(gift)
+      this.owner.bound(this, app)
+      this.owner.general().showWork(app)
       this.emit()
     },
     confirm: (action, kind) => this.isGeneral
@@ -117,34 +117,34 @@ export class Conversation {
       this.todos = items
       this.emit()
     },
-    onWork: (action, brief, gift) => this.owner.work(action, brief, gift),
-    onWorkOpened: (gift) => this.owner.general().showWork(gift),
-    onManageGift: (gift, layer) => this.owner.manageGift(gift, layer),
+    onWork: (action, brief, app) => this.owner.work(action, brief, app),
+    onWorkOpened: (app) => this.owner.general().showWork(app),
+    onManageApp: (app, layer) => this.owner.manageApp(app, layer),
   }
 
   constructor(
-    /** GENERAL_KEY or NEW_GIFT_KEY for as long as no Gift is bound. */
+    /** GENERAL_KEY or NEW_APP_KEY for as long as no App is bound. */
     private unboundKey: string,
-    gift: Gift | undefined,
+    app: AppInfo | undefined,
     private readonly owner: Conversations,
   ) {
-    this.gift = gift
-    this.contextStore = gift ? giftContextStore(gift.id) : unboundKey === GENERAL_KEY ? assistantContextStore : undefined
+    this.app = app
+    this.contextStore = app ? appContextStore(app.id) : unboundKey === GENERAL_KEY ? assistantContextStore : undefined
   }
 
   get key(): string {
-    return this.gift?.id ?? this.unboundKey
+    return this.app?.id ?? this.unboundKey
   }
 
   get isGeneral(): boolean {
-    return !this.gift && this.unboundKey === GENERAL_KEY
+    return !this.app && this.unboundKey === GENERAL_KEY
   }
 
   get isNew(): boolean {
-    return !this.gift && this.unboundKey === NEW_GIFT_KEY
+    return !this.app && this.unboundKey === NEW_APP_KEY
   }
 
-  /** Only the assistant has persisted UI messages; Gift work reports live in the assistant chat. */
+  /** Only the assistant has persisted UI messages; App work reports live in the assistant chat. */
   load(): Promise<void> {
     this.history ??= (async () => {
       this.todos = await readTodo(this.key)
@@ -187,7 +187,7 @@ export class Conversation {
     return this.outbox.length
   }
 
-  /** Post without awaiting the model. The Gift id remains the durable address across app restarts. */
+  /** Post without awaiting the model. The App id remains the durable address across app restarts. */
   post(prompt: string): Pick<WorkSessionResult, 'accepted' | 'status' | 'queued'> {
     const queued = this.busy || this.outbox.length > 0
     this.outbox.push(prompt)
@@ -196,13 +196,13 @@ export class Conversation {
   }
 
   /** A background session completed: show its report now and make it visible to the next model round. */
-  async receiveWorkReport(gift: Gift, report: string): Promise<void> {
+  async receiveWorkReport(app: AppInfo, report: string): Promise<void> {
     await this.load()
     const agent = await this.agent()
-    const models: ModelMessage[] = [{ role: 'user', content: `[Asynchronous work report from Gift "${gift.name}" (id: ${gift.id})]\n${report}` }]
+    const models: ModelMessage[] = [{ role: 'user', content: `[Asynchronous work report from App "${app.name}" (id: ${app.id})]\n${report}` }]
     const seq = await this.handleEvent({
       id: crypto.randomUUID(), models,
-      ui: { role: 'assistant', text: `**${gift.name} · Gift work report**\n\n${report}` },
+      ui: { role: 'assistant', text: `**${app.name} · App work report**\n\n${report}` },
     })
     await agent.acceptExternalMessage(models, seq)
   }
@@ -232,7 +232,7 @@ export class Conversation {
       this.liveReasoning = ''
       this.status = ''
       this.emit()
-      if (!this.isGeneral && this.gift) this.owner.workFinished(this.gift)
+      if (!this.isGeneral && this.app) this.owner.workFinished(this.app)
     }
   }
 
@@ -271,10 +271,10 @@ export class Conversation {
     this.emit()
   }
 
-  /** Shows a Gift the assistant or a work session opened as a card; the model never sees it. */
-  showWork(gift: Gift): void {
-    void this.handleEvent({ id: crypto.randomUUID(), ui: { role: 'work', text: '', giftId: gift.id } })
-      .catch((error: unknown) => console.error('Could not persist Gift card', error))
+  /** Shows an App the assistant or a work session opened as a card; the model never sees it. */
+  showWork(app: AppInfo): void {
+    void this.handleEvent({ id: crypto.randomUUID(), ui: { role: 'work', text: '', appId: app.id } })
+      .catch((error: unknown) => console.error('Could not persist App card', error))
   }
 
   private async handleEvent(event: AgentEvent): Promise<number> {
@@ -298,7 +298,7 @@ export class Conversation {
   }
 
   private persistEvent(event: AgentEvent, message?: ChatMessage): Promise<number> {
-    // Gift work has ephemeral UI state only; its model working set is checkpointed as JSONL.
+    // App work has ephemeral UI state only; its model working set is checkpointed as JSONL.
     if (!this.isGeneral) return Promise.resolve(0)
     const memory = event.models?.length ? memoryForModels(event.models) : undefined
     let seq = 0
@@ -317,7 +317,7 @@ export class Conversation {
   }
 
 
-  /** A deleted Gift takes its conversation with it; a pending question counts as declined. */
+  /** A deleted App takes its conversation with it; a pending question counts as declined. */
   discard(): void {
     this.stop()
     this.resolveConfirmation(false)
@@ -349,7 +349,7 @@ export class Conversation {
   private agent(): Promise<AgentRuntime> {
     this.runtimeReady ??= (async () => {
       await this.load()
-      const runtime = new AgentRuntime(this.hooks, this.gift, this.gift || this.isNew ? 'gift' : 'general')
+      const runtime = new AgentRuntime(this.hooks, this.app, this.app || this.isNew ? 'app' : 'general')
       if (this.contextStore) {
         const context = await this.contextStore.load()
         runtime.restoreContext(context.jsonl, context.lastSeq, context.tail)
@@ -378,9 +378,9 @@ export class Conversations {
   private host: ConversationHost | undefined
 
   /** The step to show while work runs out of sight: the assistant's first, then any session's. */
-  get liveStatus(): string {
+    get liveStatus(): string {
     const general = this.items.get(GENERAL_KEY)
-    if (general?.busy) return general.status
+    if (general?.busy && general.status) return general.status
     for (const item of this.items.values()) if (item.busy && item.status) return item.status
     return ''
   }
@@ -405,15 +405,15 @@ export class Conversations {
     return this.items.get(GENERAL_KEY) ?? this.create(GENERAL_KEY)
   }
 
-  forGift(gift: Gift): Conversation {
-    return this.items.get(gift.id) ?? this.create(undefined, gift)
+  forApp(app: AppInfo): Conversation {
+    return this.items.get(app.id) ?? this.create(undefined, app)
   }
 
-  /** The conversation of a Gift that is not created yet. One that is still working is kept. */
+  /** The conversation of an App that is not created yet. One that is still working is kept. */
   fresh(): Conversation {
-    const current = this.items.get(NEW_GIFT_KEY)
+    const current = this.items.get(NEW_APP_KEY)
     if (current?.busy) return current
-    return this.create(NEW_GIFT_KEY)
+    return this.create(NEW_APP_KEY)
   }
 
   remove(key: string): void {
@@ -423,25 +423,25 @@ export class Conversations {
     this.changed()
   }
 
-  /** The agent of `conversation` created its Gift: the conversation now lives under the Gift's id. */
-  bound(conversation: Conversation, gift: Gift): void {
+  /** The agent of `conversation` created its App: the conversation now lives under the App's id. */
+  bound(conversation: Conversation, app: AppInfo): void {
     for (const [current, item] of this.items) {
       if (item === conversation) this.items.delete(current)
     }
-    this.items.set(gift.id, conversation)
+    this.items.set(app.id, conversation)
   }
 
-  giftsChanged(): Promise<void> {
-    return this.host?.giftsChanged() ?? Promise.resolve()
+  appsChanged(): Promise<void> {
+    return this.host?.appsChanged() ?? Promise.resolve()
   }
 
-  work(action: WorkAction, brief: string | undefined, gift: Gift | undefined): Promise<WorkSessionResult> {
-    return this.host?.work(action, brief, gift) ?? Promise.resolve({ accepted: false, status: 'idle' })
+  work(action: WorkAction, brief: string | undefined, app: AppInfo | undefined): Promise<WorkSessionResult> {
+    return this.host?.work(action, brief, app) ?? Promise.resolve({ accepted: false, status: 'idle' })
   }
 
   /** Completion is an event, not the return value of work start/send. */
-  workFinished(gift: Gift): void {
-    const conversation = this.peek(gift.id)
+  workFinished(app: AppInfo): void {
+    const conversation = this.peek(app.id)
     const report = conversation?.messages.slice().reverse().find((message) => message.role === 'assistant')?.text
     if (!report || !conversation) return
     const todos = conversation.todos
@@ -451,13 +451,13 @@ export class Conversations {
       : ''
     const general = this.general()
     general.showStatus('')
-    this.reportDelivery = this.reportDelivery.then(() => general.receiveWorkReport(gift, report + progress)).catch((error: unknown) => {
-      general.append('assistant', `Could not deliver ${gift.name}'s work report: ${error instanceof Error ? error.message : String(error)}`)
+    this.reportDelivery = this.reportDelivery.then(() => general.receiveWorkReport(app, report + progress)).catch((error: unknown) => {
+      general.append('assistant', `Could not deliver ${app.name}'s work report: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
-  manageGift(gift: Gift, layer: GiftRemoval): Promise<void> {
-    return this.host?.manageGift(gift, layer) ?? Promise.reject(new Error('Gifts cannot be managed from this conversation'))
+  manageApp(app: AppInfo, layer: AppRemoval): Promise<void> {
+    return this.host?.manageApp(app, layer) ?? Promise.reject(new Error('Apps cannot be managed from this conversation'))
   }
 
   /** Stopping the assistant also stops every work session it is supervising. */
@@ -474,8 +474,8 @@ export class Conversations {
     return busy > (this.items.get(GENERAL_KEY)?.confirmation ? 1 : 0)
   }
 
-  private create(unboundKey?: string, gift?: Gift): Conversation {
-    const conversation = new Conversation(unboundKey ?? NEW_GIFT_KEY, gift, this)
+  private create(unboundKey?: string, app?: AppInfo): Conversation {
+    const conversation = new Conversation(unboundKey ?? NEW_APP_KEY, app, this)
     this.items.set(conversation.key, conversation)
     return conversation
   }

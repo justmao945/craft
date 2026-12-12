@@ -8,6 +8,9 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  /* Android writes these from real WindowInsets; WebView's CSS safe-area env() stays zero. */
+  --system-inset-top: 0px;
+  --system-inset-bottom: 0px;
   --desk: #eceef4;
   --bg: #f8f9fc;
   --surface: #ffffff;
@@ -40,7 +43,7 @@
   --idle: #e2e4eb;
   --idle-ink: #fafbfc;
   --glass: rgba(248, 249, 252, .94);
-  --menu-bg: rgba(255, 255, 255, .98);
+  --menu-bg: rgba(255, 255, 255, .76);
   --scrim: rgba(23, 24, 32, .38);
   --toast-bg: #252630;
   --toast-ink: #ffffff;
@@ -51,6 +54,10 @@
   --shadow-raised: 0 5px 20px rgba(31, 33, 48, .06);
   --shadow-float: 0 16px 45px rgba(24, 25, 36, .16);
   --edge-shadow: -10px 0 24px rgba(24, 25, 36, .1);
+  /* Chat and development panes veil their wallpaper so text keeps its contrast. */
+  --pane-veil: rgba(248, 249, 252, .8);
+  /* The desktop keeps its wallpaper visible; only the status and search areas get a scrim. */
+  --desktop-veil: linear-gradient(180deg, rgba(9, 11, 22, .22), rgba(9, 11, 22, 0) 24%, rgba(9, 11, 22, 0) 68%, rgba(9, 11, 22, .3));
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -86,7 +93,7 @@
     --idle: #2e2f39;
     --idle-ink: #5b5e6b;
     --glass: rgba(16, 17, 22, .94);
-    --menu-bg: rgba(30, 31, 39, .98);
+    --menu-bg: rgba(30, 31, 39, .72);
     --scrim: rgba(0, 0, 0, .6);
     --toast-bg: #e9e9ef;
     --toast-ink: #17181d;
@@ -97,6 +104,7 @@
     --shadow-raised: 0 5px 20px rgba(0, 0, 0, .35);
     --shadow-float: 0 16px 45px rgba(0, 0, 0, .5);
     --edge-shadow: -10px 0 24px rgba(0, 0, 0, .45);
+    --pane-veil: rgba(16, 17, 22, .76);
   }
   .tone-mint { --tone-bg: #1d3326; --tone-ink: #8fd6a6; }
   .tone-blue { --tone-bg: #1f2b3d; --tone-ink: #9fbfe6; }
@@ -105,14 +113,16 @@
   .tone-yellow { --tone-bg: #38321b; --tone-ink: #dccb84; }
   .tone-cyan { --tone-bg: #1c3434; --tone-ink: #8fd0d0; }
 }
-.tone-mint { --tone-bg: #e5f0e7; --tone-ink: #39704f; }
-.tone-blue { --tone-bg: #e9eef6; --tone-ink: #526f94; }
-.tone-orange { --tone-bg: #f5ecdf; --tone-ink: #9b6e3c; }
-.tone-lavender { --tone-bg: #eeeaf5; --tone-ink: #776795; }
-.tone-yellow { --tone-bg: #f6f0d9; --tone-ink: #958039; }
-.tone-cyan { --tone-bg: #e3f1f1; --tone-ink: #3c7a7b; }
-/* The composer's action tiles take their colour from the theme tokens, as the work tones do from theirs. */
-.tone-accent { --tone-bg: var(--accent-soft); --tone-ink: var(--accent-ink); }
+/* Simple iOS-like vertical materials, identical in light and dark themes. */
+.tone-mint { --tone-bg: #e5f0e7; --tone-ink: #39704f; --icon-a: #63cc82; --icon-b: #34a853; }
+.tone-blue { --tone-bg: #e9eef6; --tone-ink: #526f94; --icon-a: #55a7ff; --icon-b: #087ff5; }
+.tone-orange { --tone-bg: #f5ecdf; --tone-ink: #9b6e3c; --icon-a: #ffad42; --icon-b: #ff8a00; }
+.tone-lavender { --tone-bg: #eeeaf5; --tone-ink: #776795; --icon-a: #b57edc; --icon-b: #8955c8; }
+.tone-yellow { --tone-bg: #f6f0d9; --tone-ink: #958039; --icon-a: #ffd60a; --icon-b: #f2b90c; --icon-ink: #5c4700; }
+.tone-cyan { --tone-bg: #e3f1f1; --tone-ink: #3c7a7b; --icon-a: #62c7df; --icon-b: #2ba4c6; }
+.tone-accent { --tone-bg: var(--accent-soft); --tone-ink: var(--accent-ink); --icon-a: #8f88ff; --icon-b: #5b55e7; }
+.tone-store { --icon-a: #42a5f5; --icon-b: #007aff; }
+.tone-settings { --icon-a: #ffffff; --icon-b: #d9dde3; --icon-ink: #62636a; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -123,9 +133,9 @@ button:disabled { cursor: default; opacity: .45; }
 button, input, textarea { outline: none; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 ::selection { background: var(--selection); }
-.app-shell { --drawer-w: min(280px, 76vw); position: relative; display: flex; width: 100%; max-width: 720px; height: 100dvh; margin: 0 auto; flex-direction: column; overflow: hidden; background: var(--bg); touch-action: pan-y; }
-.screen { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-/* Mirrored drawer and chat motion lives with the drawer components in drawers.css. */
+.app-shell { position: relative; display: flex; width: 100%; max-width: 720px; height: 100dvh; margin: 0 auto; flex-direction: column; overflow: hidden; background: var(--bg); touch-action: pan-y; }
+.screen { position: relative; z-index: 1; display: flex; min-height: 0; flex: 1; flex-direction: column; }
+/* Mirrored launcher and chat motion lives with the launcher components in launcher.css. */
 .craft-mark { display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); box-shadow: 0 5px 14px rgba(91, 85, 231, .18); }
 .craft-mark.normal { width: 32px; height: 32px; }
 .craft-mark.normal svg { width: 18px; height: 18px; }
@@ -155,7 +165,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 /* Page header: leading control (menu or back), centered title, trailing controls. Both side columns
    share one width, so the title stays centered whichever controls are shown. No rule under it: the
    header blends into the page, and its glass only catches content that scrolls beneath. */
-.page-header { z-index: 10; display: grid; flex: 0 0 auto; grid-template-columns: 88px minmax(0, 1fr) 88px; align-items: center; background: var(--glass); padding: max(8px, env(safe-area-inset-top)) 10px 8px; backdrop-filter: blur(18px); }
+.page-header { z-index: 10; display: grid; flex: 0 0 auto; grid-template-columns: 88px minmax(0, 1fr) 88px; align-items: center; background: var(--glass); padding: calc(var(--system-inset-top) + 8px) 10px 8px; backdrop-filter: blur(18px); }
 .page-header-copy { display: grid; min-width: 0; justify-items: center; gap: 2px; }
 .page-header-copy h1 { max-width: 100%; overflow: hidden; margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .page-header-copy small { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
@@ -263,11 +273,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .confirmation-actions button { border: 0; border-radius: 10px; background: transparent; padding: 9px 13px; font-size: 13px; }
 .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); padding: 11px 17px; box-shadow: 0 4px 12px rgba(91, 85, 231, .16); font-size: 14px; font-weight: 600; }
 .primary-button:active { background: var(--accent-pressed); transform: translateY(1px); }
-.composer-area { flex: 0 0 auto; padding: 10px 14px 12px; background: var(--bg); }
-.composer { position: relative; display: flex; align-items: flex-end; gap: 4px; border: 1px solid var(--line-strong); border-radius: 24px; background: var(--surface); padding: 6px; box-shadow: var(--shadow-raised); }
+.composer-area { flex: 0 0 auto; padding: 10px 14px calc(var(--system-inset-bottom) + 12px); background: transparent; }
+.composer { position: relative; display: flex; align-items: flex-end; gap: 4px; border: 1px solid color-mix(in srgb, var(--surface) 34%, transparent); border-radius: 24px; background: color-mix(in srgb, var(--surface) 38%, transparent); padding: 6px; box-shadow: 0 6px 24px rgba(9, 11, 22, .12); backdrop-filter: blur(24px) saturate(1.3); }
 /* While the capped text scrolls, the line at the top edge is cut in half; this surface fade makes
  * it read as content continuing under the edge instead of a broken line. */
-.composer::after { content: ''; position: absolute; top: 1px; left: 1px; right: 1px; height: 16px; border-radius: 23px 23px 0 0; background: linear-gradient(var(--surface), transparent); pointer-events: none; opacity: 0; transition: opacity .12s; }
+.composer::after { content: ''; position: absolute; top: 1px; left: 1px; right: 1px; height: 16px; border-radius: 23px 23px 0 0; background: linear-gradient(color-mix(in srgb, var(--surface) 38%, transparent), transparent); pointer-events: none; opacity: 0; transition: opacity .12s; }
 .composer:has(textarea[data-scrollable='true'])::after { opacity: 1; }
 .composer:focus-within { border-color: var(--focus); box-shadow: 0 5px 22px rgba(91, 85, 231, .1); }
 .composer-input { position: relative; display: flex; min-width: 0; flex: 1; }
@@ -311,7 +321,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .match small { color: var(--muted); font-size: 11px; }
 .match > svg { flex: 0 0 auto; color: var(--accent-ink); }
 /* Home welcome and chat suggestions */
-/* A Gift the chat opened, kept in the conversation as a card: its state, and a run when tapped */
+/* An App the chat opened, kept in the conversation as a card: its state, and a run when tapped */
 .work-card { display: flex; width: 100%; align-items: center; gap: 11px; margin: 4px 0 26px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 12px 12px 12px 13px; box-shadow: var(--shadow); text-align: left; }
 button.work-card:active { border-color: var(--notice-line); background: var(--notice-bg); }
 .work-card > svg { flex: 0 0 auto; color: var(--ink-3); }
@@ -319,12 +329,12 @@ button.work-card:active { border-color: var(--notice-line); background: var(--no
 .work-card-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
 .work-card-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .work-card-copy .row-working { justify-content: flex-start; font-size: 11px; }
-.work-card .gift-state { font-size: 12px; }
+.work-card .app-state { font-size: 12px; }
 /* A status under a name: a dot in the state's colour, the state, and the date that belongs to it */
-.gift-state { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.gift-state i { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--dot-pending); }
-.gift-state.state-published i { background: var(--dot-published); }
-.gift-state span { min-width: 0; overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; }
+.app-state { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.app-state i { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--dot-pending); }
+.app-state.state-published i { background: var(--dot-published); }
+.app-state span { min-width: 0; overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; }
 /* A conversation whose agent keeps working while its screen is closed */
 .row-working { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 5px; overflow: hidden; color: var(--accent-ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .row-working svg, .row-working i { flex: 0 0 auto; }
@@ -338,13 +348,13 @@ button.drawer-row:active { background: var(--accent-soft); }
 .drawer-row-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .drawer-row-copy strong { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-row-copy .row-working { justify-content: flex-start; font-size: 11px; }
-/* Repository installs and settings use the same desktop tiles as installed Gifts. */
-.toast { position: fixed; z-index: 70; bottom: 118px; left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 11px 17px; color: var(--toast-ink); box-shadow: var(--shadow-raised); font-size: 12px; text-align: center; transform: translateX(-50%); }
+/* Repository installs and settings use the same desktop tiles as installed Apps. */
+.toast { position: fixed; z-index: 70; bottom: calc(var(--system-inset-bottom) + 118px); left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 11px 17px; color: var(--toast-ink); box-shadow: var(--shadow-raised); font-size: 12px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
 
 /* Model settings */
 .settings-page { background: var(--bg); }
-.settings-page-content { min-height: 0; flex: 1; overflow-y: auto; padding: 18px 18px max(28px, env(safe-area-inset-bottom)); }
+.settings-page-content { min-height: 0; flex: 1; overflow-y: auto; padding: 18px 18px calc(var(--system-inset-bottom) + 28px); }
 .settings-form { display: grid; width: 100%; max-width: 560px; gap: 24px; margin: 0 auto; }
 .settings-group-title { margin: 0 0 10px 4px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
 .settings-card { overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 16px; }
@@ -365,7 +375,7 @@ button.drawer-row:active { background: var(--accent-soft); }
 .model-picker-trigger:focus-visible { border-color: var(--focus); outline: 0; box-shadow: 0 0 0 3px var(--accent-soft); }
 .model-sheet-layer { position: fixed; z-index: 40; inset: 0; display: grid; align-items: end; justify-items: center; }
 .model-sheet-backdrop { position: absolute; inset: 0; background: rgba(10, 11, 16, .46); }
-.model-sheet { position: relative; width: 100%; max-width: 560px; border-radius: 22px 22px 0 0; background: var(--surface); padding: 14px 12px max(16px, env(safe-area-inset-bottom)); box-shadow: 0 -14px 44px rgba(9, 10, 18, .32); }
+.model-sheet { position: relative; width: 100%; max-width: 560px; border-radius: 22px 22px 0 0; background: var(--surface); padding: 14px 12px calc(var(--system-inset-bottom) + 16px); box-shadow: 0 -14px 44px rgba(9, 10, 18, .32); }
 .model-sheet-title { margin: 2px 6px 10px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .model-sheet-option { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; border: 0; border-radius: 14px; background: transparent; padding: 10px 12px; text-align: left; }
 .model-sheet-option[aria-selected="true"] { background: var(--accent-soft); }
@@ -404,34 +414,6 @@ button.drawer-row:active { background: var(--accent-soft); }
 .save-button { display: flex; height: 52px; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on-accent); box-shadow: 0 5px 14px rgba(91, 85, 231, .16); font-size: 14px; font-weight: 650; }
 .save-button:active { background: var(--accent-pressed); transform: translateY(1px); }
 .save-button:disabled { opacity: .6; }
-.github-connect-card { display: grid; justify-items: start; gap: 13px; }
-.github-connect-card > svg { color: var(--accent-ink); }
-.github-connect-card > strong { font-size: 16px; }
-.github-connect-card > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
-.github-connect-card .save-button { width: 100%; }
-.github-device-code { display: block; width: 100%; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); padding: 15px; color: var(--accent-ink); font-size: 25px; font-weight: 700; letter-spacing: .12em; text-align: center; }
-.github-copy-code { width: 100%; }
-.github-secondary { display: flex; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 11px; background: transparent; padding: 8px 12px; color: var(--ink-2); font-size: 12px; }
-.github-waiting { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
-.github-loading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px; }
-.github-account { display: flex; align-items: center; gap: 12px; }
-.github-account > div { display: grid; min-width: 0; flex: 1; gap: 4px; }
-.github-account small { color: var(--muted); }
-.github-account > svg { color: var(--dot-published); }
-.github-repository-select { margin-top: 2px; }
-.github-empty { display: grid; gap: 7px; padding: 2px 0 12px; }
-.github-empty strong { font-size: 14px; }
-.github-empty p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.github-manage { width: 100%; margin-top: 12px; }
-.github-refresh { width: 100%; margin-top: 8px; }
-.github-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 16px; }
-.github-actions button { display: flex; height: 44px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 650; }
-.github-actions button:first-child { background: var(--soft); color: var(--ink); }
-.github-actions button:disabled { opacity: .45; }
-.github-branch { display: block; margin-top: 10px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.github-disconnect { min-height: 40px; border: 0; background: transparent; color: var(--muted); font-size: 12px; }
-.github-result { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0; color: var(--dot-published); font-size: 12px; line-height: 1.5; text-align: center; }
-.github-error { margin: 0; white-space: pre-wrap; }
 
 @media (min-width: 721px) {
   .app-shell { border-right: 1px solid var(--line-strong); border-left: 1px solid var(--line-strong); box-shadow: 0 0 55px rgba(28, 30, 43, .06); }

@@ -33,16 +33,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The one source repository, {@code Documents/Craft/gifts/}: every Gift's workspace is its
- * {@code <giftId>/} subdirectory, sources flat inside it (entry {@code main.tsx}). Snapshots are
- * commits that stage only their Gift's path, so several Gifts share the repo without sharing
- * history; builds and pointers live outside the repo in the per-Gift artifact directories.
+ * The one source repository, {@code Documents/Craft/apps/}: every App's workspace is its
+ * {@code <appId>/} subdirectory, sources flat inside it (entry {@code main.tsx}). Snapshots are
+ * commits that stage only their App's path, so several Apps share the repo without sharing
+ * history; builds and pointers live outside the repo in the per-App artifact directories.
  *
  * Remotes: {@code upstream} is the official Craft monorepo, cloned on first sync and only
- * fetched afterwards; local main and the worktree are never merged or rewritten. Gifts live under
- * its top-level {@code gifts/} directory. {@code origin} is the backup repository selected on the
- * GitHub page, written on push only. Square catalog and source reads come from {@code
- * upstream/master}, so a fetch refreshes the Square without touching any workspace. Methods are
+ * fetched afterwards; local main and the worktree are never merged or rewritten. Apps live under
+ * its top-level {@code apps/} directory. {@code origin} is the backup repository selected on the
+ * GitHub page, written on push only. App Store catalog and source reads come from {@code
+ * upstream/master}, so a fetch refreshes the App Store catalog without touching any workspace. Methods are
  * serialized on this SourceRepo, independently of the CraftStore lock.
  */
 final class SourceRepo {
@@ -63,19 +63,19 @@ final class SourceRepo {
     }
 
     File repoDir() {
-        return new File(store.rootDir, "gifts");
+        return new File(store.rootDir, "apps");
     }
 
-    /** Every Gift lives under the repo's gifts/ directory, exactly as upstream does. */
-    static String giftPath(String giftId) {
-        if (!giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
-            throw new IllegalArgumentException("Invalid gift id: " + giftId);
+    /** Every App lives under the repo's apps/ directory, exactly as upstream does. */
+    static String appPath(String appId) {
+        if (!appId.matches(CraftStore.APP_ID_PATTERN)) {
+            throw new IllegalArgumentException("Invalid app id: " + appId);
         }
-        return "gifts/" + giftId;
+        return "apps/" + appId;
     }
 
-    File giftDir(String giftId) {
-        return new File(repoDir(), giftPath(giftId));
+    File appDir(String appId) {
+        return new File(repoDir(), appPath(appId));
     }
 
     Git open() throws IOException {
@@ -83,7 +83,7 @@ final class SourceRepo {
             if (new File(repoDir(), CraftStore.GIT_DIR).isDirectory()) {
                 return Git.open(repoDir());
             }
-            // An empty local repo is valid before the first online sync; the user's own Gifts
+            // An empty local repo is valid before the first online sync; the user's own Apps
             // can be developed offline and backed up to a repository later.
             return Git.init().setDirectory(repoDir()).setInitialBranch(BRANCH).call();
         } catch (GitAPIException e) {
@@ -91,7 +91,7 @@ final class SourceRepo {
         }
     }
 
-    /** A file at the fetched {@code upstream/master}, e.g. gifts/catalog.json or a work's source. */
+    /** A file at the fetched {@code upstream/master}, e.g. apps/catalog.json or a work's source. */
     synchronized String readRepoFile(String path) throws IOException {
         try (Git git = open()) {
             Repository repository = git.getRepository();
@@ -107,7 +107,7 @@ final class SourceRepo {
         }
     }
 
-    /** Every file under one upstream directory (usually a Square work) as {path -> content}. */
+    /** Every file under one upstream directory (usually an App Store work) as {path -> content}. */
     synchronized JSONObject filesIn(String directory) throws IOException, JSONException {
         String prefix = directory.endsWith("/") ? directory.substring(0, directory.length() - 1) : directory;
         String pathPrefix = prefix + "/";
@@ -194,7 +194,7 @@ final class SourceRepo {
                 // A locally initialized (offline-created) repo learns the official remote here.
                 git.remoteAdd().setName(UPSTREAM).setUri(new URIish(OFFICIAL_URL)).call();
             } else if (!OFFICIAL_URL.equals(upstreamUrl)) {
-                // An install that predates the Craft monorepo still points at the old gifts repo.
+                // An install that predates the Craft monorepo still points at the old apps repo.
                 git.remoteSetUrl().setRemoteName(UPSTREAM).setRemoteUri(new URIish(OFFICIAL_URL)).call();
             }
             Ref before = git.getRepository().findRef(UPSTREAM_HEAD);
@@ -226,8 +226,8 @@ final class SourceRepo {
         }
     }
 
-    /** Whether this Gift's {@code upstream/master} sources differ from a previous commit. */
-    synchronized boolean giftChangedFromUpstream(String giftId, String since) throws IOException {
+    /** Whether this App's {@code upstream/master} sources differ from a previous commit. */
+    synchronized boolean appChangedFromUpstream(String appId, String since) throws IOException {
         if (since == null || since.trim().isEmpty()) return true;
         try (Git git = open()) {
             Repository repository = git.getRepository();
@@ -241,9 +241,9 @@ final class SourceRepo {
                 CanonicalTreeParser newTree = new CanonicalTreeParser();
                 newTree.reset(reader, walk.parseCommit(upstreamId).getTree());
                 return !git.diff().setOldTree(oldTree).setNewTree(newTree)
-                        .setPathFilter(PathFilter.create(giftPath(giftId))).call().isEmpty();
+                        .setPathFilter(PathFilter.create(appPath(appId))).call().isEmpty();
             } catch (GitAPIException e) {
-                throw new IOException("Could not compare Gift changes", e);
+                throw new IOException("Could not compare App changes", e);
             }
         }
     }
@@ -301,10 +301,10 @@ final class SourceRepo {
         }
     }
 
-    /** Stages exactly this Gift's directory (including deletions) and commits it. */
-    synchronized RevCommit commitGift(String giftId, String message) throws IOException {
+    /** Stages exactly this App's directory (including deletions) and commits it. */
+    synchronized RevCommit commitApp(String appId, String message) throws IOException {
         try (Git git = open()) {
-            String path = giftPath(giftId) + "/";
+            String path = appPath(appId) + "/";
             git.add().addFilepattern(path).call();
             git.add().setUpdate(true).addFilepattern(path).call();
             PersonIdent ident = new PersonIdent("Craft", "craft@localhost");
@@ -315,40 +315,40 @@ final class SourceRepo {
         }
     }
 
-    /** Restores the Gift's directory to a snapshot without touching any other Gift. */
-    synchronized void checkoutGift(String giftId, String commit) throws IOException {
+    /** Restores the App's directory to a snapshot without touching any other App. */
+    synchronized void checkoutApp(String appId, String commit) throws IOException {
         try (Git git = open()) {
-            git.checkout().setStartPoint(commit).addPath(giftPath(giftId) + "/").call();
-            git.clean().setCleanDirectories(true).setPaths(Collections.singleton(giftPath(giftId) + "/")).call();
+            git.checkout().setStartPoint(commit).addPath(appPath(appId) + "/").call();
+            git.clean().setCleanDirectories(true).setPaths(Collections.singleton(appPath(appId) + "/")).call();
         } catch (GitAPIException e) {
             throw new IOException("Could not restore snapshot " + commit, e);
         }
     }
 
-    /** Deletes a Gift's sources as a commit, so history stays recoverable in the shared repo. */
-    synchronized void deleteGiftSources(String giftId, String name) throws IOException {
-        StoreIo.deleteRecursively(giftDir(giftId));
-        commitGift(giftId, "Remove " + (name == null ? giftId : name));
+    /** Deletes an App's sources as a commit, so history stays recoverable in the shared repo. */
+    synchronized void deleteAppSources(String appId, String name) throws IOException {
+        StoreIo.deleteRecursively(appDir(appId));
+        commitApp(appId, "Remove " + (name == null ? appId : name));
     }
 
     /**
-     * Replaces a Gift's workspace with its fetched {@code upstream/master} directory. The caller
+     * Replaces an App's workspace with its fetched {@code upstream/master} directory. The caller
      * checkpoints dirty sources first; a snapshot records the adopted files.
      */
-    synchronized void adoptFromUpstream(String giftId) throws IOException {
+    synchronized void adoptFromUpstream(String appId) throws IOException {
         try (Git git = open()) {
             Repository repository = git.getRepository();
             ObjectId upstream = upstreamHead(repository);
-            File workspace = giftDir(giftId);
+            File workspace = appDir(appId);
             StoreIo.deleteRecursively(workspace);
-            String prefix = giftPath(giftId) + "/";
+            String prefix = appPath(appId) + "/";
             boolean copied = false;
             try (RevWalk walk = new RevWalk(repository);
                  ObjectReader reader = repository.newObjectReader();
                  TreeWalk tree = new TreeWalk(repository)) {
                 tree.addTree(walk.parseCommit(upstream).getTree());
                 tree.setRecursive(true);
-                tree.setFilter(PathFilter.create(giftPath(giftId)));
+                tree.setFilter(PathFilter.create(appPath(appId)));
                 while (tree.next()) {
                     if (tree.isSubtree()) continue;
                     String path = tree.getPathString();
@@ -361,7 +361,7 @@ final class SourceRepo {
                     copied = true;
                 }
             }
-            if (!copied) throw new IOException("No upstream sources: " + giftId);
+            if (!copied) throw new IOException("No upstream sources: " + appId);
         }
     }
 }

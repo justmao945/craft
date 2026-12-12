@@ -4,8 +4,8 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react
 import type { RefObject } from 'react'
 import type { Conversation } from '../conversations'
 import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
-import { appearanceOf, giftStatus, giftTargets, statusText, workingLabel } from '../giftPresentation'
-import type { Gift } from '../types'
+import { appearanceOf, appStatus, appTargets, statusText, workingLabel } from '../appPresentation'
+import type { AppInfo } from '../types'
 import type { MessageKey, Translator } from '../i18n'
 import { Markdown } from './Markdown'
 import { CraftMark, PlanCard, WorkCard } from './workViews'
@@ -55,18 +55,18 @@ function CompactedDivider({ text, t }: { text: string; t: Translator }) {
 
 /** The conversation on screen: the welcome screen with its suggestions while it is empty, then the
  *  messages, work cards, live agent text and the card that asks for a destructive confirmation. */
-export function ConversationView({ active, gifts, locale, speakingId, speechBusyId, onToggleSpeech, onRunGift, sessionOf, onGiftProgress, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
+export function ConversationView({ active, apps, locale, speakingId, speechBusyId, onToggleSpeech, onRunApp, sessionOf, onAppProgress, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
   active: Conversation
-  gifts: Gift[]
+  apps: AppInfo[]
   locale: string
   speakingId?: string
   speechBusyId?: string
   onToggleSpeech: (id: string, text: string) => void
-  onRunGift: (gift: Gift) => void
-  /** The work session of a Gift shown as a card, while the app remembers one. */
-  sessionOf: (giftId: string) => Conversation | undefined
-  /** Opens a Gift's development progress from its card. */
-  onGiftProgress: (gift: Gift) => void
+  onRunApp: (app: AppInfo) => void
+  /** The work session of an App shown as a card, while the app remembers one. */
+  sessionOf: (appId: string) => Conversation | undefined
+  /** Opens an App's development progress from its card. */
+  onAppProgress: (app: AppInfo) => void
   /** A welcome suggestion was picked; its prompt goes into the composer. */
   onSuggestion: (prompt: string) => void
   atBottom: boolean
@@ -226,14 +226,14 @@ export function ConversationView({ active, gifts, locale, speakingId, speechBusy
             return <CompactedDivider key={message.id} text={message.text} t={t} />
           }
           if (message.role === 'work') {
-            const gift = gifts.find((candidate) => candidate.id === message.giftId)
-            // A deleted Gift leaves no card behind.
-            if (!gift) return null
-            const { Icon, tone } = appearanceOf(gift, gifts)
-            const live = sessionOf(gift.id)
-            const target = giftTargets(gift, live)
-            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={gift.name} status={giftStatus(gift, t, locale)} working={live && workingLabel(live, t)}
-              onOpen={target === 'progress' ? () => onGiftProgress(gift) : target === 'run' ? () => onRunGift(gift) : undefined} /></Fragment>
+            const app = apps.find((candidate) => candidate.id === message.appId)
+            // A deleted App leaves no card behind.
+            if (!app) return null
+            const { Icon, tone } = appearanceOf(app, apps)
+            const live = sessionOf(app.id)
+            const target = appTargets(app, live)
+            return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={app.name} status={appStatus(app, t, locale)} working={live && workingLabel(live, t)}
+              onOpen={target === 'progress' ? () => onAppProgress(app) : target === 'run' ? () => onRunApp(app) : undefined} /></Fragment>
           }
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
             {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}

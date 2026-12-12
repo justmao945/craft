@@ -17,35 +17,35 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 
 /**
- * File-backed storage for Craft gifts, all under the public Documents directory:
+ * File-backed storage for Craft apps, all under the public Documents directory:
  *
- *   Documents/Craft/gifts.json                       gift registry ({ id, name, squareId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
+ *   Documents/Craft/apps.json                       app registry ({ id, name, storeId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
  *   Documents/Craft/craft.db                         assistant structured store: conversation
  *                                                    events, model context snapshot, general memory index, app settings
- *   Documents/Craft/gifts/                           ONE git repository holding every Gift's sources;
- *                                                    a Gift's workspace is gifts/<giftId>/, flat (entry main.tsx).
+ *   Documents/Craft/apps/                           ONE git repository holding every App's sources;
+ *                                                    an App's workspace is apps/<appId>/, flat (entry main.tsx).
  *                                                    upstream = official Craft monorepo, origin = the user's backup repository.
- *   Documents/Craft/<giftId>/context.jsonl            Gift development model context (JSONL)
- *   Documents/Craft/<giftId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
+ *   Documents/Craft/<appId>/context.jsonl            App development model context (JSONL)
+ *   Documents/Craft/<appId>/snapshots/<id>/meta.json { id, message, createdAt, buildId? }
  *                                                    (snapshot commits live in the shared repo, path-scoped)
- *   Documents/Craft/<giftId>/builds/<id>/{app.js,app.css}  immutable builds, outside the source repo
- *   Documents/Craft/<giftId>/draft.json               { buildId }
- *   Documents/Craft/<giftId>/release.json             { buildId }
+ *   Documents/Craft/<appId>/builds/<id>/{app.js,app.css}  immutable builds, outside the source repo
+ *   Documents/Craft/<appId>/draft.json               { buildId }
+ *   Documents/Craft/<appId>/release.json             { buildId }
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
  *   Documents/Craft/session.json                     UI session: { drafts }
- *   Documents/Craft/todos.json                      shared task plans keyed by conversation or Gift id
+ *   Documents/Craft/todos.json                      shared task plans keyed by conversation or App id
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
- * Layers: a Square bundle is an installable package; release.json + builds/<id> are the installed
- * Gift; workspace/ and snapshots/ are the development project; its model context lives in
- * <giftId>/context.jsonl, while craft.db holds assistant state only.
- * Uninstalling removes only the release, deleting the project leaves an installed Gift runnable.
- * Shared files survive uninstall and are never deleted by Craft except for an explicit Gift deletion.
+ * Layers: an App Store bundle is an installable package; release.json + builds/<id> are the installed
+ * App; workspace/ and snapshots/ are the development project; its model context lives in
+ * <appId>/context.jsonl, while craft.db holds assistant state only.
+ * Uninstalling removes only the release, deleting the project leaves an installed App runnable.
+ * Shared files survive uninstall and are never deleted by Craft except for an explicit App deletion.
  * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
  *
  * This class is the public facade; the implementation lives in package-private collaborators:
- * {@link CraftDatabase}, {@link EventStore}, {@link ScheduleStore}, {@link GiftRegistry}, {@link WorkspaceFiles},
- * {@link GiftArtifacts}, {@link StateFiles}, {@link AssistantMemory}, {@link GiftLifecycle} and
+ * {@link CraftDatabase}, {@link EventStore}, {@link ScheduleStore}, {@link AppRegistry}, {@link WorkspaceFiles},
+ * {@link AppArtifacts}, {@link StateFiles}, {@link AssistantMemory}, {@link AppLifecycle} and
  * {@link StoreIo}. Public synchronized methods keep locking on the store instance.
  */
 public class CraftStore {
@@ -53,7 +53,7 @@ public class CraftStore {
     public static final String DEFAULT_AGENT_BASE_URL = "https://api.deepseek.com/chat/completions";
     public static final String DEFAULT_AGENT_MODEL = "deepseek-flash";
 
-    static final String REGISTRY_FILE = "gifts.json";
+    static final String REGISTRY_FILE = "apps.json";
     static final String WORKSPACE_DIR = "workspace";
     /** Persistent general workspace files; the general conversation lives in craft.db. */
     static final String GENERAL_DIR = ".general";
@@ -65,41 +65,41 @@ public class CraftStore {
     static final String RELEASE_POINTER = "release.json";
     static final String AGENT_CONFIG_FILE = "agent-config.json";
     static final String SESSION_FILE = "session.json";
-    /** Plans keyed by assistant conversation or Gift id, outside model context and memory. */
+    /** Plans keyed by assistant conversation or App id, outside model context and memory. */
     static final String TODO_FILE = "todos.json";
-    /** Per-Gift development model context; JSONL, one model message batch per line. */
+    /** Per-App development model context; JSONL, one model message batch per line. */
     static final String MODEL_CONTEXT_FILE = "context.jsonl";
     static final String META_FILE = "meta.json";
     static final String BUILD_JS = "app.js";
     static final String BUILD_CSS = "app.css";
 
-    /** Gift ids are generated slugs; anything else is rejected. */
-    static final String GIFT_ID_PATTERN = "[a-z0-9]+(-[a-z0-9]+)*";
-    /** File/dir segments we ever store under a gift dir (uuids, generated file names). */
+    /** App ids are generated slugs; anything else is rejected. */
+    static final String APP_ID_PATTERN = "[a-z0-9]+(-[a-z0-9]+)*";
+    /** File/dir segments we ever store under an app dir (uuids, generated file names). */
     static final String SAFE_SEGMENT_PATTERN = "[A-Za-z0-9][A-Za-z0-9._-]*";
 
-    public static class GiftInfo {
+    public static class AppInfo {
         public final String id;
         public final String name;
         public final String releaseSnapshotId; // nullable
         public final long createdAt;
-        /** When the current release was published; 0 while the Gift is in development. */
+        /** When the current release was published; 0 while the App is in development. */
         public final long publishedAt;
         public final long updatedAt;
-        public final String squareId; // nullable: Square work this Gift was installed from
+        public final String storeId; // nullable: App Store work this App was installed from
         public final boolean hasDraft; // a draft build other than the release exists
         /** A development workspace exists; independent of whether a release is installed. */
         public final boolean hasWorkspace;
 
-        GiftInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
-                String squareId, boolean hasDraft, boolean hasWorkspace) {
+        AppInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
+                String storeId, boolean hasDraft, boolean hasWorkspace) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
             this.createdAt = createdAt;
             this.publishedAt = publishedAt;
             this.updatedAt = updatedAt;
-            this.squareId = squareId;
+            this.storeId = storeId;
             this.hasDraft = hasDraft;
             this.hasWorkspace = hasWorkspace;
         }
@@ -132,11 +132,11 @@ public class CraftStore {
     }
 
     public static class RollbackResult {
-        public final GiftInfo gift;
+        public final AppInfo app;
         public final SnapshotInfo snapshot;
 
-        RollbackResult(GiftInfo gift, SnapshotInfo snapshot) {
-            this.gift = gift;
+        RollbackResult(AppInfo app, SnapshotInfo snapshot) {
+            this.app = app;
             this.snapshot = snapshot;
         }
     }
@@ -145,30 +145,30 @@ public class CraftStore {
     final File rootDir;
     final CraftDatabase database;
     final ScheduleStore schedules;
-    final GiftRegistry registry;
+    final AppRegistry registry;
     final SourceRepo sourceRepo;
     final GitHubAuth gitHubAuth;
     final WorkspaceFiles workspaceFiles;
-    final GiftArtifacts artifacts;
+    final AppArtifacts artifacts;
     final StateFiles stateFiles;
     final AssistantMemory memory;
     final EventStore events;
-    final GiftLifecycle lifecycle;
+    final AppLifecycle lifecycle;
 
     public CraftStore(Context context) {
         appContext = context.getApplicationContext();
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
         database = new CraftDatabase(rootDir);
         schedules = new ScheduleStore(this);
-        registry = new GiftRegistry(this);
+        registry = new AppRegistry(this);
         sourceRepo = new SourceRepo(this);
         gitHubAuth = new GitHubAuth(this);
         workspaceFiles = new WorkspaceFiles(this);
-        artifacts = new GiftArtifacts(this);
+        artifacts = new AppArtifacts(this);
         stateFiles = new StateFiles(this);
         memory = new AssistantMemory(this);
         events = new EventStore(this);
-        lifecycle = new GiftLifecycle(this);
+        lifecycle = new AppLifecycle(this);
         if (hasStorageAccess(context) && !rootDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             rootDir.mkdirs();
@@ -201,71 +201,71 @@ public class CraftStore {
         StoreIo.copyMissing(legacyRoot, rootDir);
     }
 
-    File giftDir(String giftId) {
-        return new File(rootDir, giftId);
+    File appDir(String appId) {
+        return new File(rootDir, appId);
     }
 
     File generalDir() {
         return new File(rootDir, GENERAL_DIR);
     }
 
-    // ------------------------------------------------------------------ gifts
+    // ------------------------------------------------------------------ apps
 
-    public synchronized List<GiftInfo> listGifts() throws IOException {
-        return registry.listGifts();
+    public synchronized List<AppInfo> listApps() throws IOException {
+        return registry.listApps();
     }
 
-    /** Returns the registered gift, or throws with a clear message. */
-    public synchronized GiftInfo requireGift(String giftId) throws IOException {
-        return registry.requireGift(giftId);
+    /** Returns the registered app, or throws with a clear message. */
+    public synchronized AppInfo requireApp(String appId) throws IOException {
+        return registry.requireApp(appId);
     }
 
-    public synchronized GiftInfo createGift(String name, String squareId) throws IOException {
-        return registry.createGift(name, squareId);
+    public synchronized AppInfo createApp(String name, String storeId) throws IOException {
+        return registry.createApp(name, storeId);
     }
 
-    public GiftInfo installSquareWork(String squareId, String name, JSONObject files, String js, String css, String message)
+    public AppInfo installStoreWork(String storeId, String name, JSONObject files, String js, String css, String message)
             throws IOException, JSONException {
-        return lifecycle.installSquareWork(squareId, name, files, js, css, message);
+        return lifecycle.installStoreWork(storeId, name, files, js, css, message);
     }
 
     /** Removes the registry entry and every artifact of the project. */
-    public synchronized void deleteGift(String giftId) throws IOException {
-        registry.deleteGift(giftId);
+    public synchronized void deleteApp(String appId) throws IOException {
+        registry.deleteApp(appId);
     }
 
-    public synchronized void uninstallGift(String giftId) throws IOException {
-        lifecycle.uninstallGift(giftId);
+    public synchronized void uninstallApp(String appId) throws IOException {
+        lifecycle.uninstallApp(appId);
     }
 
-    public synchronized void deleteWorkspace(String giftId) throws IOException {
-        lifecycle.deleteWorkspace(giftId);
+    public synchronized void deleteWorkspace(String appId) throws IOException {
+        lifecycle.deleteWorkspace(appId);
     }
 
-    public synchronized GiftInfo restoreSquareWorkspace(String giftId, JSONObject files, String message)
+    public synchronized AppInfo restoreStoreWorkspace(String appId, JSONObject files, String message)
             throws IOException, JSONException {
-        return lifecycle.restoreSquareWorkspace(giftId, files, message);
+        return lifecycle.restoreStoreWorkspace(appId, files, message);
     }
 
     // ------------------------------------------------------------ workspace
 
     /** All workspace files as {relativePath -> content}. Includes app.json if present. */
-    public JSONObject workspaceFiles(String giftId) throws IOException, JSONException {
-        return workspaceFiles.workspaceFiles(giftId);
+    public JSONObject workspaceFiles(String appId) throws IOException, JSONException {
+        return workspaceFiles.workspaceFiles(appId);
     }
 
     /** Sorted relative workspace paths. */
-    public List<String> listWorkspaceFiles(String giftId) throws IOException {
-        return workspaceFiles.listWorkspaceFiles(giftId);
+    public List<String> listWorkspaceFiles(String appId) throws IOException {
+        return workspaceFiles.listWorkspaceFiles(appId);
     }
 
-    public String readFile(String giftId, String path) throws IOException {
-        return workspaceFiles.readFile(giftId, path);
+    public String readFile(String appId, String path) throws IOException {
+        return workspaceFiles.readFile(appId, path);
     }
 
     /** Atomic write (temp file + rename) of a single workspace file. Path traversal is rejected. */
-    public void writeFile(String giftId, String path, String content) throws IOException {
-        workspaceFiles.writeFile(giftId, path, content);
+    public void writeFile(String appId, String path, String content) throws IOException {
+        workspaceFiles.writeFile(appId, path, content);
     }
 
     public List<String> listGeneralFiles() throws IOException {
@@ -307,14 +307,14 @@ public class CraftStore {
         events.saveContext(lastSeq, jsonl);
     }
 
-    /** A Gift's development model context; absent files read as empty. */
-    public synchronized String getGiftModelContext(String giftId) throws IOException {
-        return stateFiles.readGiftContext(giftId);
+    /** An App's development model context; absent files read as empty. */
+    public synchronized String getAppModelContext(String appId) throws IOException {
+        return stateFiles.readAppContext(appId);
     }
 
-    /** Atomically replaces a Gift's development model context file. */
-    public synchronized void saveGiftModelContext(String giftId, String jsonl) throws IOException {
-        stateFiles.writeGiftContext(giftId, jsonl);
+    /** Atomically replaces an App's development model context file. */
+    public synchronized void saveAppModelContext(String appId, String jsonl) throws IOException {
+        stateFiles.writeAppContext(appId, jsonl);
     }
 
     /** Searches assistant event memories and notes. */
@@ -361,42 +361,42 @@ public class CraftStore {
 
     // ------------------------------------------------------------ snapshots
 
-    public SnapshotInfo createSnapshot(String giftId, String message, String buildId) throws IOException, JSONException {
-        return artifacts.createSnapshot(giftId, message, buildId);
+    public SnapshotInfo createSnapshot(String appId, String message, String buildId) throws IOException, JSONException {
+        return artifacts.createSnapshot(appId, message, buildId);
     }
 
     /** Snapshots (commits), newest first. */
-    public List<SnapshotInfo> listSnapshots(String giftId) throws IOException, JSONException {
-        return artifacts.listSnapshots(giftId);
+    public List<SnapshotInfo> listSnapshots(String appId) throws IOException, JSONException {
+        return artifacts.listSnapshots(appId);
     }
 
-    public JSONObject readSnapshotMeta(String giftId, String snapshotId) throws IOException, JSONException {
-        return artifacts.readSnapshotMeta(giftId, snapshotId);
+    public JSONObject readSnapshotMeta(String appId, String snapshotId) throws IOException, JSONException {
+        return artifacts.readSnapshotMeta(appId, snapshotId);
     }
 
     // --------------------------------------------------------------- builds
 
-    public String saveBuild(String giftId, String snapshotId, String js, String css, boolean draft)
+    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft)
             throws IOException, JSONException {
-        return artifacts.saveBuild(giftId, snapshotId, js, css, draft);
+        return artifacts.saveBuild(appId, snapshotId, js, css, draft);
     }
 
-    Build getBuild(String giftId, String buildId) throws IOException {
-        return artifacts.getBuild(giftId, buildId);
+    Build getBuild(String appId, String buildId) throws IOException {
+        return artifacts.getBuild(appId, buildId);
     }
 
     /** draft/release build; rejects clearly when the pointer is missing. */
-    public Build getBuildFor(String giftId, String environment) throws IOException, JSONException {
-        return artifacts.getBuildFor(giftId, environment);
+    public Build getBuildFor(String appId, String environment) throws IOException, JSONException {
+        return artifacts.getBuildFor(appId, environment);
     }
 
     /** Publishes a snapshot: requires a stored build, updates the release pointer. */
-    public GiftInfo publish(String giftId, String snapshotId) throws IOException, JSONException {
-        return artifacts.publish(giftId, snapshotId);
+    public AppInfo publish(String appId, String snapshotId) throws IOException, JSONException {
+        return artifacts.publish(appId, snapshotId);
     }
 
-    public RollbackResult rollback(String giftId, String snapshotId) throws IOException, JSONException {
-        return artifacts.rollback(giftId, snapshotId);
+    public RollbackResult rollback(String appId, String snapshotId) throws IOException, JSONException {
+        return artifacts.rollback(appId, snapshotId);
     }
 
     // -------------------------------------------------------- agent config
@@ -425,19 +425,19 @@ public class CraftStore {
         return sourceRepo.pushSelected();
     }
 
-    /** Adopts a Square Gift's fetched upstream sources with a local snapshot. */
-    public SnapshotInfo adoptUpstreamSources(String giftId, String message)
+    /** Adopts an App Store App's fetched upstream sources with a local snapshot. */
+    public SnapshotInfo adoptUpstreamSources(String appId, String message)
             throws IOException, JSONException {
-        return lifecycle.adoptUpstreamSources(giftId, message);
+        return lifecycle.adoptUpstreamSources(appId, message);
     }
 
     public JSONObject sourceRepoStatus() throws IOException, JSONException {
         return sourceRepo.status(null);
     }
 
-    /** Whether a Gift's upstream sources differ from the installed release commit. */
-    public boolean sourceRepoGiftChanged(String giftId, String since) throws IOException {
-        return sourceRepo.giftChangedFromUpstream(giftId, since);
+    /** Whether an App's upstream sources differ from the installed release commit. */
+    public boolean sourceRepoAppChanged(String appId, String since) throws IOException {
+        return sourceRepo.appChangedFromUpstream(appId, since);
     }
 
     public String readSourceRepoFile(String path) throws IOException {
@@ -449,7 +449,7 @@ public class CraftStore {
         return sourceRepo.listUpstreamFiles(path, limit);
     }
 
-    /** All files under one repo directory, e.g. a Square work's sources before installation. */
+    /** All files under one repo directory, e.g. an App Store work's sources before installation. */
     public JSONObject sourceRepoFiles(String directory) throws IOException, JSONException {
         return sourceRepo.filesIn(directory);
     }

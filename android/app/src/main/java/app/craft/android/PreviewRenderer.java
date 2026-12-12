@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** One Gift page, either visible in MainActivity or kept off-screen for agent debugging. */
+/** One App page, either visible in MainActivity or kept off-screen for agent debugging. */
 final class PreviewRenderer {
     interface StringCallback {
         void onResult(String value);
@@ -55,7 +55,7 @@ final class PreviewRenderer {
     private boolean pageReady;
     private boolean rendererGone;
     private boolean destroyed;
-    String giftId;
+    String appId;
     String environment;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -76,8 +76,8 @@ final class PreviewRenderer {
         settings.setLoadsImagesAutomatically(true);
         webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
-        // Read-only schedule rows, for the first-party schedules Gift only (the bridge refuses others).
-        webView.addJavascriptInterface(new GiftSchedules(this, store), "CraftSchedule");
+        // Read-only schedule rows, for the first-party schedules App only (the bridge refuses others).
+        webView.addJavascriptInterface(new AppSchedules(this, store), "CraftSchedule");
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage message) {
@@ -93,7 +93,7 @@ final class PreviewRenderer {
                 pageReady = false;
                 readyOperations.clear();
                 // A WebView whose renderer died must never be reloaded. Its owner destroys this
-                // instance and, for a visible Gift, creates a new renderer in its place.
+                // instance and, for a visible App, creates a new renderer in its place.
                 mainHandler.post(() -> {
                     if (!destroyed && rendererGoneCallback != null) {
                         rendererGoneCallback.onRendererGone(PreviewRenderer.this);
@@ -117,9 +117,9 @@ final class PreviewRenderer {
     }
 
     /** Loads a stored build, or the error page when its pointer or files are missing. */
-    void load(String giftId, String environment) {
+    void load(String appId, String environment) {
         if (destroyed || rendererGone) return;
-        this.giftId = giftId;
+        this.appId = appId;
         this.environment = environment;
         pageReady = false;
         synchronized (logs) {
@@ -127,7 +127,7 @@ final class PreviewRenderer {
         }
         CraftStore.Build build;
         try {
-            build = store.getBuildFor(giftId, environment);
+            build = store.getBuildFor(appId, environment);
         } catch (Exception e) {
             String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
             addLog("[preview] " + message);
@@ -185,7 +185,7 @@ final class PreviewRenderer {
         mainHandler.removeCallbacksAndMessages(null);
         readyOperations.clear();
         rendererGoneCallback = null;
-        giftId = null;
+        appId = null;
         environment = null;
         if (webView.getParent() instanceof ViewGroup) {
             ((ViewGroup) webView.getParent()).removeView(webView);

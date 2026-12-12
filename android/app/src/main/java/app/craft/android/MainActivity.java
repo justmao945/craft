@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends BridgeActivity {
 
-    public static final String EXTRA_GIFT_ID = "giftId";
+    public static final String EXTRA_APP_ID = "appId";
     public static final String EXTRA_ENVIRONMENT = "environment";
     public static final String EXTRA_TITLE = "title";
     private static final String STATE_RESTORE_PREVIEW_DRAWER = "restorePreviewDrawer";
@@ -60,7 +60,7 @@ public class MainActivity extends BridgeActivity {
     private float swipeStartY;
     private int swipePointerId = MotionEvent.INVALID_POINTER_ID;
 
-    /** Current activity, used by the preview plugin to find the visible Gift renderer. */
+    /** Current activity, used by the preview plugin to find the visible App renderer. */
     public static MainActivity peek() {
         return currentRef == null ? null : currentRef.get();
     }
@@ -82,6 +82,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CraftStorePlugin.class);
         registerPlugin(CraftPreviewPlugin.class);
         registerPlugin(CraftForegroundPlugin.class);
+        registerPlugin(CraftSystemBarsPlugin.class);
         registerPlugin(CraftDevicePlugin.class);
         // Drop the platform's default exit animation, but hold the splash view until the
         // activity has committed its first real frame: removing it earlier exposes a blank
@@ -110,6 +111,9 @@ public class MainActivity extends BridgeActivity {
             }, 2000);
         });
         super.onCreate(savedInstanceState);
+        // The chat owns the window's full height: the page paints behind the transparent system
+        // bars and receives their heights as CSS variables. App previews still get real margins.
+        SystemBars.applyEdgeToEdge(this);
         currentRef = new WeakReference<>(this);
         store = new CraftStore(getApplicationContext());
         chatWebView = getBridge().getWebView();
@@ -138,6 +142,9 @@ public class MainActivity extends BridgeActivity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (chatDestroyed || view != chatWebView) return;
+                // A new document starts without the bar heights; resend them before the page's
+                // first frame settles its own safe areas.
+                SystemBars.refreshChatInsets(view);
                 if (restorePreviewDrawer) {
                     restorePreviewDrawer = false;
                     // Let React commit and register its listener before notifying the new chat.
@@ -158,11 +165,11 @@ public class MainActivity extends BridgeActivity {
         // The page paints its own dark theme from prefers-color-scheme; the system must not
         // re-tint it on top once the app theme turns dark.
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(chatWebView.getSettings(), false);
-        SystemBars.insetContent(chatWebView);
+        SystemBars.useChatInsets(chatWebView);
         // Alarms do not survive force-stop; re-arm every task from craft.db on app start.
         new Thread(() -> CraftScheduler.sync(getApplicationContext()), "craft-schedule-sync").start();
         Intent intent = getIntent();
-        if (intent != null && intent.hasExtra(EXTRA_GIFT_ID)) openVisiblePreview(intent);
+        if (intent != null && intent.hasExtra(EXTRA_APP_ID)) openVisiblePreview(intent);
     }
 
     @Override
@@ -172,7 +179,7 @@ public class MainActivity extends BridgeActivity {
         // BridgeActivity.load() redispatches the launch intent from inside super.onCreate(),
         // before chatWebView/store and the Back callback have been initialized here.
         if (chatWebView == null) return;
-        if (intent.hasExtra(EXTRA_GIFT_ID)) {
+        if (intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent);
         } else if (!chatDestroyed && visiblePreview == null) {
             // A fresh notification tap is an explicit retry even if an earlier automatic recovery
@@ -184,13 +191,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    /** Replaces the chat with a fresh, isolated Gift WebView. */
+    /** Replaces the chat with a fresh, isolated App WebView. */
     private void openVisiblePreview(Intent intent) {
-        openVisiblePreview(intent.getStringExtra(EXTRA_GIFT_ID),
+        openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
                 intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE));
     }
 
-    private void openVisiblePreview(String giftId, String environment, String title) {
+    private void openVisiblePreview(String appId, String environment, String title) {
         resumeProbe.removeCallbacksAndMessages(null);
         backgroundHandler.removeCallbacks(autoClosePreview);
         if (!chatDestroyed) {
@@ -199,20 +206,28 @@ public class MainActivity extends BridgeActivity {
             webViewLayoutParams = chatWebView.getLayoutParams();
             // Keep the Bridge's WebView alive but hidden: Capacitor destroys detached WebViews
             // itself and continues to send lifecycle calls to its owned instance. It is rebuilt
-            // when the Gift closes; only the plain, isolated Gift surface is visible meanwhile.
+            // when the App closes; only the plain, isolated App surface is visible meanwhile.
             chatWebView.onPause();
             chatWebView.setVisibility(View.GONE);
         }
         destroyVisiblePreview();
 
         WebView webView = new WebView(this);
+        // The preview gets its own layout params: insetContent mutates them, and sharing the chat's
+        // instance would put the system bar margins back on the chat when the App closes.
+        ViewGroup.LayoutParams previewLayoutParams = webViewLayoutParams;
+        if (webViewLayoutParams instanceof ViewGroup.MarginLayoutParams) {
+            previewLayoutParams = new ViewGroup.MarginLayoutParams(
+                    (ViewGroup.MarginLayoutParams) webViewLayoutParams);
+        }
         webViewParent.addView(webView, Math.min(webViewIndex, webViewParent.getChildCount()),
-                webViewLayoutParams);
+                previewLayoutParams);
         SystemBars.insetContent(webView);
         visiblePreview = new PreviewRenderer(this, webView, store, this::onVisibleRendererGone);
+        SystemBars.usePreviewAppearance(this);
         previewBackCallback.setEnabled(true);
         setTitle(title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
-        visiblePreview.load(giftId, environment);
+        visiblePreview.load(appId, environment);
     }
 
     private void onVisibleRendererGone(PreviewRenderer renderer) {
@@ -220,11 +235,11 @@ public class MainActivity extends BridgeActivity {
             renderer.destroy();
             return;
         }
-        String giftId = renderer.giftId;
+        String appId = renderer.appId;
         String environment = renderer.environment;
         destroyVisiblePreview();
         if (!isFinishing() && !isDestroyed()) {
-            openVisiblePreview(giftId, environment, getTitle().toString());
+            openVisiblePreview(appId, environment, getTitle().toString());
         }
     }
 
@@ -232,7 +247,7 @@ public class MainActivity extends BridgeActivity {
         return visiblePreview;
     }
 
-    /** Destroys the Gift and reveals the same live Capacitor chat, preserving its state and
+    /** Destroys the App and reveals the same live Capacitor chat, preserving its state and
      *  avoiding a second retained BridgeActivity/WebView after every preview. */
     void closeVisiblePreview() {
         if (visiblePreview == null) return;
@@ -242,7 +257,7 @@ public class MainActivity extends BridgeActivity {
         destroyVisiblePreview();
         Intent intent = getIntent();
         if (intent != null) {
-            intent.removeExtra(EXTRA_GIFT_ID);
+            intent.removeExtra(EXTRA_APP_ID);
             intent.removeExtra(EXTRA_ENVIRONMENT);
             intent.removeExtra(EXTRA_TITLE);
         }
@@ -250,7 +265,10 @@ public class MainActivity extends BridgeActivity {
             chatRecoveryAttempted = false;
             chatWebView.setVisibility(View.VISIBLE);
             chatWebView.onResume();
+            SystemBars.refreshChatInsets(chatWebView);
             restorePreviewDrawer = false;
+            SystemBars.applyPageAppearance(this);
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
             chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
             chatWebView.requestLayout();
             chatWebView.invalidate();
@@ -308,6 +326,7 @@ public class MainActivity extends BridgeActivity {
         if (visiblePreview != null || chatDestroyed) return;
         WebView webView = chatWebView;
         if (webView == null) return;
+        SystemBars.refreshChatInsets(webView);
         // A live renderer can still own a stale GPU surface after the activity was stopped.
         webView.requestLayout();
         webView.invalidate();
@@ -405,7 +424,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        SystemBars.followTheme(this);
+        if (visiblePreview != null) SystemBars.usePreviewAppearance(this);
+        else SystemBars.followTheme(this);
     }
 
     @Override
@@ -431,7 +451,7 @@ public class MainActivity extends BridgeActivity {
                             && Math.abs(dx) > Math.abs(dy) * SWIPE_DIRECTION_RATIO;
                     swipePointerId = MotionEvent.INVALID_POINTER_ID;
                     if (backgroundSwipe) {
-                        // Do not deliver a click to the Gift after the navigation gesture.
+                        // Do not deliver a click to the App after the navigation gesture.
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);

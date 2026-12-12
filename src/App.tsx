@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { FormEvent } from 'react'
+import type { CSSProperties, FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Camera, Check, ImagePlus } from 'lucide-react'
 import { Conversations } from './conversations'
-import type { GiftLayer } from './agent/contracts'
+import type { AppLayer } from './agent/contracts'
 import type { Conversation } from './conversations'
 import { useBackGesture } from './components/backGesture'
 import type { ActionEntry } from './components/workViews'
@@ -12,39 +12,58 @@ import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
 import { DevelopmentDrawer } from './components/DevelopmentDrawer'
-import { GitHubPage } from './components/GitHubPage'
 import { ModelSettingsPage } from './components/ModelSettingsPage'
 import { SettingsPage } from './components/SettingsPage'
+import { WallpaperPage } from './components/WallpaperPage'
+import { SquircleDefs } from './components/AppIcon'
+import { DEFAULT_WALLPAPER_CONFIG, WALLPAPER_KEY, WALLPAPERS, normalizeWallpaperConfig, wallpaperImage } from './wallpapers'
+import type { WallpaperConfig } from './wallpapers'
 import { WorkSessionPage } from './components/WorkSessionPage'
 import { useConversationScroll } from './useConversationScroll'
-import { appearanceOf, byDate, giftState, giftStatus, giftTargets, runnable, statusText, workingLabel } from './giftPresentation'
-import { installSquareWork, refreshSquareWorks } from './square'
-import type { SquareWork } from './square'
+import { appearanceOf, byDate, appState, appStatus, runnable, statusText, workingLabel } from './appPresentation'
+import { installStoreWork, refreshStoreWorks, workByStoreId } from './store'
+import type { StoreWork } from './store'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, foreground, giftStore, preview } from './native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appSettings, foreground, appStore, preview, systemBars } from './native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useDrawerGesture } from './useDrawerGesture'
-import type { AgentConfig, Gift } from './types'
+import type { AgentConfig, AppInfo } from './types'
 import './styles.css'
 
-/** What a removal takes away: the installed release, the development project, or the whole Gift. */
-type RemovalScope = GiftLayer | 'all'
+/** What a removal takes away: the installed release, the development project, or the whole App. */
+type RemovalScope = AppLayer | 'all'
 
 export default function App() {
-  const [gifts, setGifts] = useState<Gift[]>([])
+  const [apps, setApps] = useState<AppInfo[]>([])
   const [notice, setNotice] = useState('')
   const [language, setLanguage] = useState<Language>(detectLanguage)
   /** The open conversation. Leaving its screen does not stop its agent. */
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
-  /** The Gift whose development progress page is open; the page replaces the chat and the drawer. */
-  const [progressGiftId, setProgressGiftId] = useState<string>()
+  /** The App whose development progress page is open; the page replaces the chat and the drawer. */
+  const [progressAppId, setProgressAppId] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'github'>('root')
+  const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'wallpaper'>('root')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
   const [drawerQuery, setDrawerQuery] = useState('')
+  /** Wallpaper of each pane; shared by default, persisted as small JSON in app settings. */
+  const [wallpaper, setWallpaper] = useState<WallpaperConfig>(DEFAULT_WALLPAPER_CONFIG)
+  useEffect(() => {
+    let live = true
+    void appSettings.get<unknown>(WALLPAPER_KEY, null).then((saved) => {
+      if (live) setWallpaper(normalizeWallpaperConfig(saved))
+    }, () => {})
+    return () => { live = false }
+  }, [])
+  const applyWallpaper = useCallback((next: WallpaperConfig) => {
+    setWallpaper(next)
+    void appSettings.set(WALLPAPER_KEY, next).catch(() => {})
+  }, [])
+  const [openFolderId, setOpenFolderId] = useState<string>()
+  const [storeOpen, setStoreOpen] = useState(false)
+  const [previewVisible, setPreviewVisible] = useState(false)
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
   /** The image attached to the next message, as a data URL. */
@@ -56,6 +75,8 @@ export default function App() {
   const { open: drawerSide, setOpen: setDrawerSide, dragging: drawerDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture(() => {
     composerRef.current?.blur()
     setPlusOpen(false)
+    setOpenFolderId(undefined)
+    setStoreOpen(false)
   })
   const drawerOpen = drawerSide === 'left'
   const tasksOpen = drawerSide === 'right'
@@ -68,14 +89,14 @@ export default function App() {
     apiKey: config.apiKey, composerRef, setInput, setPlusOpen, notice: setNotice, showError, t,
   })
 
-  const refreshGifts = useCallback(async () => {
-    setGifts(await giftStore.listGifts())
+  const refreshApps = useCallback(async () => {
+    setApps(await appStore.listApps())
   }, [])
 
   const [conversations] = useState(() => new Conversations())
-  /** The work session on the progress page, and its Gift, while one is open. */
-  const progress = progressGiftId ? conversations.peek(progressGiftId) : undefined
-  const progressGift = progressGiftId ? gifts.find((gift) => gift.id === progressGiftId) : undefined
+  /** The work session on the progress page, and its App, while one is open. */
+  const progress = progressAppId ? conversations.peek(progressAppId) : undefined
+  const progressApp = progressAppId ? apps.find((app) => app.id === progressAppId) : undefined
   useSyncExternalStore(conversations.subscribe, () => anyDrawerOpen || progress ? conversations.revision : active?.revision ?? conversations.revision)
   // Agents keep working with the app in the background: a foreground service holds the process and
   // the CPU while any of them works, and lets go once all are idle. Its notification names the live
@@ -94,47 +115,58 @@ export default function App() {
     return () => { void listener.then((handle) => handle.remove()) }
   }, [conversations])
   const { storageStatus, storageError, restored, forgetDraft, requestSharedStorage } = useBootstrap({
-    input, conversations, setActive, setInput, setGifts, setConfig, showError,
+    input, conversations, setActive, setInput, setApps, setConfig, showError,
   })
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
   useEffect(() => {
-    const showDrawer = () => setDrawerSide('left')
+    const showDrawer = () => { setDrawerSide('left'); setPreviewVisible(true) }
+    const hidePreview = () => setPreviewVisible(false)
     window.addEventListener('craft:preview-open', showDrawer)
-    return () => window.removeEventListener('craft:preview-open', showDrawer)
+    window.addEventListener('craft:preview-close', hidePreview)
+    return () => {
+      window.removeEventListener('craft:preview-open', showDrawer)
+      window.removeEventListener('craft:preview-close', hidePreview)
+    }
   }, [setDrawerSide])
+  useEffect(() => {
+    const paneWallpaper = previewVisible || settingsOpen || progress ? undefined
+      : drawerOpen && !storeOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined
+    const lightIcons = paneWallpaper ? WALLPAPERS.find((entry) => entry.id === paneWallpaper)?.dark ?? false : null
+    void systemBars.setLightIcons({ value: lightIcons }).catch(() => {})
+  }, [previewVisible, settingsOpen, progress, drawerOpen, tasksOpen, storeOpen, wallpaper.desktop, wallpaper.tasks])
 
   // Plans are durable even when their sessions are not running. Load them only when the
   // development drawer is used, not during every cold start.
   useEffect(() => {
     if (!tasksOpen) return
-    for (const gift of gifts) {
-      if (gift.hasWorkspace && giftState(gift) !== 'published') {
-        void conversations.forGift(gift).load().catch(showError)
+    for (const app of apps) {
+      if (app.hasWorkspace && appState(app) !== 'published') {
+        void conversations.forApp(app).load().catch(showError)
       }
     }
-  }, [tasksOpen, gifts, conversations, showError])
+  }, [tasksOpen, apps, conversations, showError])
 
   // Render immediately, then refresh the shared source clone and catalog in the background.
-  const [squareWorks, setSquareWorks] = useState<SquareWork[]>([])
-  const [squareState, setSquareState] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [installingSquareId, setInstallingSquareId] = useState<string>()
-  const loadSquareWorks = useCallback(async () => {
+  const [storeApps, setStoreApps] = useState<StoreWork[]>([])
+  const [storeState, setStoreState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [installingStoreId, setInstallingStoreId] = useState<string>()
+  const loadStoreApps = useCallback(async () => {
     try {
-      setSquareWorks(await refreshSquareWorks())
-      setSquareState('ready')
+      setStoreApps(await refreshStoreWorks())
+      setStoreState('ready')
     } catch {
-      setSquareState('error')
+      setStoreState('error')
     }
-  }, [setSquareWorks, setSquareState])
+  }, [setStoreApps, setStoreState])
   useEffect(() => {
     let cancelled = false
-    void refreshSquareWorks(true).then((loaded) => {
+    void refreshStoreWorks(true).then((loaded) => {
       if (cancelled) return
-      setSquareWorks(loaded)
-      setSquareState('ready')
+      setStoreApps(loaded)
+      setStoreState('ready')
     }, () => {
-      if (!cancelled) setSquareState('error')
+      if (!cancelled) setStoreState('error')
     })
     return () => { cancelled = true }
   }, [])
@@ -150,6 +182,8 @@ export default function App() {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDrawerSide(undefined)
+      setOpenFolderId(undefined)
+      setStoreOpen(false)
       setPlusOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
@@ -163,70 +197,72 @@ export default function App() {
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
   useBackGesture(anyDrawerOpen, () => setDrawerSide(undefined))
+  useBackGesture(drawerOpen && openFolderId !== undefined, () => setOpenFolderId(undefined))
+  useBackGesture(drawerOpen && storeOpen, () => setStoreOpen(false))
   useBackGesture(settingsOpen, () => {
     if (settingsSection === 'root') setSettingsOpen(false)
     else setSettingsSection('root')
   })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
-  useBackGesture(progress !== undefined, () => setProgressGiftId(undefined))
+  useBackGesture(progress !== undefined, () => setProgressAppId(undefined))
 
 
-  /** Persistent Gift mailbox: post returns immediately; completion reports arrive through Conversations. */
-  const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, gift?: Gift) => {
-    if (action !== 'start' && !gift) throw new Error('Name the Gift work session')
+  /** Persistent App mailbox: post returns immediately; completion reports arrive through Conversations. */
+  const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, app?: AppInfo) => {
+    if (action !== 'start' && !app) throw new Error('Name the App work session')
     if (action === 'status' || action === 'stop') {
-      const target = gift as Gift
-      const conversation = conversations.forGift(target)
+      const target = app as AppInfo
+      const conversation = conversations.forApp(target)
       await conversation.load()
       if (action === 'stop') {
         conversation.stop()
-        return { status: 'stopped' as const, giftId: target.id, gift: target.name, queued: 0 }
+        return { status: 'stopped' as const, appId: target.id, app: target.name, queued: 0 }
       }
       return {
         status: conversation.busy ? 'running' as const : conversation.queued ? 'queued' as const : 'idle' as const,
-        giftId: target.id, gift: target.name, queued: conversation.queued,
+        appId: target.id, app: target.name, queued: conversation.queued,
         todos: conversation.todos,
         report: conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
       }
     }
-    let target = gift
+    let target = app
     if (target && !target.hasWorkspace) {
-      target = await giftStore.restoreSquareWorkspace(target.id, t('square.snapshotMessage'))
-      await refreshGifts()
+      target = await appStore.restoreStoreWorkspace(target.id, t('store.snapshotMessage'))
+      await refreshApps()
     }
-    const conversation = target ? conversations.forGift(target) : conversations.fresh()
+    const conversation = target ? conversations.forApp(target) : conversations.fresh()
     await conversation.load()
     const result = conversation.post(brief as string)
     if (target && action === 'start') conversations.general().showWork(target)
-    return { ...result, giftId: target?.id, gift: target?.name }
-  }, [conversations, refreshGifts, t])
+    return { ...result, appId: target?.id, app: target?.name }
+  }, [conversations, refreshApps, t])
 
   /**
-   * Removes one layer of a Gift, or both: the installed release (`uninstall`), the development
-   * project (`project`), or the whole Gift (`all`, the Square's Uninstall). A Gift left with
+   * Removes one layer of an App, or both: the installed release (`uninstall`), the development
+   * project (`project`), or the whole App (`all`, the App Store uninstall). An App left with
    * neither layer disappears from the registry; its session traces go with it. Rejects while the
-   * Gift's own conversation is still working, so the assistant's manage tools report that too.
+   * App's own conversation is still working, so the assistant's manage tools report that too.
    */
-  const removeGift = useCallback(async (gift: Gift, scope: RemovalScope) => {
-    const session = conversations.peek(gift.id)
+  const removeApp = useCallback(async (app: AppInfo, scope: RemovalScope) => {
+    const session = conversations.peek(app.id)
     if (session?.busy || session?.queued) throw new Error(t('notice.stopFirst'))
     await preview.closePreview()
-    if (scope !== 'project' && (gift.releaseSnapshotId || !gift.hasWorkspace)) await giftStore.uninstallGift(gift.id)
-    if (scope !== 'uninstall' && gift.hasWorkspace) await giftStore.deleteWorkspace(gift.id)
-    const workspace = scope === 'uninstall' && gift.hasWorkspace
+    if (scope !== 'project' && (app.releaseSnapshotId || !app.hasWorkspace)) await appStore.uninstallApp(app.id)
+    if (scope !== 'uninstall' && app.hasWorkspace) await appStore.deleteWorkspace(app.id)
+    const workspace = scope === 'uninstall' && app.hasWorkspace
     if (!workspace) {
-      conversations.remove(gift.id)
-      forgetDraft(gift.id)
+      conversations.remove(app.id)
+      forgetDraft(app.id)
     }
-    await refreshGifts()
-    setNotice(t(scope === 'project' ? 'notice.projectDeleted' : 'notice.uninstalled', { name: gift.name }))
-  }, [conversations, refreshGifts, forgetDraft, t])
+    await refreshApps()
+    setNotice(t(scope === 'project' ? 'notice.projectDeleted' : 'notice.uninstalled', { name: app.name }))
+  }, [conversations, refreshApps, forgetDraft, t])
 
   // Agents report to the app through the store; the report targets are wired once mounted.
   useEffect(() => {
-    conversations.connect({ giftsChanged: refreshGifts, work, manageGift: removeGift })
-  }, [conversations, refreshGifts, work, removeGift])
+    conversations.connect({ appsChanged: refreshApps, work, manageApp: removeApp })
+  }, [conversations, refreshApps, work, removeApp])
 
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -255,64 +291,60 @@ export default function App() {
 
   const saveSettings = async (event: FormEvent) => {
     event.preventDefault()
-    await giftStore.setAgentConfig(config)
+    await appStore.setAgentConfig(config)
     setSettingsOpen(false)
     setNotice(t('notice.configSaved'))
   }
 
-  /** Compiles and installs a repository work, then moves it into the installed Gift list. */
-  const installFromSquare = async (work: SquareWork) => {
-    if (installingSquareId) return
-    setInstallingSquareId(work.id)
+  /** Compiles and installs a repository work, then moves it into the installed App list. */
+  const installFromStore = async (work: StoreWork) => {
+    if (installingStoreId) return
+    setInstallingStoreId(work.id)
     try {
-      const gift = await installSquareWork(work)
-      await refreshGifts()
-      setNotice(t('notice.installed', { name: gift.name }))
+      const app = await installStoreWork(work)
+      await refreshApps()
+      setNotice(t('notice.installed', { name: app.name }))
     } catch (error) {
       showError(error)
     } finally {
-      setInstallingSquareId(undefined)
+      setInstallingStoreId(undefined)
     }
   }
 
-  /** Opens one of the Gift's builds, the newest by default. */
-  const runGift = (gift: Gift, environment: 'release' | 'draft' = gift.releaseSnapshotId ? 'release' : 'draft') => {
-    if (environment === 'release' ? !gift.releaseSnapshotId : !gift.hasDraft) return Promise.resolve()
-    return (environment === 'release' ? preview.openRelease(gift.id, gift.name) : preview.openDraft(gift.id, gift.name)).catch(showError)
+  /** Opens one of the App's builds, the newest by default. */
+  const runApp = (app: AppInfo, environment: 'release' | 'draft' = app.releaseSnapshotId ? 'release' : 'draft') => {
+    if (environment === 'release' ? !app.releaseSnapshotId : !app.hasDraft) return Promise.resolve()
+    return (environment === 'release' ? preview.openRelease(app.id, app.name) : preview.openDraft(app.id, app.name)).catch(showError)
   }
 
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
   const isHome = !!active?.isGeneral
   const needle = drawerQuery.trim().toLocaleLowerCase(locale)
-  const drawerGifts = gifts.filter((gift) => !needle || gift.name.toLocaleLowerCase(locale).includes(needle)).sort(byDate)
-  const developmentGifts = gifts.filter((gift) => {
-    const live = conversations.peek(gift.id)
-    return gift.hasWorkspace && (giftState(gift) !== 'published' || live?.busy || live?.queued)
+  // The home screen is only for runnable releases. Drafts and unfinished projects live on the right.
+  const drawerApps = apps.filter((app) => !!app.releaseSnapshotId).sort(byDate)
+  const developmentApps = apps.filter((app) => {
+    const live = conversations.peek(app.id)
+    return app.hasWorkspace && (appState(app) !== 'published' || live?.busy || live?.queued)
   }).sort((a, b) => {
     const aLive = conversations.peek(a.id)
     const bLive = conversations.peek(b.id)
     return Number(!!(bLive?.busy || bLive?.queued)) - Number(!!(aLive?.busy || aLive?.queued)) || byDate(a, b)
   })
-  const runningDevelopment = developmentGifts.filter((gift) => {
-    const live = conversations.peek(gift.id)
-    return live?.busy || live?.queued
-  }).length
-  const repositoryWorks = squareWorks.filter((work) =>
-    !gifts.some((gift) => gift.squareId === work.id && gift.releaseSnapshotId) &&
-    (!needle || work.name[language].toLocaleLowerCase(locale).includes(needle)))
-  // What the text being typed would open: own Gifts by name. Matched here, without the model;
+  const repositoryWorks = storeApps.filter((work) =>
+    !needle || work.name[language].toLocaleLowerCase(locale).includes(needle))
+  // What the text being typed would open: own Apps by name. Matched here, without the model;
   // the message goes out only when nothing fits.
   const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
   const quickMatches = typed
-    ? gifts.filter((gift) => runnable(gift) && gift.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
-      .map((gift) => ({ key: gift.id, ...appearanceOf(gift, gifts), name: gift.name, hint: t('match.open'), run: () => void runGift(gift) })).slice(0, 4)
+    ? apps.filter((app) => runnable(app) && app.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
+      .map((app) => ({ key: app.id, ...appearanceOf(app, apps), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
     : []
-  /** Opens a Gift's development progress: its task plan, its live state and the steps of its runs. */
-  const openProgress = (gift: Gift) => {
+  /** Opens an App's development progress: its task plan, its live state and the steps of its runs. */
+  const openProgress = (app: AppInfo) => {
     setPlusOpen(false)
-    void conversations.forGift(gift).load().catch(showError)
-    setProgressGiftId(gift.id)
+    void conversations.forApp(app).load().catch(showError)
+    setProgressAppId(app.id)
   }
 
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
@@ -357,66 +389,87 @@ export default function App() {
 
   return <div ref={shellRef} className="app-shell"
     data-left-drawer={drawerDragging === 'left' ? 'dragging' : drawerOpen ? 'open' : 'closed'}
-    data-right-drawer={drawerDragging === 'right' ? 'dragging' : tasksOpen ? 'open' : 'closed'} {...touchHandlers}>
+    data-right-drawer={drawerDragging === 'right' ? 'dragging' : tasksOpen ? 'open' : 'closed'}
+    data-wallpaper={wallpaper.unified ? 'unified' : 'independent'}
+    style={{
+      '--wallpaper-desktop': wallpaperImage(wallpaper.desktop),
+      '--wallpaper-chat': wallpaperImage(wallpaper.chat),
+      '--wallpaper-tasks': wallpaperImage(wallpaper.tasks),
+    } as CSSProperties} {...touchHandlers}>
+    <SquircleDefs />
     {!settingsOpen && active && !progress && <>
     <main className="screen craft-screen" inert={anyDrawerOpen}>
-      <ConversationView active={active} gifts={gifts} locale={locale}
+      <ConversationView active={active} apps={apps} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
-        onRunGift={(gift) => void runGift(gift)} onSuggestion={startSuggestion}
-        sessionOf={(id) => conversations.peek(id)} onGiftProgress={openProgress}
+        onRunApp={(app) => void runApp(app)} onSuggestion={startSuggestion}
+        sessionOf={(id) => conversations.peek(id)} onAppProgress={openProgress}
         atBottom={atBottom} onScrollToLatest={scrollToLatest} conversationRef={conversationRef} onScroll={onConversationScroll} t={t} />
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
         placeholder={composerPlaceholder}
-        tips={[t('composer.tip.drawer'), t('composer.tip.create'), t('composer.tip.square'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
+        tips={[t('composer.tip.drawer'), t('composer.tip.create'), t('composer.tip.store'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || settingsOpen || progress !== undefined}
-      query={drawerQuery} onOpenSettings={() => { setSettingsSection('root'); setSettingsOpen(true) }}
-      rows={drawerGifts.map((gift) => {
-        const { Icon, tone } = appearanceOf(gift, gifts)
-        const live = conversations.peek(gift.id)
-        const target = giftTargets(gift, live)
-        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale), working: live && workingLabel(live, t),
-          onOpen: target === 'progress' ? () => openProgress(gift) : target === 'run' ? () => { void runGift(gift) } : undefined }
+      query={drawerQuery} onOpenSettings={() => { setOpenFolderId(undefined); setStoreOpen(false); setSettingsSection('root'); setSettingsOpen(true) }}
+      storeOpen={drawerOpen && storeOpen} onOpenStore={() => { setOpenFolderId(undefined); setStoreOpen(true) }} onCloseStore={() => setStoreOpen(false)}
+      openFolderId={drawerOpen ? openFolderId : undefined} onOpenFolder={setOpenFolderId}
+      onUninstall={async (id) => {
+        const app = apps.find((candidate) => candidate.id === id)
+        if (!app) return
+        try { await removeApp(app, 'uninstall') } catch (error) { showError(error); throw error }
+      }}
+      rows={drawerApps.map((app) => {
+        const { Icon, tone } = appearanceOf(app, apps)
+        const live = conversations.peek(app.id)
+        const work = app.storeId ? workByStoreId.get(app.storeId) : undefined
+        return { id: app.id, icon: Icon, tone, name: app.name, status: appStatus(app, t, locale), working: live && workingLabel(live, t),
+          version: work?.releases[0]?.version ?? app.releaseSnapshotId?.slice(0, 8), source: app.storeId ? t('store.title') : 'Craft',
+          onOpen: () => { void runApp(app, 'release') } }
       })}
       onQuery={setDrawerQuery}
-      repositoryState={squareState}
-      repositoryRows={repositoryWorks.map((work) => ({
-        id: work.id, icon: work.icon, tone: work.tone, name: work.name[language], description: work.description[language],
-        installing: installingSquareId === work.id, disabled: installingSquareId !== undefined,
-        onInstall: () => void installFromSquare(work),
-      }))}
-      onRetryRepository={() => { setSquareState('loading'); void loadSquareWorks() }}
+      repositoryState={storeState}
+      repositoryRows={repositoryWorks.map((work) => {
+        const installed = apps.find((app) => app.storeId === work.id && app.releaseSnapshotId)
+        return {
+          id: work.id, icon: work.icon, tone: work.tone, name: work.name[language], description: work.description[language],
+          author: work.author, version: work.releases[0]?.version ?? '—',
+          installed: !!installed, installing: !installed && installingStoreId === work.id, disabled: installingStoreId !== undefined,
+          onSelect: () => { if (installed) void runApp(installed); else void installFromStore(work) },
+        }
+      })}
+      onRetryRepository={() => { setStoreState('loading'); void loadStoreApps() }}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
     <DevelopmentDrawer drawerRef={rightDrawerRef} inert={(!tasksOpen && drawerDragging !== 'right') || settingsOpen || progress !== undefined}
-      rows={developmentGifts.map((gift) => {
-        const { Icon, tone } = appearanceOf(gift, gifts)
-        const live = conversations.peek(gift.id)
-        return { id: gift.id, icon: Icon, tone, name: gift.name, status: giftStatus(gift, t, locale),
+      rows={developmentApps.map((app) => {
+        const { Icon, tone } = appearanceOf(app, apps)
+        const live = conversations.peek(app.id)
+        return { id: app.id, icon: Icon, tone, name: app.name, status: appStatus(app, t, locale),
           working: live && workingLabel(live, t), todos: live?.todos ?? [] }
       })}
-      running={runningDevelopment} onOpen={(id) => {
-        const gift = gifts.find((candidate) => candidate.id === id)
-        if (gift) openProgress(gift)
+      onOpen={(id) => {
+        const app = apps.find((candidate) => candidate.id === id)
+        if (app) openProgress(app)
       }} t={t} />
     </>}
-    {!settingsOpen && progress && progressGift && <WorkSessionPage conversation={progress} gift={progressGift} locale={locale}
-      waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressGiftId(undefined)}
-      onRun={runnable(progressGift) ? () => void runGift(progressGift) : undefined} t={t} />}
+    {!settingsOpen && progress && progressApp && <WorkSessionPage conversation={progress} app={progressApp} locale={locale}
+      waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressAppId(undefined)}
+      onRun={runnable(progressApp) ? () => void runApp(progressApp) : undefined} t={t} />}
 
 
     {settingsOpen && settingsSection === 'root' && <SettingsPage
       modelLabel={config.model}
+      wallpaperLabel={t(wallpaper.unified ? 'wallpaper.sharedStatus' : 'wallpaper.perPaneStatus')}
       onOpenModel={() => setSettingsSection('model')}
-      onOpenGitHub={() => setSettingsSection('github')}
+      onOpenWallpaper={() => setSettingsSection('wallpaper')}
       onBack={() => setSettingsOpen(false)}
       t={t} />}
-    {settingsOpen && settingsSection === 'github' && <GitHubPage
+    {settingsOpen && settingsSection === 'wallpaper' && <WallpaperPage
+      config={wallpaper} onChange={applyWallpaper} language={language}
       onBack={() => setSettingsSection('root')}
       t={t} />}
     {settingsOpen && settingsSection === 'model' && <ModelSettingsPage

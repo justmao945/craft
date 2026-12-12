@@ -10,7 +10,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Assistant conversation, model context and memory, Gift model context and session plugin methods. */
+/** Assistant conversation, model context and memory, App model context and session plugin methods. */
 final class AssistantBridge {
     private AssistantBridge() {
     }
@@ -159,30 +159,30 @@ final class AssistantBridge {
         }
     }
 
-    static void getGiftModelContext(CraftStore store, PluginCall call) {
+    static void getAppModelContext(CraftStore store, PluginCall call) {
         try {
-            String giftId = giftId(call);
-            call.resolve(new JSObject().put("jsonl", store.getGiftModelContext(giftId)));
+            String appId = appId(call);
+            call.resolve(new JSObject().put("jsonl", store.getAppModelContext(appId)));
         } catch (IllegalArgumentException e) {
             call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not read Gift model context: " + e.getMessage(), e);
+            call.reject("Could not read App model context: " + e.getMessage(), e);
         }
     }
 
-    static void saveGiftModelContext(CraftStore store, PluginCall call) {
+    static void saveAppModelContext(CraftStore store, PluginCall call) {
         try {
-            String giftId = giftId(call);
+            String appId = appId(call);
             String jsonl = optionalString(call, "jsonl", "jsonl");
             if (jsonl == null) {
                 throw new IllegalArgumentException("jsonl is required");
             }
-            store.saveGiftModelContext(giftId, jsonl);
+            store.saveAppModelContext(appId, jsonl);
             call.resolve(new JSObject().put("ok", true));
         } catch (IllegalArgumentException e) {
             call.reject(e.getMessage());
         } catch (Exception e) {
-            call.reject("Could not save Gift model context: " + e.getMessage(), e);
+            call.reject("Could not save App model context: " + e.getMessage(), e);
         }
     }
 
@@ -333,13 +333,13 @@ final class AssistantBridge {
         }
     }
 
-    /** A required Gift id for Gift-scoped methods; registration is validated by the store. */
-    private static String giftId(PluginCall call) {
-        String giftId = nonBlankString(call, "giftId", "giftId").trim();
-        if (!giftId.matches(CraftStore.GIFT_ID_PATTERN)) {
-            throw new IllegalArgumentException("giftId is invalid: " + giftId);
+    /** A required App id for App-scoped methods; registration is validated by the store. */
+    private static String appId(PluginCall call) {
+        String appId = nonBlankString(call, "appId", "appId").trim();
+        if (!appId.matches(CraftStore.APP_ID_PATTERN)) {
+            throw new IllegalArgumentException("appId is invalid: " + appId);
         }
-        return giftId;
+        return appId;
     }
 
     private static String optionalString(PluginCall call, String key, String label) {

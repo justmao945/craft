@@ -1,11 +1,11 @@
 import { compileProject } from '../compiler/compiler'
-import { generalStore, giftStore, preview } from '../native'
+import { generalStore, appStore, preview } from '../native'
 import { sourceRepo } from '../repository'
-import { executeSquareTool } from './squareTools'
-import { executeGiftTool } from './giftTools'
+import { executeStoreTool } from './storeTools'
+import { executeAppTool } from './appTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
-import type { AgentConfig, Gift, BuildArtifact, TokenUsage, WorkStep } from '../types'
+import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
   applyFileEdit, decodeContextJsonl, encodeContextJsonl, repairModelContext, sliceFileLines,
@@ -16,15 +16,15 @@ import { readUrl, webSearch } from './webTools'
 import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
 import { executeDeviceTool } from './deviceTools'
-import { giftSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
+import { appSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
 import { currentPersona, personaInstruction } from '../personas'
-import { noProject, resolveGift } from './gifts'
+import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { endStep, startStep } from './steps'
 import type { ToolArguments } from './tools'
 import type { AgentHooks } from './contracts'
-import { GENERAL_PLAN_KEY, NEW_GIFT_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
+import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
 
 /** Status-literal contract with App.tsx: 'Agent round N: reasoning', the subagent prefix and the
  * network retry, e.g. 'Network retry 1/5'. */
@@ -35,18 +35,18 @@ export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
 /** Usage-based compaction trigger (omp-style): fire at TRIGGER percent of the model window. */
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
 const DEFAULT_COMPACTION_PERCENT = 30
-/** Where a file tool reads and writes: a Gift's sources, or the assistant's general workspace. */
+/** Where a file tool reads and writes: an App's sources, or the assistant's general workspace. */
 interface FileTarget {
-  /** The Gift whose sources are meant; absent for the general workspace. */
-  giftId?: string
+  /** The App whose sources are meant; absent for the general workspace. */
+  appId?: string
   name: string
 }
 
 export class AgentRuntime {
-  private messages: ModelMessage[] = [{ role: 'system', content: giftSystemPrompt }]
-  private currentGiftId: string | undefined
-  private currentGiftName = ''
-  private lastBuild: { giftId: string; artifact: BuildArtifact } | undefined
+  private messages: ModelMessage[] = [{ role: 'system', content: appSystemPrompt }]
+  private currentAppId: string | undefined
+  private currentAppName = ''
+  private lastBuild: { appId: string; artifact: BuildArtifact } | undefined
   private running = false
   private lastSeq = 0
   private abortRequested = false
@@ -56,8 +56,8 @@ export class AgentRuntime {
   private currentStatus = ''
   /** While a subagent runs, its streamed text is a report, not a chat reply. */
   private subagentRunning = false
-  /** The Gift the running subagent works on; every Gift-scoped call it makes is its own. */
-  private subagentGift: Gift | undefined
+  /** The App the running subagent works on; every App-scoped call it makes is its own. */
+  private subagentApp: AppInfo | undefined
 
   /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
   private readonly compacted = (archivedMessages: number): void => {
@@ -86,14 +86,14 @@ export class AgentRuntime {
     }
   }
 
-  constructor(private readonly hooks: AgentHooks, gift?: Gift, private readonly mode: 'gift' | 'general' = 'gift') {
+  constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app') {
     if (mode === 'general') this.messages[0] = { role: 'system', content: generalSystemPrompt }
-    if (gift) {
-      this.currentGiftId = gift.id
-      this.currentGiftName = gift.name
+    if (app) {
+      this.currentAppId = app.id
+      this.currentAppName = app.name
       this.messages[0] = {
         role: 'system',
-        content: `${giftSystemPrompt}\nThis conversation is bound to Gift "${gift.name}" (id: ${gift.id}). Work only on this Gift.`,
+        content: `${appSystemPrompt}\nThis conversation is bound to App "${app.name}" (id: ${app.id}). Work only on this App.`,
       }
     }
   }
@@ -129,7 +129,7 @@ export class AgentRuntime {
     try {
       // Keep the visible request durable even when configuration or upload fails.
       this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
-      const config = await giftStore.getAgentConfig()
+      const config = await appStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
       // The persona may have changed through the memory tool since the last run.
       if (this.mode === 'general') {
@@ -159,7 +159,7 @@ export class AgentRuntime {
       })
     } finally {
       this.running = false
-      if (this.mode === 'gift') await preview.closeBackground().catch(() => {})
+      if (this.mode === 'app') await preview.closeBackground().catch(() => {})
       await this.saveContext()
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run. A stop aborts this run's controller; the next run
@@ -263,36 +263,36 @@ export class AgentRuntime {
     }
   }
 
-  private async runSubagent(task: string, config: AgentConfig, gift: Gift): Promise<unknown> {
+  private async runSubagent(task: string, config: AgentConfig, app: AppInfo): Promise<unknown> {
     const messages: ModelMessage[] = [
-      { role: 'system', content: `${subagentPrompt}\nCurrent Gift: "${gift.name}" (id: ${gift.id}).` },
+      { role: 'system', content: `${subagentPrompt}\nCurrent App: "${app.name}" (id: ${app.id}).` },
       { role: 'user', content: task },
     ]
     this.subagentRunning = true
-    this.subagentGift = gift
+    this.subagentApp = app
     try {
       const assistant = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
       return { ok: true, report: assistant.content ?? 'Done' }
     } finally {
       this.subagentRunning = false
-      this.subagentGift = undefined
+      this.subagentApp = undefined
     }
   }
 
   private async executeTool(name: string, args: ToolArguments, config: AgentConfig): Promise<unknown> {
     switch (name) {
-      case 'gift':
-        return executeGiftTool(args, this.hooks, this.mode === 'gift' ? (gift) => this.selectGift(gift) : undefined)
+      case 'app':
+        return executeAppTool(args, this.hooks, this.mode === 'app' ? (app) => this.selectApp(app) : undefined)
       case 'work': {
         if (!this.hooks.onWork) throw new Error('Work sessions are only available to the assistant')
         const action = stringArgument(args, 'action')
         if (action !== 'start' && action !== 'send' && action !== 'status' && action !== 'stop') throw new Error('Unknown work action')
         if ((action === 'start' || action === 'send') && !args.brief) throw new Error('brief is required')
-        const named = args.gift === undefined ? undefined : await resolveGift(stringArgument(args, 'gift'))
+        const named = args.app === undefined ? undefined : await resolveApp(stringArgument(args, 'app'))
         return this.hooks.onWork(action, args.brief === undefined ? undefined : stringArgument(args, 'brief'), named)
       }
-      case 'square':
-        return executeSquareTool(args, this.hooks)
+      case 'store':
+        return executeStoreTool(args, this.hooks)
       case 'craft': {
         switch (stringArgument(args, 'action')) {
           case 'list':
@@ -320,24 +320,24 @@ export class AgentRuntime {
         const target = this.fileTarget()
         switch (stringArgument(args, 'action')) {
           case 'list':
-            return { files: target.giftId ? await giftStore.listFiles(target.giftId) : await generalStore.listFiles() }
+            return { files: target.appId ? await appStore.listFiles(target.appId) : await generalStore.listFiles() }
           case 'read': {
             const path = stringArgument(args, 'path')
-            const content = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
+            const content = target.appId ? await appStore.readFile(target.appId, path) : await generalStore.readFile(path)
             return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
           }
           case 'write': {
             const path = stringArgument(args, 'path')
             const content = stringArgument(args, 'content', true)
-            if (target.giftId) await giftStore.writeFile(target.giftId, path, content)
+            if (target.appId) await appStore.writeFile(target.appId, path, content)
             else await generalStore.writeFile(path, content)
             return { ok: true, path, workspace: target.name }
           }
           case 'edit': {
             const path = stringArgument(args, 'path')
-            const current = target.giftId ? await giftStore.readFile(target.giftId, path) : await generalStore.readFile(path)
+            const current = target.appId ? await appStore.readFile(target.appId, path) : await generalStore.readFile(path)
             const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
-            if (target.giftId) await giftStore.writeFile(target.giftId, path, edit.content)
+            if (target.appId) await appStore.writeFile(target.appId, path, edit.content)
             else await generalStore.writeFile(path, edit.content)
             return { ok: true, path, workspace: target.name, replacements: edit.replacements }
           }
@@ -346,9 +346,9 @@ export class AgentRuntime {
         }
       }
       case 'build': {
-        const gift = await this.projectGift()
-        if (!gift.hasWorkspace) throw new Error(noProject(gift))
-        return this.buildGift(gift)
+        const app = await this.projectApp()
+        if (!app.hasWorkspace) throw new Error(noProject(app))
+        return this.buildApp(app)
       }
       case 'preview':
         switch (stringArgument(args, 'action')) {
@@ -370,9 +370,9 @@ export class AgentRuntime {
       case 'todo': {
         const action = stringArgument(args, 'action')
         if (action !== 'read' && action !== 'write') throw new Error('Unknown todo action')
-        const named = this.mode === 'general' && args.gift !== undefined ? await resolveGift(stringArgument(args, 'gift')) : undefined
-        if (action === 'write' && this.mode === 'general' && args.gift !== undefined) {
-          throw new Error('The assistant only reads Gift plans; use work send to change one')
+        const named = this.mode === 'general' && args.app !== undefined ? await resolveApp(stringArgument(args, 'app')) : undefined
+        if (action === 'write' && this.mode === 'general' && args.app !== undefined) {
+          throw new Error('The assistant only reads App plans; use work send to change one')
         }
         const key = named?.id ?? this.planKey()
         if (action === 'read') return { items: await readTodo(key) }
@@ -407,76 +407,76 @@ export class AgentRuntime {
         if (this.mode !== 'general') throw new Error('The phone belongs only to the assistant')
         return executeDeviceTool(args)
       case 'delegate':
-        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectGift())
+        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectApp())
       case 'publish': {
-        const gift = await this.projectGift()
-        if (!this.lastBuild || this.lastBuild.giftId !== gift.id) throw new Error(`Build ${gift.name} before publishing it`)
-        if (!await this.hooks.confirm(`Publish ${gift.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
-        const snapshot = await giftStore.createSnapshot(gift.id, stringArgument(args, 'message'))
-        await giftStore.saveBuild(gift.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false)
-        const published = await giftStore.publish(gift.id, snapshot.id)
-        await this.hooks.onGiftsChanged()
-        return { ok: true, gift: published, snapshot }
+        const app = await this.projectApp()
+        if (!this.lastBuild || this.lastBuild.appId !== app.id) throw new Error(`Build ${app.name} before publishing it`)
+        if (!await this.hooks.confirm(`Publish ${app.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
+        const snapshot = await appStore.createSnapshot(app.id, stringArgument(args, 'message'))
+        await appStore.saveBuild(app.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false)
+        const published = await appStore.publish(app.id, snapshot.id)
+        await this.hooks.onAppsChanged()
+        return { ok: true, app: published, snapshot }
       }
       default:
         throw new Error(`Unknown tool: ${name}`)
     }
   }
 
-  /** A newly created Gift switches from gift create to the bound development tools immediately. */
+  /** A newly created App switches from app create to the bound development tools immediately. */
   private tools(): ToolList {
     if (this.mode === 'general') return generalTools
-    return this.currentGiftId ? projectTools : unboundTools
+    return this.currentAppId ? projectTools : unboundTools
   }
 
 
-  /** Assistant files are private; a work session/subagent can only touch its bound Gift. */
+  /** Assistant files are private; a work session/subagent can only touch its bound App. */
   private fileTarget(): FileTarget {
-    if (this.subagentGift) return { giftId: this.subagentGift.id, name: this.subagentGift.name }
+    if (this.subagentApp) return { appId: this.subagentApp.id, name: this.subagentApp.name }
     if (this.mode === 'general') return { name: 'general workspace' }
-    return { giftId: this.giftId(), name: this.currentGiftName }
+    return { appId: this.appId(), name: this.currentAppName }
   }
 
   /** Build/delegate/publish act only on the current work session or its subagent. */
-  private async projectGift(): Promise<Gift> {
-    if (this.subagentGift) return this.subagentGift
-    if (this.mode === 'general') throw new Error('Development belongs in a Gift work session')
-    this.giftId()
-    const gift = (await giftStore.listGifts()).find((candidate) => candidate.id === this.currentGiftId)
-    if (!gift) throw new Error(`Gift ${this.currentGiftName} no longer exists`)
-    return gift
+  private async projectApp(): Promise<AppInfo> {
+    if (this.subagentApp) return this.subagentApp
+    if (this.mode === 'general') throw new Error('Development belongs in an App work session')
+    this.appId()
+    const app = (await appStore.listApps()).find((candidate) => candidate.id === this.currentAppId)
+    if (!app) throw new Error(`App ${this.currentAppName} no longer exists`)
+    return app
   }
 
   private planKey(): string {
     if (this.mode === 'general') return GENERAL_PLAN_KEY
-    return this.subagentGift?.id ?? this.currentGiftId ?? NEW_GIFT_PLAN_KEY
+    return this.subagentApp?.id ?? this.currentAppId ?? NEW_APP_PLAN_KEY
   }
 
-  private giftId(): string {
-    if (!this.currentGiftId) throw new Error('Create a Gift first')
-    return this.currentGiftId
+  private appId(): string {
+    if (!this.currentAppId) throw new Error('Create an App first')
+    return this.currentAppId
   }
 
-  private async selectGift(gift: Gift): Promise<void> {
-    this.currentGiftId = gift.id
-    this.currentGiftName = gift.name
+  private async selectApp(app: AppInfo): Promise<void> {
+    this.currentAppId = app.id
+    this.currentAppName = app.name
     this.messages[0] = {
       role: 'system',
-      content: `${giftSystemPrompt}\nThis conversation is bound to Gift "${gift.name}" (id: ${gift.id}). Work only on this Gift.`,
+      content: `${appSystemPrompt}\nThis conversation is bound to App "${app.name}" (id: ${app.id}). Work only on this App.`,
     }
-    await this.hooks.onGiftSelected(gift)
+    await this.hooks.onAppSelected(app)
   }
 
-  private async buildGift(gift: Gift): Promise<unknown> {
-    const workspace = await giftStore.getWorkspace(gift.id)
-    this.setStatus(`Compiling ${workspace.gift.name}`)
+  private async buildApp(app: AppInfo): Promise<unknown> {
+    const workspace = await appStore.getWorkspace(app.id)
+    this.setStatus(`Compiling ${workspace.app.name}`)
     const result = await compileProject(workspace.files)
     if (result.diagnostics.length || !result.js) return { ok: false, diagnostics: result.diagnostics }
-    const buildId = await giftStore.saveBuild(gift.id, undefined, result.js, result.css, true)
-    this.lastBuild = { giftId: gift.id, artifact: { buildId, js: result.js, css: result.css } }
-    // The first draft build turns the Gift into "unpublished changes" in the lists.
-    await this.hooks.onGiftsChanged()
-    await preview.openDraft(gift.id, workspace.gift.name, true)
+    const buildId = await appStore.saveBuild(app.id, undefined, result.js, result.css, true)
+    this.lastBuild = { appId: app.id, artifact: { buildId, js: result.js, css: result.css } }
+    // The first draft build turns the App into "unpublished changes" in the lists.
+    await this.hooks.onAppsChanged()
+    await preview.openDraft(app.id, workspace.app.name, true)
     return { ok: true, buildId, diagnostics: [] }
   }
 }

@@ -26,39 +26,39 @@ export function optionalNumber(args: ToolArguments, key: string): number | undef
   return value
 }
 
-const giftArgument = { type: 'string', description: 'Gift id or exact name, as gift list shows' }
+const appArgument = { type: 'string', description: 'App id or exact name, as app list shows' }
 const actions = (values: readonly string[], description: string) => ({ type: 'string', enum: values, description })
 const emptyParameters = { type: 'object', properties: {} }
 
-const giftDefinition = {
-  name: 'gift',
-  description: 'Manage Gifts and their source snapshots. list: inspect builds/projects. create: make an empty Gift (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: for a Square Gift, checkpoint changed local sources, fetch official upstream, adopt that Gift\'s upstream sources with a local snapshot, then start verification and publishing work only when upstream differs from the installed release.',
+const appDefinition = {
+  name: 'app',
+  description: 'Manage Apps and their source snapshots. list: inspect builds/projects. create: make an empty App (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: for an App Store App, checkpoint changed local sources, fetch official upstream, adopt that App\'s upstream sources with a local snapshot, then start verification and publishing work only when upstream differs from the installed release.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback', 'update'], 'Operation'),
-    gift: giftArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
+    app: appArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
     message: { type: 'string', description: 'Checkpoint message' }, snapshot: { type: 'string', description: 'Snapshot id from history' },
-    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed Gift sources before adopting upstream; defaults to true' },
+    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed App sources before adopting upstream; defaults to true' },
   }, required: ['action'] },
 }
 const workDefinition = {
   name: 'work',
-  description: 'Talk to persistent Gift work sessions asynchronously. start: create a Gift when gift is omitted, or resume the named Gift; send: queue a follow-up for a running/idle session; status: inspect current/queued work, its latest report and shared todo progress; stop: stop it and clear its queue. start/send return immediately and address the durable session by Gift id. Completion reports arrive in the assistant conversation automatically.',
+  description: 'Talk to persistent App work sessions asynchronously. start: create an App when app is omitted, or resume the named App; send: queue a follow-up for a running/idle session; status: inspect current/queued work, its latest report and shared todo progress; stop: stop it and clear its queue. start/send return immediately and address the durable session by App id. Completion reports arrive in the assistant conversation automatically.',
   parameters: { type: 'object', properties: {
     action: actions(['start', 'send', 'status', 'stop'], 'Mailbox operation'),
-    gift: giftArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
+    app: appArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
   }, required: ['action'] },
 }
-const squareDefinition = {
-  name: 'square',
-  description: 'Square works and the shared source repository (one local clone of the official Craft monorepo; every Gift\'s sources live under gifts/<id>/). list: discover works and installation state. install: compile a work from fetched upstream/master and install/reuse it as a Gift. remove: remove the installed Square Gift after confirmation. status: inspect local changes and ahead/behind counts without network. sync: fetch official upstream only; it never changes a local workspace, and the catalog and work sources are always read from gifts/catalog.json and gifts/<id>/ in upstream/master. push: back up local main to the repository selected on the GitHub page using native encrypted authorization; no URL or token is accepted, and a rejected non-fast-forward push is reported as-is. work is the id or localized name from list.',
+const storeDefinition = {
+  name: 'store',
+  description: 'App Store works and the shared source repository (one local clone of the official Craft monorepo; every App\'s sources live under apps/<id>/). list: discover works and installation state. install: compile a work from fetched upstream/master and install/reuse it as an App. remove: remove the installed App Store App after confirmation. status: inspect local changes and ahead/behind counts without network. sync: fetch official upstream only; it never changes a local workspace, and the catalog and work sources are always read from apps/catalog.json and apps/<id>/ in upstream/master. work is the id or localized name from list.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'install', 'remove', 'status', 'sync', 'push'], 'Operation'),
+    action: actions(['list', 'install', 'remove', 'status', 'sync'], 'Operation'),
     work: { type: 'string' },
   }, required: ['action'] },
 }
 const craftDefinition = {
   name: 'craft',
-  description: 'Read-only official Craft host source at upstream/master, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from a Gift. list: repo-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one upstream file with offset/limit. It cannot write, edit or read outside upstream, and never addresses a Gift workspace.',
+  description: 'Read-only official Craft host source at upstream/master, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from an App. list: repo-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one upstream file with offset/limit. It cannot write, edit or read outside upstream, and never addresses an App workspace.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'read'], 'Read-only operation'),
     path: { type: 'string', description: 'Upstream directory to list, or the file to read (required for read)' },
@@ -67,7 +67,7 @@ const craftDefinition = {
 }
 const fileDefinition = {
   name: 'file',
-  description: 'Workspace files. The assistant uses its private workspace; a Gift session/subagent uses only its bound Gift. list needs no other argument. read pages with offset/limit. write replaces a whole file with content. edit replaces old_string exactly once unless replace_all; prefer edit for targeted changes.',
+  description: 'Workspace files. The assistant uses its private workspace; an App session/subagent uses only its bound App. list needs no other argument. read pages with offset/limit. write replaces a whole file with content. edit replaces old_string exactly once unless replace_all; prefer edit for targeted changes.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'read', 'write', 'edit'], 'File operation'), path: { type: 'string' }, content: { type: 'string' },
     old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' },
@@ -76,7 +76,7 @@ const fileDefinition = {
 }
 const buildDefinition = {
   name: 'build',
-  description: 'Compile the current Gift, save a draft and render it off-screen for preview checks without covering the app. Build before preview testing or publish.',
+  description: 'Compile the current App, save a draft and render it off-screen for preview checks without covering the app. Build before preview testing or publish.',
   parameters: emptyParameters,
 }
 const previewDefinition = {
@@ -90,9 +90,9 @@ const previewDefinition = {
 
 const todoDefinition = {
   name: 'todo',
-  description: 'Read or replace the shared task plan. write takes the complete ordered items array (empty clears it); content is required, id/status are optional, and at most one item is in_progress. The assistant may read a Gift plan by gift id or exact name; development agents update their own plan after verified steps.',
+  description: 'Read or replace the shared task plan. write takes the complete ordered items array (empty clears it); content is required, id/status are optional, and at most one item is in_progress. The assistant may read an App plan by app id or exact name; development agents update their own plan after verified steps.',
   parameters: { type: 'object', properties: {
-    action: actions(['read', 'write'], 'Plan operation'), gift: giftArgument,
+    action: actions(['read', 'write'], 'Plan operation'), app: appArgument,
     items: { type: 'array', items: { type: 'object', properties: {
       id: { type: 'string' }, content: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
     }, required: ['content'] } },
@@ -133,7 +133,7 @@ const webDefinition = {
 }
 const delegateDefinition = {
   name: 'delegate',
-  description: 'Delegate one focused implementation or verification subtask on the current Gift. The subagent shares sources but cannot publish or delegate. Do not delegate the whole request.',
+  description: 'Delegate one focused implementation or verification subtask on the current App. The subagent shares sources but cannot publish or delegate. Do not delegate the whole request.',
   parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
 }
 const deviceDefinition = {
@@ -155,15 +155,15 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [giftDefinition, workDefinition, squareDefinition, craftDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [appDefinition, workDefinition, storeDefinition, craftDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
   return tools.filter((tool) => names.includes(tool.function.name))
 }
 
-export const unboundTools = toolsNamed(['gift'])
-/** The assistant supervises work; it never edits/builds a Gift directly. */
-export const generalTools: ToolList = toolsNamed(['gift', 'work', 'square', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
+export const unboundTools = toolsNamed(['app'])
+/** The assistant supervises work; it never edits/builds an App directly. */
+export const generalTools: ToolList = toolsNamed(['app', 'work', 'store', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
 export const projectTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
 export const subagentTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'web'])

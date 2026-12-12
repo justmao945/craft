@@ -1,7 +1,8 @@
 import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { GiftState } from '../giftPresentation'
+import type { AppState } from '../appPresentation'
+import type { AppGlyphIcon } from './AppGlyph'
 import type { Translator } from '../i18n'
 import type { TodoItem } from '../types'
 
@@ -16,11 +17,11 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
 
 /** A status under a name: its state word, the date that belongs to it, and a dot in the state's
  *  colour. Without a state, as for the model, only the text. */
-export function StatusLine({ state, text, detail }: { state?: GiftState; text: string; detail?: string }) {
-  return <small className={`gift-state${state ? ` state-${state}` : ''}`}>{state && <i />}{text}{detail && <span>· {detail}</span>}</small>
+export function StatusLine({ state, text, detail }: { state?: AppState; text: string; detail?: string }) {
+  return <small className={`app-state${state ? ` state-${state}` : ''}`}>{state && <i />}{text}{detail && <span>· {detail}</span>}</small>
 }
 
-/** The persistent task plan with its progress; the chat and a Gift's progress page share it. */
+/** The persistent task plan with its progress; the chat and an App's progress page share it. */
 export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
   if (!items.length) return null
   return <section className="plan-card" aria-label={t('todo.title')}>
@@ -32,10 +33,10 @@ export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
   </section>
 }
 
-/** One row of the drawer: a Gift, or the model settings. A Gift without a build shows its state and
+/** One row of the drawer: an App, or the model settings. An App without a build shows its state and
  *  does nothing when tapped; removal and rollback belong to the assistant's confirmed AI tools. */
 export function WorkRow({ icon: Icon, tone, name, status, working, onOpen }: {
-  icon: LucideIcon
+  icon: AppGlyphIcon
   tone: string
   name: string
   status: ReactNode
@@ -68,13 +69,13 @@ export function ActionGrid({ entries, onPick }: { entries: ActionEntry[]; onPick
   </div>
 }
 
-/** A Gift the assistant opened or started, kept in the conversation as a card: its state and date,
- *  and what a tap opens, a run or the Gift's development progress. */
+/** An App the assistant opened or started, kept in the conversation as a card: its state and date,
+ *  and what a tap opens, a run or the App's development progress. */
 export function WorkCard({ icon: Icon, tone, name, status, working, onOpen }: {
-  icon: LucideIcon
+  icon: AppGlyphIcon
   tone: string
   name: string
-  status: { state: GiftState; text: string; detail: string }
+  status: { state: AppState; text: string; detail: string }
   working?: { text: string; waiting: boolean }
   onOpen?: () => void
 }) {

@@ -4,13 +4,13 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 
 declare global {
   interface Window {
-    CRAFT_CONTEXT?: { giftId: string; environment: 'draft' | 'release' }
+    CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release' }
   }
 }
 
-const context: NonNullable<Window['CRAFT_CONTEXT']> = window.CRAFT_CONTEXT ?? { giftId: 'unknown', environment: 'draft' }
+const context: NonNullable<Window['CRAFT_CONTEXT']> = window.CRAFT_CONTEXT ?? { appId: 'unknown', environment: 'draft' }
 
-const key = (name: string) => `craft:${context.giftId}:${context.environment}:${name}`
+const key = (name: string) => `craft:${context.appId}:${context.environment}:${name}`
 
 const storage = {
   async get<T>(name: string, fallback: T): Promise<T> {
@@ -50,7 +50,7 @@ export interface CraftScheduleTask {
 }
 
 const schedules = {
-  /** The user's scheduled tasks and the app's clock; only the first-party schedules Gift receives them. */
+  /** The user's scheduled tasks and the app's clock; only the first-party schedules App receives them. */
   async list(): Promise<{ now: number; tasks: CraftScheduleTask[] }> {
     const bridge = window.CraftSchedule
     if (!bridge) throw new Error('Schedules are not available here')
@@ -72,7 +72,7 @@ window.CraftRuntime = craftRuntime
 declare global {
   interface Window {
     CraftRuntime: typeof craftRuntime
-    /** Read-only schedule rows; the host injects it only for the schedules Gift. */
+    /** Read-only schedule rows; the host injects it only for the schedules App. */
     CraftSchedule?: { list: () => string }
   }
 }

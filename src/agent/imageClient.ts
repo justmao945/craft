@@ -6,7 +6,7 @@ import { ModelErrorSchema } from './modelClient'
 const FileObjectSchema = z.object({ id: z.string().regex(/^file-api-/) })
 const THIRTY_DAYS_SECONDS = 2_592_000
 
-/** Upload once, then persist only the provider file id in model events / Gift JSONL. */
+/** Upload once, then persist only the provider file id in model events / App JSONL. */
 export async function uploadImage(config: AgentConfig, dataUrl: string): Promise<ContentPart> {
   const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(dataUrl)
   if (!match) throw new Error('Image must be a JPEG, PNG, GIF or WebP data URL')

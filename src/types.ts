@@ -1,17 +1,17 @@
-export interface Gift {
+export interface AppInfo {
   id: string
   name: string
-  /** Square work this Gift was installed from. */
-  squareId?: string
+  /** App Store work this App was installed from. */
+  storeId?: string
   releaseSnapshotId?: string
   /** A draft build other than the release exists. */
   hasDraft?: boolean
   /** A development workspace exists. Independent of the installed release: uninstalling keeps the
    *  project, deleting the project keeps the release runnable. */
   hasWorkspace: boolean
-  /** When the Gift was created. */
+  /** When the App was created. */
   createdAt: number
-  /** When the current release was published; absent while the Gift is in development. */
+  /** When the current release was published; absent while the App is in development. */
   publishedAt?: number
   updatedAt: number
 }
@@ -29,7 +29,7 @@ export interface StorageStatus {
 }
 
 export interface Workspace {
-  gift: Gift
+  app: AppInfo
   files: Record<string, string>
 }
 
@@ -68,7 +68,7 @@ export interface TokenUsage {
 
 export interface ChatMessage {
   id: string
-  /** `work`: a Gift the home chat opened, shown as a card and never sent to the model. */
+  /** `work`: an App the home chat opened, shown as a card and never sent to the model. */
   role: 'user' | 'assistant' | 'status' | 'work'
   text: string
   /** Local UI preview; uploaded to DeepSeek Files API before entering model context. */
@@ -78,8 +78,8 @@ export interface ChatMessage {
   durationMs?: number
   /** Prompt/completion/cached tokens billed for the assistant turn. */
   usage?: TokenUsage
-  /** The Gift of a `work` message. */
-  giftId?: string
+  /** The App of a `work` message. */
+  appId?: string
   /** The run ended with this error text instead of a reply. */
   failed?: boolean
 }
@@ -91,7 +91,7 @@ export interface TodoItem {
   status: 'pending' | 'in_progress' | 'completed'
 }
 
-/** One step of a Gift work session's development process, shown in its progress page: a model
+/** One step of an App work session's development process, shown in its progress page: a model
  *  round, a tool call, or text the model wrote on its way to tool calls. Kept in memory only. */
 export interface WorkStep {
   id: string

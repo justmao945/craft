@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { AgentConfig, ChatMessage, Gift, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from './types'
+import type { AgentConfig, ChatMessage, AppInfo, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from './types'
 
 export type ScheduleKind = 'reminder' | 'agent'
 export type ScheduleUnit = '' | 'hours' | 'days' | 'months'
@@ -86,27 +86,27 @@ export interface MemoryNote {
 export interface CraftStorePlugin {
   getStorageStatus(): Promise<StorageStatus>
   requestStorageAccess(): Promise<{ ok: boolean }>
-  listGifts(): Promise<{ gifts: Gift[] }>
-  createGift(options: { name: string }): Promise<{ gift: Gift }>
-  uninstallGift(options: { giftId: string }): Promise<{ ok: boolean }>
-  deleteWorkspace(options: { giftId: string }): Promise<{ ok: boolean }>
-  restoreSquareWorkspace(options: { giftId: string; message: string }): Promise<{ gift: Gift }>
-  getWorkspace(options: { giftId: string }): Promise<Workspace>
-  listFiles(options: { giftId: string }): Promise<{ files: string[] }>
-  readFile(options: { giftId: string; path: string }): Promise<{ content: string }>
-  writeFile(options: { giftId: string; path: string; content: string }): Promise<{ ok: boolean }>
-  createSnapshot(options: { giftId: string; message: string }): Promise<{ snapshot: Snapshot }>
-  listSnapshots(options: { giftId: string }): Promise<{ snapshots: Snapshot[] }>
-  saveBuild(options: { giftId: string; snapshotId?: string; js: string; css: string; draft: boolean }): Promise<{ buildId: string }>
-  publish(options: { giftId: string; snapshotId: string }): Promise<{ gift: Gift }>
-  rollback(options: { giftId: string; snapshotId: string }): Promise<{ gift: Gift; snapshot: Snapshot }>
-  installSquareWork(options: { squareId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<{ gift: Gift }>
+  listApps(): Promise<{ apps: AppInfo[] }>
+  createApp(options: { name: string }): Promise<{ app: AppInfo }>
+  uninstallApp(options: { appId: string }): Promise<{ ok: boolean }>
+  deleteWorkspace(options: { appId: string }): Promise<{ ok: boolean }>
+  restoreStoreWorkspace(options: { appId: string; message: string }): Promise<{ app: AppInfo }>
+  getWorkspace(options: { appId: string }): Promise<Workspace>
+  listFiles(options: { appId: string }): Promise<{ files: string[] }>
+  readFile(options: { appId: string; path: string }): Promise<{ content: string }>
+  writeFile(options: { appId: string; path: string; content: string }): Promise<{ ok: boolean }>
+  createSnapshot(options: { appId: string; message: string }): Promise<{ snapshot: Snapshot }>
+  listSnapshots(options: { appId: string }): Promise<{ snapshots: Snapshot[] }>
+  saveBuild(options: { appId: string; snapshotId?: string; js: string; css: string; draft: boolean }): Promise<{ buildId: string }>
+  publish(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo }>
+  rollback(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo; snapshot: Snapshot }>
+  installStoreWork(options: { storeId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<{ app: AppInfo }>
   appendConversationEvent(options: ConversationEventInput): Promise<{ seq: number }>
   getConversationPage(options: { beforeSeq?: number; limit: number }): Promise<ConversationPage>
   getModelContext(options: Record<string, never>): Promise<{ snapshot: string; lastSeq: number; tail: string[] }>
   saveModelContext(options: { lastSeq: number; jsonl: string }): Promise<{ ok: boolean }>
-  getGiftModelContext(options: { giftId: string }): Promise<{ jsonl: string }>
-  saveGiftModelContext(options: { giftId: string; jsonl: string }): Promise<{ ok: boolean }>
+  getAppModelContext(options: { appId: string }): Promise<{ jsonl: string }>
+  saveAppModelContext(options: { appId: string; jsonl: string }): Promise<{ ok: boolean }>
   listGeneralFiles(): Promise<{ files: string[] }>
   readGeneralFile(options: { path: string }): Promise<{ content: string }>
   writeGeneralFile(options: { path: string; content: string }): Promise<{ ok: boolean }>
@@ -123,17 +123,9 @@ export interface CraftStorePlugin {
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   syncSourceRepo(): Promise<{ status: string }>
-  pushSourceRepo(options: Record<string, never>): Promise<{ status: string }>
-  adoptUpstreamSources(options: { giftId: string; message: string }): Promise<{ snapshot: Snapshot }>
-  startGitHubAuth(): Promise<{ session: string }>
-  pollGitHubAuth(): Promise<{ result: string }>
-  cancelGitHubAuth(options: Record<string, never>): Promise<{ ok: boolean }>
-  getGitHubAuthStatus(): Promise<{ status: string }>
-  listGitHubRepositories(): Promise<{ repositories: string }>
-  selectGitHubRepository(options: { repository: string }): Promise<{ status: string }>
-  disconnectGitHub(options: Record<string, never>): Promise<{ ok: boolean }>
+  adoptUpstreamSources(options: { appId: string; message: string }): Promise<{ snapshot: Snapshot }>
   getSourceRepoStatus(): Promise<{ status: string }>
-  getSourceRepoGiftChanged(options: { giftId: string; since?: string }): Promise<{ changed: boolean }>
+  getSourceRepoAppChanged(options: { appId: string; since?: string }): Promise<{ changed: boolean }>
   readSourceRepoFile(options: { path: string }): Promise<{ content: string }>
   listUpstreamFiles(options: { path?: string; limit?: number }): Promise<{ files: string[] }>
   getSourceRepoFiles(options: { directory: string }): Promise<{ files: string }>
@@ -165,8 +157,8 @@ export interface Inspection {
 }
 
 export interface CraftPreviewPlugin {
-  openDraft(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
-  openRelease(options: { giftId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
+  openDraft(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
+  openRelease(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
@@ -182,6 +174,7 @@ export const bridge = {
   preview: registerPlugin<CraftPreviewPlugin>('CraftPreview'),
   foreground: registerPlugin<CraftForegroundPlugin>('CraftForeground'),
 }
+export const systemBars = registerPlugin<{ setLightIcons(options: { value: boolean | null }): Promise<void> }>('CraftSystemBars')
 
 /** The page's hold on background execution; see CraftForegroundPlugin. */
 export const foreground = {
@@ -230,9 +223,9 @@ export const appSettings = {
   },
 }
 
-/** gift.json of a new Gift workspace: entry and permissions the runtime relies on. */
-export function giftManifest(gift: Gift): string {
-  return JSON.stringify({ id: gift.id, name: gift.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
+/** app.json of a new App workspace: entry and permissions the runtime relies on. */
+export function appManifest(app: AppInfo): string {
+  return JSON.stringify({ id: app.id, name: app.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
 }
 
 /** DeepSeek is the only provider: the endpoint, model and context window are fixed; the compaction
@@ -260,8 +253,8 @@ function assertPath(path: string): void {
   if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new Error('Invalid workspace path')
 }
 
-/** Android-native Gift storage; every method rejects on native errors. */
-export const giftStore = {
+/** Android-native App storage; every method rejects on native errors. */
+export const appStore = {
   async getStorageStatus(): Promise<StorageStatus> {
     return bridge.store.getStorageStatus()
   },
@@ -270,83 +263,83 @@ export const giftStore = {
     await bridge.store.requestStorageAccess()
   },
 
-  async listGifts(): Promise<Gift[]> {
-    return (await bridge.store.listGifts()).gifts
+  async listApps(): Promise<AppInfo[]> {
+    return (await bridge.store.listApps()).apps
   },
 
-  async createGift(name: string): Promise<Gift> {
-    return (await bridge.store.createGift({ name })).gift
+  async createApp(name: string): Promise<AppInfo> {
+    return (await bridge.store.createApp({ name })).app
   },
 
-  /** Creates a Gift from a Square work: its sources, a release build and the first published snapshot. */
-  async installSquareWork(work: { squareId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<Gift> {
-    return (await bridge.store.installSquareWork(work)).gift
+  /** Creates an App from an App Store work: its sources, a release build and the first published snapshot. */
+  async installStoreWork(work: { storeId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<AppInfo> {
+    return (await bridge.store.installStoreWork(work)).app
   },
 
   /** Uninstalls the release only; the development workspace survives and can be republished. */
-  async uninstallGift(giftId: string): Promise<void> {
-    await bridge.store.uninstallGift({ giftId })
+  async uninstallApp(appId: string): Promise<void> {
+    await bridge.store.uninstallApp({ appId })
   },
 
   /** Deletes the development project only; an installed release keeps running without its sources. */
-  async deleteWorkspace(giftId: string): Promise<void> {
-    await bridge.store.deleteWorkspace({ giftId })
+  async deleteWorkspace(appId: string): Promise<void> {
+    await bridge.store.deleteWorkspace({ appId })
   },
 
-  /** Recreates a Square Gift's deleted sources from upstream history; the release is untouched. */
-  async restoreSquareWorkspace(giftId: string, message: string): Promise<Gift> {
-    return (await bridge.store.restoreSquareWorkspace({ giftId, message })).gift
+  /** Recreates an App Store App's deleted sources from upstream history; the release is untouched. */
+  async restoreStoreWorkspace(appId: string, message: string): Promise<AppInfo> {
+    return (await bridge.store.restoreStoreWorkspace({ appId, message })).app
   },
 
-  /** Replaces a Square Gift's workspace with fetched upstream sources and records a snapshot. */
-  async adoptUpstreamSources(giftId: string, message: string): Promise<Snapshot> {
-    return (await bridge.store.adoptUpstreamSources({ giftId, message })).snapshot
+  /** Replaces an App Store App's workspace with fetched upstream sources and records a snapshot. */
+  async adoptUpstreamSources(appId: string, message: string): Promise<Snapshot> {
+    return (await bridge.store.adoptUpstreamSources({ appId, message })).snapshot
   },
 
-  async getWorkspace(giftId: string): Promise<Workspace> {
-    return bridge.store.getWorkspace({ giftId })
+  async getWorkspace(appId: string): Promise<Workspace> {
+    return bridge.store.getWorkspace({ appId })
   },
 
-  async listFiles(giftId: string): Promise<string[]> {
-    return (await bridge.store.listFiles({ giftId })).files
+  async listFiles(appId: string): Promise<string[]> {
+    return (await bridge.store.listFiles({ appId })).files
   },
 
-  async readFile(giftId: string, path: string): Promise<string> {
+  async readFile(appId: string, path: string): Promise<string> {
     assertPath(path)
-    return (await bridge.store.readFile({ giftId, path })).content
+    return (await bridge.store.readFile({ appId, path })).content
   },
 
-  async writeFile(giftId: string, path: string, content: string): Promise<void> {
+  async writeFile(appId: string, path: string, content: string): Promise<void> {
     assertPath(path)
-    await bridge.store.writeFile({ giftId, path, content })
+    await bridge.store.writeFile({ appId, path, content })
   },
 
   /** Commits the whole workspace to its git repo; snapshot id is the commit hash. */
-  async createSnapshot(giftId: string, message: string): Promise<Snapshot> {
-    return (await bridge.store.createSnapshot({ giftId, message })).snapshot
+  async createSnapshot(appId: string, message: string): Promise<Snapshot> {
+    return (await bridge.store.createSnapshot({ appId, message })).snapshot
   },
 
-  async listSnapshots(giftId: string): Promise<Snapshot[]> {
-    return (await bridge.store.listSnapshots({ giftId })).snapshots
+  async listSnapshots(appId: string): Promise<Snapshot[]> {
+    return (await bridge.store.listSnapshots({ appId })).snapshots
   },
 
-  async saveBuild(giftId: string, snapshotId: string | undefined, js: string, css: string, draft: boolean): Promise<string> {
-    return (await bridge.store.saveBuild({ giftId, snapshotId, js, css, draft })).buildId
+  async saveBuild(appId: string, snapshotId: string | undefined, js: string, css: string, draft: boolean): Promise<string> {
+    return (await bridge.store.saveBuild({ appId, snapshotId, js, css, draft })).buildId
   },
 
-  async publish(giftId: string, snapshotId: string): Promise<Gift> {
-    return (await bridge.store.publish({ giftId, snapshotId })).gift
+  async publish(appId: string, snapshotId: string): Promise<AppInfo> {
+    return (await bridge.store.publish({ appId, snapshotId })).app
   },
 
-  async rollback(giftId: string, snapshotId: string): Promise<void> {
-    await bridge.store.rollback({ giftId, snapshotId })
+  async rollback(appId: string, snapshotId: string): Promise<void> {
+    await bridge.store.rollback({ appId, snapshotId })
   },
-  async getModelContext(giftId: string): Promise<string> {
-    return (await bridge.store.getGiftModelContext({ giftId })).jsonl
+  async getModelContext(appId: string): Promise<string> {
+    return (await bridge.store.getAppModelContext({ appId })).jsonl
   },
 
-  async saveModelContext(giftId: string, jsonl: string): Promise<void> {
-    await bridge.store.saveGiftModelContext({ giftId, jsonl })
+  async saveModelContext(appId: string, jsonl: string): Promise<void> {
+    await bridge.store.saveAppModelContext({ appId, jsonl })
   },
 
   async getSession(): Promise<SessionState> {
@@ -432,12 +425,12 @@ export const generalStore = {
 }
 
 export const preview = {
-  async openDraft(giftId: string, title: string, background = false): Promise<void> {
-    await bridge.preview.openDraft({ giftId, title, background })
+  async openDraft(appId: string, title: string, background = false): Promise<void> {
+    await bridge.preview.openDraft({ appId, title, background })
     if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
-  async openRelease(giftId: string, title: string, background = false): Promise<void> {
-    await bridge.preview.openRelease({ giftId, title, background })
+  async openRelease(appId: string, title: string, background = false): Promise<void> {
+    await bridge.preview.openRelease({ appId, title, background })
     if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
   async closePreview(): Promise<void> {

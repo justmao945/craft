@@ -4,7 +4,7 @@ import { copyFile, mkdir } from 'node:fs/promises'
 await mkdir('public', { recursive: true })
 await copyFile('node_modules/esbuild-wasm/esbuild.wasm', 'public/esbuild.wasm')
 await build({
-  entryPoints: ['src/giftRuntime.ts'],
+  entryPoints: ['src/appRuntime.ts'],
   outfile: 'public/craft-runtime.js',
   bundle: true,
   format: 'iife',

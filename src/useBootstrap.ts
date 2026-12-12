@@ -3,24 +3,24 @@ import type { Dispatch, SetStateAction } from 'react'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { GENERAL_KEY } from './conversations'
 import type { Conversation, Conversations } from './conversations'
-import { giftStore } from './native'
-import type { AgentConfig, Gift, SessionState, StorageStatus } from './types'
+import { appStore } from './native'
+import type { AgentConfig, AppInfo, SessionState, StorageStatus } from './types'
 
 /** Cold start and the UI session: storage authorization is polled until granted, then the saved
- *  gifts, model settings and assistant draft are restored; the launch splash hides only over
+ *  apps, model settings and assistant draft are restored; the launch splash hides only over
  *  settled content (the assistant, the authorization gate, or a hard error). */
-export function useBootstrap({ input, conversations, setActive, setInput, setGifts, setConfig, showError }: {
+export function useBootstrap({ input, conversations, setActive, setInput, setApps, setConfig, showError }: {
   input: string
   conversations: Conversations
   setActive: Dispatch<SetStateAction<Conversation | undefined>>
   setInput: Dispatch<SetStateAction<string>>
-  setGifts: (gifts: Gift[]) => void
+  setApps: (apps: AppInfo[]) => void
   setConfig: (config: AgentConfig) => void
   showError: (error: unknown) => void
 }) {
   const [storageStatus, setStorageStatus] = useState<StorageStatus>()
   const [storageError, setStorageError] = useState('')
-  /** The saved gifts, model settings and session are applied; until then the boot screen stays. */
+  /** The saved apps, model settings and session are applied; until then the boot screen stays. */
   const [restored, setRestored] = useState(false)
   // The UI session, written outside render only: unsent assistant text.
   const sessionRef = useRef<SessionState>({ drafts: {} })
@@ -32,12 +32,12 @@ export function useBootstrap({ input, conversations, setActive, setInput, setGif
   }, [restored, storageStatus, storageError])
 
   const persistSession = useCallback(() => {
-    if (sessionReady.current) void giftStore.saveSession(sessionRef.current)
+    if (sessionReady.current) void appStore.saveSession(sessionRef.current)
   }, [])
 
   const checkStorage = useCallback(async () => {
     try {
-      setStorageStatus(await giftStore.getStorageStatus())
+      setStorageStatus(await appStore.getStorageStatus())
       setStorageError('')
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : String(error))
@@ -60,14 +60,14 @@ export function useBootstrap({ input, conversations, setActive, setInput, setGif
     if (!storageStatus?.granted) return
     let alive = true
     void (async () => {
-      const [initialGifts, initialConfig, saved] = await Promise.all([
-        giftStore.listGifts(), giftStore.getAgentConfig(), giftStore.getSession(),
+      const [initialApps, initialConfig, saved] = await Promise.all([
+        appStore.listApps(), appStore.getAgentConfig(), appStore.getSession(),
       ])
       if (!alive) return
       const drafts = saved.drafts
       sessionRef.current = { drafts }
       sessionReady.current = true
-      setGifts(initialGifts)
+      setApps(initialApps)
       setConfig(initialConfig)
       // The assistant is the only visible conversation; its unsent text is restored with it.
       const home = conversations.general()
@@ -81,7 +81,7 @@ export function useBootstrap({ input, conversations, setActive, setInput, setGif
       setRestored(true)
     })
     return () => { alive = false }
-  }, [conversations, showError, storageStatus?.granted, setActive, setConfig, setGifts, setInput])
+  }, [conversations, showError, storageStatus?.granted, setActive, setConfig, setApps, setInput])
 
 
   useEffect(() => {
@@ -93,7 +93,7 @@ export function useBootstrap({ input, conversations, setActive, setInput, setGif
   /** The storage gate's authorize button; a refusal or error is reported on the gate itself. */
   const requestSharedStorage = async () => {
     try {
-      await giftStore.requestStorageAccess()
+      await appStore.requestStorageAccess()
       await checkStorage()
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : String(error))
@@ -101,9 +101,9 @@ export function useBootstrap({ input, conversations, setActive, setInput, setGif
   }
 
 
-  /** A removed Gift leaves no unsent text behind. */
-  const forgetDraft = useCallback((giftId: string) => {
-    delete sessionRef.current.drafts[giftId]
+  /** A removed App leaves no unsent text behind. */
+  const forgetDraft = useCallback((appId: string) => {
+    delete sessionRef.current.drafts[appId]
   }, [])
   return { storageStatus, storageError, restored, forgetDraft, requestSharedStorage }
 }
