@@ -11,11 +11,14 @@ import type { ActionEntry } from './workViews'
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 export type MatchEntry = { key: string; Icon: AppGlyphIcon; tone: string; name: string; hint: string; run: () => void }
 
+/** An App still alive behind the chat, one tap away from continuing where it stopped. */
+export type RunningApp = { Icon: AppGlyphIcon; tone: string; name: string; resume: () => void; close: () => void }
+
 /** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
  * the voice status and the attachment. The trailing button stops the agent while one runs, sends
  * when there is something to send, and records voice input while the input is blank. A ring around
  * the leading circle fills as the context approaches its compaction trigger. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, contextPercent, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, runningApp, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -34,6 +37,8 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   onRemoveImage: () => void
   matches: MatchEntry[]
   plusEntries: ActionEntry[]
+  /** The App the user swiped away from, kept alive for a one-tap return. */
+  runningApp?: RunningApp
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -54,6 +59,16 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   }, [input, focused, tips.length])
   const hint = input || focused || !tips.length ? placeholder : tips[tip % tips.length]
   return <div className="composer-area">
+    {runningApp && <div className="running-app">
+      <button className="match running-app-main" onClick={runningApp.resume}>
+        <span className={`match-icon tone-${runningApp.tone}`}><AppGlyph icon={runningApp.Icon} size={18} /></span>
+        <span><strong>{runningApp.name}</strong><small>{t('app.running')}</small></span>
+        <Play size={14} fill="currentColor" />
+      </button>
+      <button type="button" className="running-app-close" aria-label={t('app.closeRunning')} onClick={runningApp.close}>
+        <X size={14} />
+      </button>
+    </div>}
     {matches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
       {matches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
         <span className={`match-icon tone-${tone}`}><AppGlyph icon={Icon} size={18} /></span>
