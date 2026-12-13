@@ -107,10 +107,11 @@ export function resolveDesktopIntent(input: ResolveIntentInput): { exitedFolder:
   const mergeable = (input.sourceKind === 'app' || input.sourceKind === 'system')
     && (target.kind === 'app' || target.kind === 'system' || target.kind === 'folder')
 
-  // Overlapping into the centre 48% (±24%) naturally triggers folder merge, with a ±30% hysteresis exit band.
+  // Strict overlap into the centre 28% (±14%) triggers folder merge (with ±19% exit hysteresis);
+  // outer 36% on each side is dedicated to inserting between two icons.
   if (mergeable) {
     const alreadyMerging = prev?.kind === 'desktop-merge' && prev.targetId === target.id
-    if (offsetRatio <= (alreadyMerging ? .30 : .24)) {
+    if (offsetRatio <= (alreadyMerging ? .19 : .14)) {
       return { exitedFolder, intent: { kind: 'desktop-merge', targetId: target.id } }
     }
     return { exitedFolder, intent: { kind: 'desktop-insert', targetId: target.id, position } }

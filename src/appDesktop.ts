@@ -151,9 +151,10 @@ export function moveDesktopToSlot(entries: DesktopEntry[], sourceId: string, slo
 
 export type DesktopInsertPosition = 'before' | 'after'
 
-/** Inserts an icon before/after a target while moving the fewest possible icons:
- *  1. If the adjacent desired slot is empty, place there with 0 other icons moved.
- *  2. Otherwise shift only the shortest contiguous run to the nearest empty slot. */
+/** Inserts an icon before/after a target moving at most 1 other icon:
+ *  1. If the adjacent slot on the requested side is empty, place there (0 displaced).
+ *  2. If placing at `desired` only needs shifting 1 icon to `desired + 1`, shift that single icon.
+ *  3. Otherwise (would displace >1 icon), fall back to swapping source and target only. */
 export function insertDesktopEntry(entries: DesktopEntry[], sourceId: string, targetId: string, position: DesktopInsertPosition): DesktopEntry[] {
   if (sourceId === targetId) return entries
   const target = entries.find((entry) => entry.id === targetId)
@@ -164,30 +165,33 @@ export function insertDesktopEntry(entries: DesktopEntry[], sourceId: string, ta
 
   const remaining = (nested ? withoutApp(entries, sourceId) : entries.filter((entry) => entry.id !== sourceId))
   const bySlotMap = new Map(remaining.map((entry) => [entry.slot, entry]))
-  const desired = position === 'before' ? Math.max(0, target.slot - 1) : target.slot + 1
   const makeSource = (slot: number): DesktopEntry => existing ? { ...existing, slot } : makeSingleEntry(sourceId, slot)
 
+  const adjacent = position === 'before' ? target.slot - 1 : target.slot + 1
+  if (adjacent >= 0 && !bySlotMap.has(adjacent)) {
+    return [...remaining, makeSource(adjacent)].sort(bySlot)
+  }
+
+  const desired = position === 'before' ? target.slot : target.slot + 1
   if (!bySlotMap.has(desired)) {
     return [...remaining, makeSource(desired)].sort(bySlot)
   }
 
-  // Find nearest empty slot to the right (pushing contiguous run +1)
-  let rightEmpty = desired
-  while (bySlotMap.has(rightEmpty)) rightEmpty++
-  const rightMoves = rightEmpty - desired
+  // Allow shifting at most 1 icon right (desired -> desired + 1)
+  if (!bySlotMap.has(desired + 1)) {
+    const shifted = remaining.map((entry): DesktopEntry =>
+      entry.slot === desired ? { ...entry, slot: desired + 1 } : entry)
+    return [...shifted, makeSource(desired)].sort(bySlot)
+  }
 
-  // Find nearest empty slot to the left (pushing contiguous run -1)
-  let leftEmpty = desired
-  while (leftEmpty >= 0 && bySlotMap.has(leftEmpty)) leftEmpty--
-  const leftMoves = leftEmpty >= 0 ? desired - leftEmpty : Infinity
+  // Or shifting at most 1 icon left (desired - 1 -> desired - 2 when inserting before)
+  if (desired >= 2 && !bySlotMap.has(desired - 2) && bySlotMap.has(desired - 1)) {
+    const shifted = remaining.map((entry): DesktopEntry =>
+      entry.slot === desired - 1 ? { ...entry, slot: desired - 2 } : entry)
+    return [...shifted, makeSource(desired - 1)].sort(bySlot)
+  }
 
-  const useLeft = leftMoves < rightMoves
-  const shifted = remaining.map((entry): DesktopEntry => {
-    if (useLeft && entry.slot > leftEmpty && entry.slot <= desired) return { ...entry, slot: entry.slot - 1 }
-    if (!useLeft && entry.slot >= desired && entry.slot < rightEmpty) return { ...entry, slot: entry.slot + 1 }
-    return entry
-  })
-  return [...shifted, makeSource(desired)].sort(bySlot)
+  return dropDesktopEntry(entries, sourceId, targetId, false)
 }
 
 /** Reorders an app inside its folder before/after another member. */

@@ -3,7 +3,7 @@
    Everything stays scoped to a page root so the compact header elsewhere is untouched. */
 
 .settings-page,
-.app-store-screen { --page-card-inset: inset 0 1px 0 rgba(255, 255, 255, .42); }
+.app-store-screen { --page-card-inset: inset 0 1px 0 rgba(255, 255, 255, .42); animation: app-surface-open .26s cubic-bezier(.22, 1, .36, 1) both; }
 @media (prefers-color-scheme: dark) {
   .settings-page,
   .app-store-screen { --page-card-inset: inset 0 1px 0 rgba(255, 255, 255, .045); }
@@ -311,6 +311,10 @@
 }
 @keyframes drawer-card-rise {
   from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes app-surface-open {
+  from { opacity: 0; transform: translateY(24px) scale(.92); }
   to { opacity: 1; transform: none; }
 }
 @keyframes drawer-sheet-rise {

@@ -4,8 +4,7 @@ import { z } from 'zod'
 import { compileProject } from './compiler/compiler'
 import { detectLanguage, translate } from './i18n'
 import type { Language } from './i18n'
-import { appSettings, appStore } from './native'
-import { sourceRepo } from './repository'
+import { appStore } from './native'
 import type { AppInfo } from './types'
 
 /** Sources and compiled output of one work, ready for installation. */
@@ -41,14 +40,9 @@ export interface StoreWork {
 }
 
 /**
- * The App Store reads the fetched upstream/master of github.com/justmao945/craft (SourceRepo):
- * apps/catalog.json, one apps/<id>/ directory per work. Syncing clones on first use and only fetches
- * official updates afterwards, never touching local workspaces; with a clone present, everything
- * below also works offline. Nothing is bundled in the app package.
+ * The App Store loads built-in apps bundled directly inside the APK (public/builtin-apps/bundle.json).
+ * No Git clone or network sync is required; every built-in app compiles and installs offline.
  */
-/** Minimum interval between automatic syncs; the agent can always force one. */
-const SYNC_TTL_MS = 6 * 60 * 60 * 1000
-
 /** Icons a catalog entry may name; anything unknown falls back to Blocks. */
 const icons: Record<string, LucideIcon> = {
   AlarmClock, BarChart3, Bike, BookOpen, Calculator, CalendarCheck2, Camera, CloudSun, Dumbbell,
@@ -71,21 +65,26 @@ const catalogSchema = z.object({
   })).min(1),
 })
 
+interface BuiltinBundle {
+  catalog: z.infer<typeof catalogSchema>
+  works: Record<string, Record<string, string>>
+}
+
 let works: StoreWork[] = []
-let syncedAt = 0
-let stampLoaded = false
 let inflight: Promise<StoreWork[]> | undefined
 
 /** App Store metadata by work id, for App icons and workspace restores. Mutated in place on every
  *  (re)load so the synchronous render helpers always see the latest catalog. */
 export const workByStoreId = new Map<string, StoreWork>()
 
-function adopt(catalog: z.infer<typeof catalogSchema>): StoreWork[] {
-  works = catalog.works.map((work) => ({
+function adopt(bundle: BuiltinBundle): StoreWork[] {
+  const parsed = catalogSchema.parse(bundle.catalog)
+  works = parsed.works.map((work) => ({
     ...work,
     icon: icons[work.icon] ?? Blocks,
     load: async () => {
-      const files = await sourceRepo.files('apps/' + work.id)
+      const files = bundle.works[work.id]
+      if (!files || !Object.keys(files).length) throw new Error(`Missing built-in app sources for ${work.id}`)
       const result = await compileProject(files)
       if (result.diagnostics.length || !result.js) throw new Error(result.diagnostics.join('\n'))
       return { files, js: result.js, css: result.css }
@@ -96,46 +95,27 @@ function adopt(catalog: z.infer<typeof catalogSchema>): StoreWork[] {
   return works
 }
 
-/** The catalog from fetched upstream/master. App startup forces a background fetch; later refreshes
- *  use the TTL unless forced, and never block the rest of the app (no store lock).
- *  An offline device with a clone just reads it; only an App Store work never cloned throws the sync error. */
+async function fetchBuiltinBundle(): Promise<BuiltinBundle> {
+  const response = await fetch('/builtin-apps/bundle.json')
+  if (!response.ok) throw new Error(`Failed to load built-in apps (${response.status})`)
+  return await response.json() as BuiltinBundle
+}
+
+/** Loads the built-in App Store catalog directly from bundled APK assets (instant, offline). */
 export function refreshStoreWorks(force = false): Promise<StoreWork[]> {
+  if (!force && works.length) return Promise.resolve(works)
   if (!inflight) {
-    inflight = (async () => {
-      if (!stampLoaded) {
-        syncedAt = await appSettings.get('storeSyncedAt', 0)
-        stampLoaded = true
-      }
-      const stale = force || Date.now() - syncedAt >= SYNC_TTL_MS
-      if (works.length && !stale) return works
-      let syncError: unknown
-      if (stale) {
-        try {
-          await sourceRepo.sync()
-          syncedAt = Date.now()
-          void appSettings.set('storeSyncedAt', syncedAt).catch(() => {})
-        } catch (error) {
-          syncError = error
-        }
-      }
-      try {
-        return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('apps/catalog.json'))))
-      } catch (error) {
-        if (syncError) throw syncError
-        throw error
-      }
-    })().finally(() => {
-      inflight = undefined
-    })
+    inflight = fetchBuiltinBundle()
+      .then(adopt)
+      .finally(() => { inflight = undefined })
   }
   return inflight
 }
 
-/** Re-reads the catalog from already fetched upstream/master, without another network fetch. */
+/** Re-reads the built-in App Store catalog from bundled APK assets. */
 export async function reloadStoreWorks(): Promise<StoreWork[]> {
-  return adopt(catalogSchema.parse(JSON.parse(await sourceRepo.readFile('apps/catalog.json'))))
+  return adopt(await fetchBuiltinBundle())
 }
-
 /** Publishes an App Store work that kept only its project: the workspace as it stands is built and released. */
 async function republish(app: AppInfo, message: string): Promise<AppInfo> {
   const workspace = await appStore.getWorkspace(app.id)

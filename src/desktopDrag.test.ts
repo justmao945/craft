@@ -79,19 +79,19 @@ describe('resolveDesktopIntent', () => {
     })
     assert.equal(merged.intent.kind, 'desktop-merge')
 
-    // 25% off centre (x=220 in [160,240]) is outside enter threshold (24%) but inside hold band (30%)
+    // 16% off centre (x=213 in [160,240]) is outside enter threshold (14%) but inside hold band (19%)
     const jittered = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       prevIntent: merged.intent,
-      folderCells: [], desktopCells, desktopTop: 100, x: 220, y: 140,
+      folderCells: [], desktopCells, desktopTop: 100, x: 213, y: 140,
     })
     assert.equal(jittered.intent.kind, 'desktop-merge')
 
-    // Beyond 30% (x=232) exits merge into insert
+    // Beyond 19% (x=218) exits merge into insert
     const exitedMerge = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       prevIntent: merged.intent,
-      folderCells: [], desktopCells, desktopTop: 100, x: 232, y: 140,
+      folderCells: [], desktopCells, desktopTop: 100, x: 218, y: 140,
     })
     assert.deepEqual(exitedMerge.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
   })
@@ -165,18 +165,51 @@ describe('desktop layout mutations', () => {
     assert.equal(moved.find((e) => e.id === 'settings')?.slot, 11)
   })
 
-  it('inserts with minimal icon displacement: uses adjacent empty slot first and never moves distant icons', () => {
+  it('inserts moving at most 1 icon, falling back to swap when >1 icon would move', () => {
     // Inserting 'a' (slot 1) after 'b' (slot 2): slot 3 is empty -> moves 0 other icons
     const insertedAfter = insertDesktopEntry(base, 'a', 'b', 'after')
     assert.equal(insertedAfter.find((e) => e.id === 'a')?.slot, 3)
     assert.equal(insertedAfter.find((e) => e.id === 'b')?.slot, 2)
-    assert.equal(insertedAfter.find((e) => e.id === 'c')?.slot, 5)
-    assert.equal(insertedAfter.find((e) => e.id === 'store')?.slot, 0)
 
-    // Inserting 'c' (slot 5) before 'b' (slot 2): pushes only contiguous run to slot 3, never touches slot 11
-    const insertedBefore = insertDesktopEntry(base, 'c', 'b', 'before')
-    assert.equal(insertedBefore.find((e) => e.id === 'c')?.slot, 1)
-    assert.equal(insertedBefore.find((e) => e.id === 'settings')?.slot, 11)
+    // Inserting 'c' (slot 5) between adjacent 'a' (slot 1) and 'b' (slot 2):
+    // slot 3 is empty -> shifts only 1 icon ('b' -> 3), placing 'c' at 2 (A, C, B)
+    const betweenBeforeB = insertDesktopEntry(base, 'c', 'b', 'before')
+    assert.equal(betweenBeforeB.find((e) => e.id === 'a')?.slot, 1)
+    assert.equal(betweenBeforeB.find((e) => e.id === 'c')?.slot, 2)
+    assert.equal(betweenBeforeB.find((e) => e.id === 'b')?.slot, 3)
+
+    const betweenAfterA = insertDesktopEntry(base, 'c', 'a', 'after')
+    assert.equal(betweenAfterA.find((e) => e.id === 'a')?.slot, 1)
+    assert.equal(betweenAfterA.find((e) => e.id === 'c')?.slot, 2)
+    assert.equal(betweenAfterA.find((e) => e.id === 'b')?.slot, 3)
+
+    // Left-side single-icon shift: slot 0 empty, 1='a', 2='b', 3='c' -> inserting 'd'(5) before 'b'(2)
+    // right side (slot 3) is occupied, left side (slot 0) is empty -> shifts only 'a'(1->0), places 'd' at 1
+    const leftRoom: DesktopEntry[] = [
+      { id: 'a', kind: 'app', slot: 1 },
+      { id: 'b', kind: 'app', slot: 2 },
+      { id: 'c', kind: 'app', slot: 3 },
+      { id: 'd', kind: 'app', slot: 5 },
+    ]
+    const shiftedLeft = insertDesktopEntry(leftRoom, 'd', 'b', 'before')
+    assert.equal(shiftedLeft.find((e) => e.id === 'a')?.slot, 0)
+    assert.equal(shiftedLeft.find((e) => e.id === 'd')?.slot, 1)
+    assert.equal(shiftedLeft.find((e) => e.id === 'b')?.slot, 2)
+    assert.equal(shiftedLeft.find((e) => e.id === 'c')?.slot, 3)
+
+    // Crowded row: slots 0,1,2,3 all occupied -> inserting 'd'(5) before 'a'(1) would move >1 icon -> swaps 'd' and 'a' only
+    const crowded: DesktopEntry[] = [
+      { id: 'store', kind: 'system', slot: 0 },
+      { id: 'a', kind: 'app', slot: 1 },
+      { id: 'b', kind: 'app', slot: 2 },
+      { id: 'c', kind: 'app', slot: 3 },
+      { id: 'd', kind: 'app', slot: 5 },
+    ]
+    const swapped = insertDesktopEntry(crowded, 'd', 'a', 'before')
+    assert.equal(swapped.find((e) => e.id === 'd')?.slot, 1)
+    assert.equal(swapped.find((e) => e.id === 'a')?.slot, 5)
+    assert.equal(swapped.find((e) => e.id === 'b')?.slot, 2)
+    assert.equal(swapped.find((e) => e.id === 'c')?.slot, 3)
   })
 
   it('allows system icons to merge into folders and restores them as system entries on exit', () => {
