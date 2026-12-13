@@ -111,11 +111,14 @@ export default function App() {
   useEffect(() => {
     const showDrawer = () => { setDrawerSide('left'); setPreviewVisible(true) }
     const hidePreview = () => setPreviewVisible(false)
+    const showChat = () => { setDrawerSide(undefined); setPreviewVisible(false) }
     window.addEventListener('craft:preview-open', showDrawer)
     window.addEventListener('craft:preview-close', hidePreview)
+    window.addEventListener('craft:preview-chat', showChat)
     return () => {
       window.removeEventListener('craft:preview-open', showDrawer)
       window.removeEventListener('craft:preview-close', hidePreview)
+      window.removeEventListener('craft:preview-chat', showChat)
     }
   }, [setDrawerSide])
   useEffect(() => {

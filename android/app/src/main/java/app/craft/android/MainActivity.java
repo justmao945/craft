@@ -302,11 +302,17 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     /** Destroys the App and reveals the same live Capacitor chat, preserving its state and
      *  avoiding a second retained BridgeActivity/WebView after every preview. */
     public void closeVisiblePreview() {
+        closeVisiblePreview(false);
+    }
+
+    /** @param toChat true for the left-swipe return to the middle chat pane; false to show
+     *               the desktop drawer as Back and the preview plugin close do. */
+    public void closeVisiblePreview(boolean toChat) {
         PreviewRenderer closing = visiblePreview;
         if (closing == null) return;
         visiblePreview = null;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
-        restorePreviewDrawer = true;
+        restorePreviewDrawer = !toChat;
         chatHealth.cancel();
         backgroundHandler.removeCallbacksAndMessages(null);
         Intent intent = getIntent();
@@ -325,7 +331,18 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             restorePreviewDrawer = false;
             SystemBars.applyPageAppearance(this);
             chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
-            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('" +
+                    (toChat ? "craft:preview-chat" : "craft:preview-open") + "'))", null);
+            if (toChat) {
+                // The swipe that started on the App can still be tracked by the chat's drawer
+                // gesture once the chat is visible; close that drawer after the release settles.
+                chatWebView.postDelayed(() -> {
+                    if (!chatDestroyed && visiblePreview == null) {
+                        chatWebView.evaluateJavascript(
+                                "window.dispatchEvent(new Event('craft:preview-chat'))", null);
+                    }
+                }, 260);
+            }
             chatWebView.requestLayout();
             chatWebView.invalidate();
             chatWebView.animate().cancel();
@@ -497,16 +514,16 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                     float dx = event.getX(index) - swipeStartX;
                     float dy = event.getY(index) - swipeStartY;
                     float distance = SWIPE_DISTANCE_DP * getResources().getDisplayMetrics().density;
-                    boolean backgroundSwipe = dx < -distance
+                    boolean chatSwipe = dx < -distance
                             && Math.abs(dx) > Math.abs(dy) * SWIPE_DIRECTION_RATIO;
                     swipePointerId = MotionEvent.INVALID_POINTER_ID;
-                    if (backgroundSwipe) {
+                    if (chatSwipe) {
                         // Do not deliver a click to the App after the navigation gesture.
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
-                        moveTaskToBack(true);
+                        closeVisiblePreview(true);
                         return true;
                     }
                 }
