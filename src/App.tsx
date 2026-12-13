@@ -12,22 +12,19 @@ import { Composer } from './components/Composer'
 import { ConversationView } from './components/Conversation'
 import { Drawer } from './components/Drawer'
 import { DevelopmentDrawer } from './components/DevelopmentDrawer'
-import { ModelSettingsPage } from './components/ModelSettingsPage'
-import { SettingsPage } from './components/SettingsPage'
-import { WallpaperPage } from './components/WallpaperPage'
 import { SquircleDefs } from './components/AppIcon'
 import { DEFAULT_WALLPAPER_CONFIG, WALLPAPER_KEY, WALLPAPERS, normalizeWallpaperConfig, wallpaperImage } from './wallpapers'
 import type { WallpaperConfig } from './wallpapers'
 import { WorkSessionPage } from './components/WorkSessionPage'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, appState, appStatus, runnable, statusText, workingLabel } from './appPresentation'
-import { installStoreWork, refreshStoreWorks, workByStoreId } from './store'
-import type { StoreWork } from './store'
+import { refreshStoreWorks, workByStoreId } from './store'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from './i18n'
 import type { Language, MessageKey } from './i18n'
 import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appSettings, foreground, appStore, preview, systemBars } from './native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
+import { listenForSystemActions } from './systemActions'
 import { useDrawerGesture } from './useDrawerGesture'
 import type { AgentConfig, AppInfo } from './types'
 import './styles.css'
@@ -44,8 +41,6 @@ export default function App() {
   const [input, setInput] = useState('')
   /** The App whose development progress page is open; the page replaces the chat and the drawer. */
   const [progressAppId, setProgressAppId] = useState<string>()
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'root' | 'model' | 'wallpaper'>('root')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
   const [drawerQuery, setDrawerQuery] = useState('')
   /** Wallpaper of each pane; shared by default, persisted as small JSON in app settings. */
@@ -57,12 +52,7 @@ export default function App() {
     }, () => {})
     return () => { live = false }
   }, [])
-  const applyWallpaper = useCallback((next: WallpaperConfig) => {
-    setWallpaper(next)
-    void appSettings.set(WALLPAPER_KEY, next).catch(() => {})
-  }, [])
   const [openFolderId, setOpenFolderId] = useState<string>()
-  const [storeOpen, setStoreOpen] = useState(false)
   const [previewVisible, setPreviewVisible] = useState(false)
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
@@ -76,7 +66,6 @@ export default function App() {
     composerRef.current?.blur()
     setPlusOpen(false)
     setOpenFolderId(undefined)
-    setStoreOpen(false)
   })
   const drawerOpen = drawerSide === 'left'
   const tasksOpen = drawerSide === 'right'
@@ -130,11 +119,11 @@ export default function App() {
     }
   }, [setDrawerSide])
   useEffect(() => {
-    const paneWallpaper = previewVisible || settingsOpen || progress ? undefined
-      : drawerOpen && !storeOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined
+    const paneWallpaper = previewVisible || progress ? undefined
+      : drawerOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined
     const lightIcons = paneWallpaper ? WALLPAPERS.find((entry) => entry.id === paneWallpaper)?.dark ?? false : null
     void systemBars.setLightIcons({ value: lightIcons }).catch(() => {})
-  }, [previewVisible, settingsOpen, progress, drawerOpen, tasksOpen, storeOpen, wallpaper.desktop, wallpaper.tasks])
+  }, [previewVisible, progress, drawerOpen, tasksOpen, wallpaper.desktop, wallpaper.tasks])
 
   // Plans are durable even when their sessions are not running. Load them only when the
   // development drawer is used, not during every cold start.
@@ -147,29 +136,8 @@ export default function App() {
     }
   }, [tasksOpen, apps, conversations, showError])
 
-  // Render immediately, then refresh the shared source clone and catalog in the background.
-  const [storeApps, setStoreApps] = useState<StoreWork[]>([])
-  const [storeState, setStoreState] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [installingStoreId, setInstallingStoreId] = useState<string>()
-  const loadStoreApps = useCallback(async () => {
-    try {
-      setStoreApps(await refreshStoreWorks())
-      setStoreState('ready')
-    } catch {
-      setStoreState('error')
-    }
-  }, [setStoreApps, setStoreState])
-  useEffect(() => {
-    let cancelled = false
-    void refreshStoreWorks(true).then((loaded) => {
-      if (cancelled) return
-      setStoreApps(loaded)
-      setStoreState('ready')
-    }, () => {
-      if (!cancelled) setStoreState('error')
-    })
-    return () => { cancelled = true }
-  }, [])
+  // The App Store catalog is bundled; load it once so installed rows can show names and versions.
+  useEffect(() => { void refreshStoreWorks().catch(() => {}) }, [])
 
   useEffect(() => {
     if (!notice) return
@@ -183,7 +151,6 @@ export default function App() {
       if (event.key !== 'Escape') return
       setDrawerSide(undefined)
       setOpenFolderId(undefined)
-      setStoreOpen(false)
       setPlusOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
@@ -191,18 +158,13 @@ export default function App() {
   }, [anyDrawerOpen, plusOpen, setDrawerSide])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
-    active, input, composerRef, settingsOpen: settingsOpen || progress !== undefined,
+    active, input, composerRef, settingsOpen: progress !== undefined,
   })
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
   useBackGesture(anyDrawerOpen, () => setDrawerSide(undefined))
   useBackGesture(drawerOpen && openFolderId !== undefined, () => setOpenFolderId(undefined))
-  useBackGesture(drawerOpen && storeOpen, () => setStoreOpen(false))
-  useBackGesture(settingsOpen, () => {
-    if (settingsSection === 'root') setSettingsOpen(false)
-    else setSettingsSection('root')
-  })
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
   useBackGesture(progress !== undefined, () => setProgressAppId(undefined))
@@ -245,6 +207,7 @@ export default function App() {
    * App's own conversation is still working, so the assistant's manage tools report that too.
    */
   const removeApp = useCallback(async (app: AppInfo, scope: RemovalScope) => {
+    if (app.system) throw new Error(t('notice.systemApp'))
     const session = conversations.peek(app.id)
     if (session?.busy || session?.queued) throw new Error(t('notice.stopFirst'))
     await preview.closePreview()
@@ -289,34 +252,13 @@ export default function App() {
     conversations.stopAll()
   }
 
-  const saveSettings = async (event: FormEvent) => {
-    event.preventDefault()
-    await appStore.setAgentConfig(config)
-    setSettingsOpen(false)
-    setNotice(t('notice.configSaved'))
-  }
-
-  /** Compiles and installs a repository work, then moves it into the installed App list. */
-  const installFromStore = async (work: StoreWork) => {
-    if (installingStoreId) return
-    setInstallingStoreId(work.id)
-    try {
-      const app = await installStoreWork(work)
-      await refreshApps()
-      setNotice(t('notice.installed', { name: app.name }))
-    } catch (error) {
-      showError(error)
-    } finally {
-      setInstallingStoreId(undefined)
-    }
-  }
-
   /** Opens one of the App's builds, the newest by default. */
   const runApp = (app: AppInfo, environment: 'release' | 'draft' = app.releaseSnapshotId ? 'release' : 'draft') => {
     if (environment === 'release' ? !app.releaseSnapshotId : !app.hasDraft) return Promise.resolve()
     return (environment === 'release' ? preview.openRelease(app.id, app.name) : preview.openDraft(app.id, app.name)).catch(showError)
   }
 
+  useEffect(() => listenForSystemActions({ setConfig, setWallpaper, refreshApps, showError }), [refreshApps, showError])
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
   const isHome = !!active?.isGeneral
@@ -331,8 +273,6 @@ export default function App() {
     const bLive = conversations.peek(b.id)
     return Number(!!(bLive?.busy || bLive?.queued)) - Number(!!(aLive?.busy || aLive?.queued)) || byDate(a, b)
   })
-  const repositoryWorks = storeApps.filter((work) =>
-    !needle || work.name[language].toLocaleLowerCase(locale).includes(needle))
   // What the text being typed would open: own Apps by name. Matched here, without the model;
   // the message goes out only when nothing fits.
   const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
@@ -397,7 +337,7 @@ export default function App() {
       '--wallpaper-tasks': wallpaperImage(wallpaper.tasks),
     } as CSSProperties} {...touchHandlers}>
     <SquircleDefs />
-    {!settingsOpen && active && !progress && <>
+    {active && !progress && <>
     <main className="screen craft-screen" inert={anyDrawerOpen}>
       <ConversationView active={active} apps={apps} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
@@ -413,38 +353,26 @@ export default function App() {
         matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
-    <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || settingsOpen || progress !== undefined}
-      query={drawerQuery} onOpenSettings={() => { setOpenFolderId(undefined); setStoreOpen(false); setSettingsSection('root'); setSettingsOpen(true) }}
-      storeOpen={drawerOpen && storeOpen} onOpenStore={() => { setOpenFolderId(undefined); setStoreOpen(true) }} onCloseStore={() => setStoreOpen(false)}
+    <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || progress !== undefined}
+      query={drawerQuery}
       openFolderId={drawerOpen ? openFolderId : undefined} onOpenFolder={setOpenFolderId}
       onUninstall={async (id) => {
         const app = apps.find((candidate) => candidate.id === id)
-        if (!app) return
+        if (!app || app.system) return
         try { await removeApp(app, 'uninstall') } catch (error) { showError(error); throw error }
       }}
       rows={drawerApps.map((app) => {
         const { Icon, tone } = appearanceOf(app, apps)
         const live = conversations.peek(app.id)
         const work = app.storeId ? workByStoreId.get(app.storeId) : undefined
-        return { id: app.id, icon: Icon, tone, name: app.name, status: appStatus(app, t, locale), working: live && workingLabel(live, t),
-          version: work?.releases[0]?.version ?? app.releaseSnapshotId?.slice(0, 8), source: app.storeId ? t('store.title') : 'Craft',
+        return { id: app.id, icon: Icon, tone, name: app.name, system: app.system, status: appStatus(app, t, locale), working: live && workingLabel(live, t),
+          version: app.system ? '—' : work?.releases[0]?.version ?? app.releaseSnapshotId?.slice(0, 8), source: app.system ? 'Craft' : app.storeId ? t('store.title') : 'Craft',
           onOpen: () => { void runApp(app, 'release') } }
       })}
       onQuery={setDrawerQuery}
-      repositoryState={storeState}
-      repositoryRows={repositoryWorks.map((work) => {
-        const installed = apps.find((app) => app.storeId === work.id && app.releaseSnapshotId)
-        return {
-          id: work.id, icon: work.icon, tone: work.tone, name: work.name[language], description: work.description[language],
-          author: work.author, version: work.releases[0]?.version ?? '—',
-          installed: !!installed, installing: !installed && installingStoreId === work.id, disabled: installingStoreId !== undefined,
-          onSelect: () => { if (installed) void runApp(installed); else void installFromStore(work) },
-        }
-      })}
-      onRetryRepository={() => { setStoreState('loading'); void loadStoreApps() }}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
-    <DevelopmentDrawer drawerRef={rightDrawerRef} inert={(!tasksOpen && drawerDragging !== 'right') || settingsOpen || progress !== undefined}
+    <DevelopmentDrawer drawerRef={rightDrawerRef} inert={(!tasksOpen && drawerDragging !== 'right') || progress !== undefined}
       rows={developmentApps.map((app) => {
         const { Icon, tone } = appearanceOf(app, apps)
         const live = conversations.peek(app.id)
@@ -456,28 +384,11 @@ export default function App() {
         if (app) openProgress(app)
       }} t={t} />
     </>}
-    {!settingsOpen && progress && progressApp && <WorkSessionPage conversation={progress} app={progressApp} locale={locale}
+    {progress && progressApp && <WorkSessionPage conversation={progress} app={progressApp} locale={locale}
       waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressAppId(undefined)}
       onRun={runnable(progressApp) ? () => void runApp(progressApp) : undefined} t={t} />}
 
 
-    {settingsOpen && settingsSection === 'root' && <SettingsPage
-      modelLabel={config.model}
-      wallpaperLabel={t(wallpaper.unified ? 'wallpaper.sharedStatus' : 'wallpaper.perPaneStatus')}
-      onOpenModel={() => setSettingsSection('model')}
-      onOpenWallpaper={() => setSettingsSection('wallpaper')}
-      onBack={() => setSettingsOpen(false)}
-      t={t} />}
-    {settingsOpen && settingsSection === 'wallpaper' && <WallpaperPage
-      config={wallpaper} onChange={applyWallpaper} language={language}
-      onBack={() => setSettingsSection('root')}
-      t={t} />}
-    {settingsOpen && settingsSection === 'model' && <ModelSettingsPage
-      config={config}
-      onConfig={setConfig}
-      onSave={(event) => void saveSettings(event)}
-      onBack={() => setSettingsSection('root')}
-      t={t} />}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>
 }

@@ -28,6 +28,7 @@ final class AppBridgeSupport {
         }
         obj.put("hasDraft", app.hasDraft);
         obj.put("hasWorkspace", app.hasWorkspace);
+        obj.put("system", app.system);
         if (app.storeId != null) {
             obj.put("storeId", app.storeId);
         }

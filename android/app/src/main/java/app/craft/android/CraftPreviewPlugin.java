@@ -232,7 +232,7 @@ public class CraftPreviewPlugin extends Plugin {
         CraftStore store = new CraftStore(getContext());
         try {
             store.requireApp(appId);
-            store.getBuildFor(appId, environment);
+            if (!store.isSystemApp(appId)) store.getBuildFor(appId, environment);
         } catch (Exception e) {
             call.reject(e.getMessage(), e);
             return;

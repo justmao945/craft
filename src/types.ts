@@ -3,6 +3,8 @@ export interface AppInfo {
   name: string
   /** App Store work this App was installed from. */
   storeId?: string
+  /** Built-in system App: movable and runnable like any App, but never uninstallable. */
+  system?: boolean
   releaseSnapshotId?: string
   /** A draft build other than the release exists. */
   hasDraft?: boolean

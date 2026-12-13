@@ -1,4 +1,4 @@
-import { AlarmClock, BarChart3, BookOpen, CalendarCheck2, Gamepad2, GlassWater, Languages, Timer, Wallet } from 'lucide-react'
+import { AlarmClock, BarChart3, BookOpen, CalendarCheck2, Gamepad2, GlassWater, Languages, Settings, Store, Timer, Wallet } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './agent/AgentRuntime'
 import { COMPACTION_STATUS } from './agent/context'
@@ -22,6 +22,8 @@ const builtInAppearance: Record<string, { Icon: LucideIcon; tone: string }> = {
   schedules: { Icon: AlarmClock, tone: 'cyan' },
   'app-8eb9b3d1': { Icon: Gamepad2, tone: 'lavender' },
   'aa-1e75dd02': { Icon: BarChart3, tone: 'blue' },
+  store: { Icon: Store, tone: 'store' },
+  settings: { Icon: Settings, tone: 'settings' },
 }
 
 /** An App's App Store icon and colour when it came from one, a cycling colour otherwise. */
@@ -48,6 +50,7 @@ export const appState = (app: AppInfo): AppState =>
 /** What lists and cards show under an App's name: its state word and the date that belongs to it,
   the publication date, the draft's last change, or when the empty project was created. */
 export function appStatus(app: AppInfo, t: Translator, locale: string): { state: AppState; text: string; detail: string } {
+  if (app.system) return { state: 'published', text: t('app.system'), detail: t('app.systemDetail') }
   const state = appState(app)
   const date = day(locale, state === 'published' ? app.publishedAt ?? app.updatedAt : state === 'developing' ? app.createdAt : app.updatedAt)
   return {

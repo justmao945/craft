@@ -17,6 +17,7 @@ public/craft-runtime.js
 public/esbuild.wasm
 public/builtin-apps/
 public/craft-source/
+public/system-apps/
 
 # Editor directories and files
 .vscode/*

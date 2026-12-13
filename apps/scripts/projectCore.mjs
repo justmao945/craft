@@ -1,10 +1,10 @@
 /**
- * Gift project compile core: a vendored copy of craft's src/compiler/project.ts (pure, no
+ * App project compile core: a vendored copy of craft's src/compiler/project.ts (pure, no
  * platform imports). Keep in sync with the host; the bundle format { files, js, css } and the
  * virtual modules below are the contract between this repo and the Craft app.
  */
 
-/** Modules every Gift may import; resolved from the page-level runtime instead of bundled. */
+/** Modules every App may import; resolved from the page-level runtime instead of bundled. */
 const virtualModules = {
   react: 'module.exports = window.CraftRuntime.React',
   'react/jsx-runtime': 'module.exports = window.CraftRuntime.jsxRuntime',
@@ -41,7 +41,7 @@ function loaderFor(path) {
   return 'js'
 }
 
-/** Resolves a Gift's in-memory files plus the runtime modules; rejects every other package. */
+/** Resolves a App's in-memory files plus the runtime modules; rejects every other package. */
 export function projectPlugin(files) {
   return {
     name: 'craft-project',
@@ -73,7 +73,7 @@ export function projectPlugin(files) {
   }
 }
 
-/** Options shared by every Gift bundle; callers add entryPoints and plugins. */
+/** Options shared by every App bundle; callers add entryPoints and plugins. */
 export const projectBuildOptions = {
   bundle: true,
   write: false,

@@ -48,7 +48,8 @@ final class AppLifecycle {
      * A build the draft pointer also references is kept.
      */
     public void uninstallApp(String appId) throws IOException {
-        store.registry.requireApp(appId);
+        CraftStore.AppInfo app = store.registry.requireApp(appId);
+        if (app.system) throw new IllegalArgumentException("System App cannot be uninstalled");
         String releaseBuild = store.artifacts.pointerBuildId(appId, "release");
         String draftBuild = store.artifacts.pointerBuildId(appId, "draft");
         if (releaseBuild != null && !releaseBuild.equals(draftBuild)) {

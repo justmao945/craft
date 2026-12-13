@@ -78,6 +78,8 @@ final class PreviewRenderer {
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
         // Read-only schedule rows, for the first-party schedules App only (the bridge refuses others).
         webView.addJavascriptInterface(new AppSchedules(this, store), "CraftSchedule");
+        // Whitelisted host actions for built-in system mini-apps ('store' and 'settings') only.
+        webView.addJavascriptInterface(new SystemAppBridge(this, store), "CraftSystem");
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage message) {
@@ -127,7 +129,13 @@ final class PreviewRenderer {
         }
         CraftStore.Build build;
         try {
-            build = store.getBuildFor(appId, environment);
+            if (store.isSystemApp(appId)) {
+                org.json.JSONObject json = new org.json.JSONObject(
+                        SystemAppManifest.readAssetText(context, "public/system-apps/" + appId + ".json"));
+                build = new CraftStore.Build("system-" + appId, json.optString("js", ""), json.optString("css", ""));
+            } else {
+                build = store.getBuildFor(appId, environment);
+            }
         } catch (Exception e) {
             String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
             addLog("[preview] " + message);
@@ -160,6 +168,17 @@ final class PreviewRenderer {
                 rendered.recycle();
             }
         });
+    }
+
+    /** Asks the loaded App to consume Back first; true keeps the App open on its inner page. */
+    void requestAppBack(StringCallback callback) {
+        if (destroyed || rendererGone) {
+            callback.onResult("false");
+            return;
+        }
+        webView.evaluateJavascript(
+                "(typeof window.craftSystemBack === 'function' && window.craftSystemBack()) ? true : false",
+                value -> callback.onResult("true".equals(value) ? "true" : "false"));
     }
 
     /** UI-thread JS evaluation; queued until the page and its first frame are ready. */

@@ -1,17 +1,17 @@
 # Square work contract (Craft)
 
 ## Goal
-Author ONE finished Gift ("work") that ships inside Craft's Square. Users tap it to run it
+Author ONE finished App ("work") that ships inside Craft's Square. Users tap it to run it
 as-is, or build on it with the coding agent. It must be a polished, complete, real app — not a demo stub.
 
 ## Files (create only these; never touch anything else in the repo)
 ```
-gifts/<id>/main.tsx      entry; must contain `import './styles.css'`
-gifts/<id>/styles.css    all styles
-gifts/<id>/*.ts(x)       optional extra modules (data, helpers) in the same folder
+apps/<id>/main.tsx      entry; must contain `import './styles.css'`
+apps/<id>/styles.css    all styles
+apps/<id>/*.ts(x)       optional extra modules (data, helpers) in the same folder
 ```
-No files outside `gifts/<id>/`, plus the work's own entry in `catalog.json`
-(id, icon, tone, category, author, localized name/description, releases). A Gift's directory is
+No files outside `apps/<id>/`, plus the work's own entry in `catalog.json`
+(id, icon, tone, category, author, localized name/description, releases). A App's directory is
 its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.css`.
 
 ## Runtime (fixed by the host — violating any rule fails the build or the app)
@@ -20,15 +20,15 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
   (plus relative imports inside `src/`). Anything else fails the build.
 - `import { storage } from '@craft/sdk'`:
   `storage.get<T>(name, fallback): Promise<T>`, `storage.set(name, value): Promise<void>`,
-  `storage.remove(name): Promise<void>`. JSON values only. The host namespaces keys per gift and
+  `storage.remove(name): Promise<void>`. JSON values only. The host namespaces keys per app and
   per environment (Draft and Release never share data). All persistent data MUST go through it
   (no localStorage/indexedDB).
 - No network requests, no external fonts/images/CDNs, no other npm packages. Icons = inline SVG.
 - `import { schedules } from '@craft/sdk'`: `schedules.list(): Promise<{ now: number; tasks: ScheduleTask[] }>`
   — the user's durable scheduled tasks (reminders and timed agent runs) with the outcome of their
   latest run, plus the device clock. The host injects this read-only data for the first-party
-  `schedules` Gift only; any other Gift's call rejects with `Schedules are not available for this Gift`.
-  Nothing a Gift does can create, change or cancel a task.
+  `schedules` App only; any other App's call rejects with `Schedules are not available for this App`.
+  Nothing a App does can create, change or cancel a task.
 - React 19 + TypeScript. `tsc` enforces `noUnusedLocals` and `noUnusedParameters`.
 - Host page: `<div id="root"></div>`, base CSS `html,body{margin:0;min-height:100%}` and
   `#root{min-height:100vh}`. The page is drawn edge-to-edge under transparent system bars on
@@ -72,7 +72,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
    ```
    npm ci && npm run check
    ```
-   `check` runs `tsc` and verifies every Gift bundles cleanly.
+   `check` runs `tsc` and verifies every App bundles cleanly.
 2. Verify on the Android emulator with the Craft app (there is NO browser preview or dev server; never use a browser):
    ```
    cd /home/just/Projects/craft
@@ -82,10 +82,10 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
    $ANDROID_SDK_ROOT/platform-tools/adb shell am start -n app.craft.android/.MainActivity
    ```
    In the assistant, ask `Install <work> and open it` (the emulator must have a model API key); the
-   assistant uses `square install` and `gift open`. After installation, the drawer row also runs it. Drive every flow with real input
+   assistant uses `square install` and `app open`. After installation, the drawer row also runs it. Drive every flow with real input
    (`adb shell input tap|text|keyevent`; `input text` is ASCII only, use `%s` for spaces) and
    read screenshots with `adb exec-out screencap -p > /tmp/<id>-1.png`. Reload by closing and
-   running the work again to prove persistence; check `Documents/Craft/<gift-id>/` storage when
+   running the work again to prove persistence; check `Documents/Craft/<app-id>/` storage when
    in doubt. Check both languages and both themes:
    `adb shell cmd uimode night yes|no`, `adb shell cmd locale set-app-locales app.craft.android --locales zh-CN`
    (without `--locales` it follows the system again; bring the app back to the front after each change).
@@ -94,7 +94,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 3. Done = step 1 prints clean and every feature of the task works on the emulator in both languages and both themes.
 
 ## Non-goals
-- Do not modify anything outside `gifts/<id>/` and your `catalog.json` entry (no
+- Do not modify anything outside `apps/<id>/` and your `catalog.json` entry (no
   configs, scripts, package.json, other works, `craft-sdk.d.ts`). Do not change other works'
   sources.
 - No tests, README or changelog. No placeholder content presented as real data: sample data may

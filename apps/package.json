@@ -1,8 +1,8 @@
 {
-  "name": "craft-gifts",
+  "name": "craft-apps",
   "private": true,
   "version": "1.0.0",
-  "description": "Official Square Gifts inside the Craft monorepo; the app compiles them on device",
+  "description": "Official Square Apps inside the Craft monorepo; the app compiles them on device",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

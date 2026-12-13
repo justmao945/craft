@@ -1,0 +1,7 @@
+{
+  "id": "settings",
+  "name": { "zh": "设置", "en": "Settings" },
+  "system": true,
+  "permissions": ["settings"],
+  "entry": "main.tsx"
+}

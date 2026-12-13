@@ -52,6 +52,8 @@ public class CraftStore {
 
     public static final String DEFAULT_AGENT_BASE_URL = "https://api.deepseek.com/chat/completions";
     public static final String DEFAULT_AGENT_MODEL = "deepseek-flash";
+    /** Virtual release pointer of a bundled system App (not a snapshot). */
+    public static final String SYSTEM_RELEASE = "system";
 
     static final String REGISTRY_FILE = "apps.json";
     static final String WORKSPACE_DIR = "workspace";
@@ -90,9 +92,11 @@ public class CraftStore {
         public final boolean hasDraft; // a draft build other than the release exists
         /** A development workspace exists; independent of whether a release is installed. */
         public final boolean hasWorkspace;
+        /** Built-in system App: movable and runnable like any App, but never uninstallable. */
+        public final boolean system;
 
         AppInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
-                String storeId, boolean hasDraft, boolean hasWorkspace) {
+                String storeId, boolean hasDraft, boolean hasWorkspace, boolean system) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
@@ -102,6 +106,7 @@ public class CraftStore {
             this.storeId = storeId;
             this.hasDraft = hasDraft;
             this.hasWorkspace = hasWorkspace;
+            this.system = system;
         }
     }
 
@@ -141,7 +146,7 @@ public class CraftStore {
         }
     }
 
-    private final Context appContext;
+    final Context appContext;
     final File rootDir;
     final CraftDatabase database;
     final ScheduleStore schedules;
@@ -213,6 +218,11 @@ public class CraftStore {
 
     public synchronized List<AppInfo> listApps() throws IOException {
         return registry.listApps();
+    }
+
+    /** True for built-in system Apps (bundled, never uninstallable). */
+    public synchronized boolean isSystemApp(String appId) throws IOException {
+        return registry.requireApp(appId).system;
     }
 
     /** Returns the registered app, or throws with a clear message. */

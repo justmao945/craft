@@ -1,4 +1,4 @@
-/** Host module every Gift may import; the project compiler resolves it from window.CraftRuntime. */
+/** Host module every App may import; the project compiler resolves it from window.CraftRuntime. */
 declare module '@craft/sdk' {
   export const storage: {
     /** Resolves the stored JSON value, or `fallback` when absent or unreadable. */
@@ -28,7 +28,7 @@ declare module '@craft/sdk' {
   }
 
   export const schedules: {
-    /** The user's scheduled tasks and the device clock; the first-party schedules Gift only. */
+    /** The user's scheduled tasks and the device clock; the first-party schedules App only. */
     list(): Promise<{ now: number; tasks: ScheduleTask[] }>
   }
 }

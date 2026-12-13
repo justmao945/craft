@@ -12,27 +12,49 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** apps.json: registry CRUD, dating and AppInfo mapping. */
-final class AppRegistry {
+public final class AppRegistry {
     private final CraftStore store;
 
     AppRegistry(CraftStore store) {
         this.store = store;
     }
 
+    private CraftStore.AppInfo systemApp(JSONObject manifest) {
+        String id = manifest.optString("id");
+        JSONObject names = manifest.optJSONObject("name");
+        boolean zh = Locale.getDefault().getLanguage().startsWith("zh");
+        String name = names == null ? id : names.optString(zh ? "zh" : "en", id);
+        return new CraftStore.AppInfo(id, name, CraftStore.SYSTEM_RELEASE, 0L, 0L, 0L, null, false, false, true);
+    }
+
     public List<CraftStore.AppInfo> listApps() throws IOException {
         JSONObject registry = readRegistry();
         JSONArray apps = registry.optJSONArray("apps");
         List<CraftStore.AppInfo> out = new ArrayList<>();
-        if (apps == null) {
-            return out;
-        }
         boolean dated = false;
-        for (int i = 0; i < apps.length(); i++) {
-            JSONObject entry = apps.optJSONObject(i);
-            if (entry != null) {
-                dated |= fillDates(entry);
-                out.add(appFromEntry(entry));
+        if (apps != null) {
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject entry = apps.optJSONObject(i);
+                if (entry != null) {
+                    dated |= fillDates(entry);
+                    out.add(appFromEntry(entry));
+                }
             }
+        }
+        try {
+            JSONArray manifests = SystemAppManifest.all(store.context());
+            for (int i = 0; i < manifests.length(); i++) {
+                JSONObject manifest = manifests.optJSONObject(i);
+                if (manifest == null) continue;
+                String id = manifest.optString("id");
+                boolean present = false;
+                for (CraftStore.AppInfo app : out) {
+                    if (id.equals(app.id)) { present = true; break; }
+                }
+                if (!present) out.add(systemApp(manifest));
+            }
+        } catch (Exception e) {
+            throw new IOException("Could not read system App manifest", e);
         }
         if (dated) {
             StoreIo.atomicWriteString(registryFile(), registry.toString());
@@ -52,6 +74,12 @@ final class AppRegistry {
                     return appFromEntry(entry);
                 }
             }
+        }
+        try {
+            JSONObject manifest = SystemAppManifest.find(store.context(), appId);
+            if (manifest != null) return systemApp(manifest);
+        } catch (Exception e) {
+            throw new IOException("Could not read system App manifest", e);
         }
         throw new IllegalArgumentException("Unknown app: " + appId);
     }
@@ -78,6 +106,15 @@ final class AppRegistry {
             do {
                 appId = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
             } while (containsApp(apps, appId) || store.workspaceFiles.workspaceDir(appId).isDirectory());
+        }
+
+        try {
+            if (SystemAppManifest.find(store.context(), appId) != null) {
+                throw new IllegalArgumentException("App id is reserved by a system App: " + appId);
+            }
+        } catch (Exception e) {
+            if (e instanceof IllegalArgumentException) throw (IllegalArgumentException) e;
+            throw new IOException("Could not read system App manifest", e);
         }
 
         JSONObject entry = new JSONObject();
@@ -144,7 +181,7 @@ final class AppRegistry {
         boolean hasDraft = draftBuild != null && !draftBuild.equals(store.artifacts.pointerBuildId(id, "release"));
         return new CraftStore.AppInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
                 entry.optLong("publishedAt"), entry.optLong("updatedAt"), storeId.isEmpty() ? null : storeId, hasDraft,
-                store.workspaceFiles.workspaceDir(id).isDirectory());
+                store.workspaceFiles.workspaceDir(id).isDirectory(), entry.optBoolean("system", false));
     }
 
     /**

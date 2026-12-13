@@ -6,7 +6,7 @@ import { resolveDesktopIntent } from './desktopGeometry.ts'
 import type { DropCell } from './desktopGeometry.ts'
 
 const desktopCells: DropCell[] = [
-  { id: 'store', kind: 'system', slot: 0, left: 0, right: 80, top: 100, bottom: 190 },
+  { id: 'store', kind: 'app', slot: 0, left: 0, right: 80, top: 100, bottom: 190 },
   { id: 'a', kind: 'app', slot: 1, left: 80, right: 160, top: 100, bottom: 190 },
   { id: 'b', kind: 'app', slot: 2, left: 160, right: 240, top: 100, bottom: 190 },
   { slot: 3, left: 240, right: 320, top: 100, bottom: 190 },
@@ -29,7 +29,7 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(res, { exitedFolder: false, intent: { kind: 'desktop-slot', slot: 3 } })
   })
 
-  it('merges when an app enters the centre 48% of another app or folder', () => {
+  it('merges when an app enters the centre 28% of another app or folder', () => {
     const overApp = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
@@ -96,7 +96,7 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(exitedMerge.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
   })
 
-  it('treats system icons identically to apps for merging, while folders still swap', () => {
+  it('treats system Apps as ordinary Apps for merging, while folders still swap', () => {
     const overSystem = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 40, y: 140,
@@ -104,7 +104,7 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(overSystem.intent, { kind: 'desktop-merge', targetId: 'store' })
 
     const systemOverApp = resolveDesktopIntent({
-      sourceId: 'store', sourceKind: 'system', fromFolder: false, exitedFolder: false,
+      sourceId: 'store', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
     })
     assert.deepEqual(systemOverApp.intent, { kind: 'desktop-merge', targetId: 'b' })
@@ -149,11 +149,11 @@ describe('resolveDesktopIntent', () => {
 
 describe('desktop layout mutations', () => {
   const base: DesktopEntry[] = [
-    { id: 'store', kind: 'system', slot: 0 },
+    { id: 'store', kind: 'app', slot: 0 },
     { id: 'a', kind: 'app', slot: 1 },
     { id: 'b', kind: 'app', slot: 2 },
     { id: 'c', kind: 'app', slot: 5 },
-    { id: 'settings', kind: 'system', slot: 11 },
+    { id: 'settings', kind: 'app', slot: 11 },
   ]
 
   it('moves to an empty slot without disturbing any other icon', () => {
@@ -199,7 +199,7 @@ describe('desktop layout mutations', () => {
 
     // Crowded row: slots 0,1,2,3 all occupied -> inserting 'd'(5) before 'a'(1) would move >1 icon -> swaps 'd' and 'a' only
     const crowded: DesktopEntry[] = [
-      { id: 'store', kind: 'system', slot: 0 },
+      { id: 'store', kind: 'app', slot: 0 },
       { id: 'a', kind: 'app', slot: 1 },
       { id: 'b', kind: 'app', slot: 2 },
       { id: 'c', kind: 'app', slot: 3 },
@@ -212,20 +212,20 @@ describe('desktop layout mutations', () => {
     assert.equal(swapped.find((e) => e.id === 'c')?.slot, 3)
   })
 
-  it('allows system icons to merge into folders and restores them as system entries on exit', () => {
+  it('treats system Apps as ordinary Apps inside the folder model', () => {
     const merged = dropDesktopEntry(base, 'store', 'a', true)
     const folder = merged.find((e): e is DesktopEntry & { kind: 'folder' } => e.kind === 'folder')
     assert.ok(folder)
     assert.deepEqual(folder.appIds, ['a', 'store'])
 
-    const normalized = normalizeDesktop(merged, [{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    const normalized = normalizeDesktop(merged, [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'store' }, { id: 'settings' }])
     const normFolder = normalized.find((e): e is DesktopEntry & { kind: 'folder' } => e.kind === 'folder')
     assert.deepEqual(normFolder?.appIds, ['a', 'store'])
 
     const movedOut = moveDesktopToSlot(merged, 'store', 7)
     assert.equal(movedOut.find((e) => e.kind === 'folder'), undefined)
     const storeEntry = movedOut.find((e) => e.id === 'store')
-    assert.equal(storeEntry?.kind, 'system')
+    assert.equal(storeEntry?.kind, 'app')
     assert.equal(storeEntry?.slot, 7)
   })
 

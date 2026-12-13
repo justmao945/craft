@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 import { projectBuildOptions, projectPlugin, splitBuildOutput } from './projectCore.mjs'
 
 /**
- * Builds every Gift (gifts/<id>/, sources at the top level) into dist/<id>.json =
+ * Builds every App (apps/<id>/, sources at the top level) into dist/<id>.json =
  * { files, js, css } verification bundles. The app compiles the same flat sources on device.
  * dist/ is local verification output only (gitignored): the app clones this repository and
  * compiles on device. A work that does not compile fails the build.
@@ -29,7 +29,7 @@ async function bundleWork(id) {
   } catch {
     return
   }
-  // Repo layout is flat; the bundle carries the installed Gift's workspace paths.
+  // Repo layout is flat; the bundle carries the installed App's workspace paths.
   const files = await readWorkspace(work)
   const output = await build({ ...projectBuildOptions, entryPoints: [ENTRY], plugins: [projectPlugin(files)] })
   const { js, css } = splitBuildOutput(output.outputFiles)
@@ -44,7 +44,7 @@ const bundled = (await Promise.all(entries.filter((entry) => entry.isDirectory()
   .filter((id) => id !== undefined).sort()
 const listed = catalog.works.map((work) => work.id).sort()
 if (JSON.stringify(bundled) !== JSON.stringify(listed)) {
-  throw new Error(`catalog.json lists [${listed}] but gifts/ builds [${bundled}]`)
+  throw new Error(`catalog.json lists [${listed}] but apps/ builds [${bundled}]`)
 }
 await writeFile(`${ROOT}dist/catalog.json`, JSON.stringify(catalog, null, 2) + '\n')
 console.log(`Works: ${bundled.join(', ') || 'none'}`)

@@ -121,7 +121,12 @@ public class MainActivity extends BridgeActivity {
         previewBackCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
-                closeVisiblePreview();
+                PreviewRenderer preview = visiblePreview;
+                if (preview == null) return;
+                preview.requestAppBack(handled -> {
+                    if ("true".equals(handled)) return;
+                    if (visiblePreview == preview) closeVisiblePreview();
+                });
             }
         };
         getOnBackPressedDispatcher().addCallback(this, previewBackCallback);

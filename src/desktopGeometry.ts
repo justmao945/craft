@@ -1,4 +1,4 @@
-export type EntryKind = 'app' | 'folder' | 'system'
+export type EntryKind = 'app' | 'folder'
 
 export interface DropCell {
   id?: string
@@ -104,8 +104,7 @@ export function resolveDesktopIntent(input: ResolveIntentInput): { exitedFolder:
   const offsetRatio = Math.abs(input.x - centre) / width
   const position: 'before' | 'after' = input.x < centre ? 'before' : 'after'
   const prev = input.prevIntent
-  const mergeable = (input.sourceKind === 'app' || input.sourceKind === 'system')
-    && (target.kind === 'app' || target.kind === 'system' || target.kind === 'folder')
+  const mergeable = input.sourceKind === 'app' && (target.kind === 'app' || target.kind === 'folder')
 
   // Strict overlap into the centre 28% (±14%) triggers folder merge (with ±19% exit hysteresis);
   // outer 36% on each side is dedicated to inserting between two icons.

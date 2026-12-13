@@ -20,6 +20,7 @@ export function AppContextMenu({ row, anchor, onClose, onUninstall, t }: {
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const uninstall = async () => {
+    if (row.system) return
     setBusy(true)
     try { await onUninstall(row.id); onClose() } catch { setBusy(false) }
   }
@@ -44,11 +45,11 @@ export function AppContextMenu({ row, anchor, onClose, onUninstall, t }: {
     </div>}
     <div className={`app-context-anchor ${anchor.placement}`} style={{ left: anchor.left, top: anchor.top }}>
       {mode === 'actions' && <>
-        <section className="app-context-quick" role="dialog" aria-modal="true" aria-label={row.name}>
-          <button className="danger" onClick={() => setMode('uninstall')}>
+        <section className={`app-context-quick${row.system ? ' two' : ''}`} role="dialog" aria-modal="true" aria-label={row.name}>
+          {!row.system && <button className="danger" onClick={() => setMode('uninstall')}>
             <span className="app-context-quick-icon"><Trash2 size={19} /></span>
             <span>{t('app.uninstall')}</span>
-          </button>
+          </button>}
           <button onClick={() => setMode('info')}>
             <span className="app-context-quick-icon"><Info size={19} /></span>
             <span>{t('app.info')}</span>
@@ -84,7 +85,7 @@ export function AppContextMenu({ row, anchor, onClose, onUninstall, t }: {
           <span>{t('app.infoSource')}</span><strong>{row.source || 'Craft'}</strong>
           <span>{t('app.infoStatus')}</span><strong>{row.status.text} · {row.status.detail}</strong>
         </div>}
-        {mode === 'uninstall' && <div className="app-uninstall-confirm">
+        {mode === 'uninstall' && !row.system && <div className="app-uninstall-confirm">
           <p>{t('confirm.body.uninstall')}</p>
           <div><button onClick={() => setMode('actions')} disabled={busy}>{t('confirm.cancel')}</button>
             <button className="danger" onClick={() => void uninstall()} disabled={busy}>

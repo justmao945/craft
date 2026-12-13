@@ -32,6 +32,11 @@ android {
             }
         }
     }
+    sourceSets {
+        main {
+            java.srcDirs += ['../../apps/store/android', '../../apps/settings/android']
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

@@ -1,4 +1,4 @@
-/** What the host returns for the schedules Gift: the rows and its clock. */
+/** What the host returns for the schedules App: the rows and its clock. */
 export interface ScheduleTask {
   id: string
   title: string

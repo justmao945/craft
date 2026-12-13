@@ -5,58 +5,10 @@ import { appSettings } from '../native'
 import { DESKTOP_LAYOUT_KEY, dropDesktopEntry, insertDesktopEntry, moveDesktopToSlot, reorderFolderApp } from '../appDesktop'
 import type { DesktopEntry } from '../appDesktop'
 import { contextMenuAnchor, resolveDesktopIntent } from '../desktopGeometry'
-import type { DesktopDragIntent, DropCell, EntryKind, MenuAnchor } from '../desktopGeometry'
+import type { EntryKind, MenuAnchor } from '../desktopGeometry'
 import type { DrawerRow } from './Drawer'
-
-const LIFT_HOLD_MS = 220
-const LONG_PRESS_MS = 600
-const REORDER_DEBOUNCE_MS = 120
-const MOVE_SLOP = 8
-const MENU_DRAG_SLOP = 12
-const SCROLL_EDGE = 78
-const SCROLL_MAX_STEP = 13
-
-type DragPhase = 'pressing' | 'lifted' | 'menu' | 'dragging'
-
-export type DragIntent = DesktopDragIntent
-export interface DragView {
-  phase: DragPhase
-  active: boolean
-  sourceId: string
-  sourceKind: EntryKind
-  fromFolder: boolean
-  outside: boolean
-  intent: DragIntent
-}
-
-interface Session {
-  pointerId: number
-  phase: DragPhase
-  sourceId: string
-  sourceKind: EntryKind
-  fromFolder: boolean
-  folderId?: string
-  startX: number
-  startY: number
-  x: number
-  y: number
-  grabX: number
-  grabY: number
-  originLeft: number
-  originTop: number
-  outside: boolean
-  intent: DragIntent
-  aimKey: string
-  scrollEl?: HTMLElement
-  autoScrollFrame?: number
-  liftTimer?: number
-  menuTimer?: number
-  previewTimer?: number
-  element: HTMLElement
-  baseEntries: DesktopEntry[]
-  cells: DropCell[]
-  folderCells: DropCell[]
-}
+import { LIFT_HOLD_MS, LONG_PRESS_MS, MENU_DRAG_SLOP, MOVE_SLOP, REORDER_DEBOUNCE_MS, SCROLL_EDGE, SCROLL_MAX_STEP, intentKey, toView } from './desktopDragSession'
+import type { DragIntent, DragView, Session } from './desktopDragSession'
 
 interface UseDesktopDragOptions {
   entries: DesktopEntry[]
@@ -71,29 +23,6 @@ interface UseDesktopDragOptions {
   setActions: (actions: { id: string; anchor: MenuAnchor } | undefined) => void
   onOpenFolder: (id?: string) => void
   swallowNextClick: () => void
-}
-
-function toView(session: Session): DragView {
-  return {
-    phase: session.phase,
-    active: session.phase === 'lifted' || session.phase === 'dragging',
-    sourceId: session.sourceId,
-    sourceKind: session.sourceKind,
-    fromFolder: session.fromFolder,
-    outside: session.outside,
-    intent: session.intent,
-  }
-}
-
-function intentKey(intent: DragIntent, outside: boolean): string {
-  switch (intent.kind) {
-    case 'none': return outside ? 'outside:none' : 'none'
-    case 'folder-reorder': return `folder:${intent.targetId}:${intent.position}`
-    case 'desktop-slot': return `slot:${intent.slot}`
-    case 'desktop-insert': return `insert:${intent.targetId}:${intent.position}`
-    case 'desktop-merge': return `merge:${intent.targetId}`
-    case 'desktop-swap': return `swap:${intent.targetId}`
-  }
 }
 
 /** Deterministic finite-state machine for launcher icon gestures:

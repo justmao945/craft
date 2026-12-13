@@ -69,25 +69,6 @@ button.app-tile.drag-source:active .app-icon-wrap { transform: none; }
 .drawer-list-state { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 18px 8px 12px; border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; text-align: center; }
 button.drawer-list-state { color: var(--accent-ink); }
 .desktop-home { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-.app-store-screen { position: absolute; z-index: 40; inset: 0; display: flex; flex-direction: column; background: var(--bg); padding: calc(var(--system-inset-top) + 12px) 18px calc(var(--system-inset-bottom) + 14px); animation: store-enter .22s cubic-bezier(.2, .8, .2, 1) both; }
-.app-store-heading { display: flex; min-height: 48px; flex: 0 0 auto; align-items: center; gap: 12px; }
-.app-store-heading > strong { flex: 1; font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
-.app-store-heading > span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.app-store-list { min-height: 0; flex: 1; overflow-y: auto; padding: 12px 0 18px; scrollbar-width: none; }
-.app-store-list::-webkit-scrollbar { display: none; }
-.app-store-row { display: flex; width: 100%; min-height: 94px; align-items: center; gap: 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 14px 1px; text-align: left; }
-.app-store-row:active:not(:disabled) { background: var(--soft); }
-.app-store-row .app-icon-wrap { width: 48px; height: 48px; }
-.app-store-row:disabled { opacity: 1; }
-.app-store-copy { display: grid; min-width: 0; flex: 1; gap: 6px; }
-.app-store-name { display: flex; min-width: 0; align-items: baseline; gap: 7px; }
-.app-store-name strong { overflow: hidden; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.app-store-name small { flex: 0 0 auto; color: var(--ink-3); font-size: 9.5px; }
-.app-store-description { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.app-store-action { display: inline-flex; min-width: 58px; height: 29px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; border-radius: 999px; background: var(--accent-soft); padding: 0 10px; color: var(--accent-ink); font-size: 11px; font-weight: 650; }
-.app-store-action.installed { background: var(--soft); color: var(--ink-2); }
-.app-store-search { margin-top: 10px; }
-@keyframes store-enter { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
 /* A frosted folder of tiny app icons, like the launcher's. */
 .app-folder-icon { background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); backdrop-filter: blur(16px); }
 .folder-mini-grid { display: grid; width: 100%; height: 100%; gap: 3px; padding: 7px; place-content: center; }
@@ -161,6 +142,7 @@ button.drawer-list-state { color: var(--accent-ink); }
 .app-context-anchor.above { transform: translateY(-100%); }
 .app-context-quick, .app-context-sheet, .app-context-menu { border: 0; background: rgba(28, 30, 38, .78); box-shadow: 0 14px 36px rgba(4, 6, 14, .34); backdrop-filter: blur(24px) saturate(1.2); animation: context-in .18s cubic-bezier(.2, .85, .25, 1) both; color: #f4f5f8; }
 .app-context-quick { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 18px; padding: 5px 3px; }
+.app-context-quick.two { grid-template-columns: repeat(2, 1fr); }
 .app-context-quick button { display: grid; min-height: 62px; justify-items: center; align-content: center; gap: 5px; border: 0; border-radius: 13px; background: transparent; color: #f4f5f8; font-size: 10.5px; line-height: 1.25; white-space: nowrap; }
 .app-context-quick button:active { background: rgba(255, 255, 255, .09); transform: scale(.96); }
 .app-context-quick .danger { color: #ff767b; }
@@ -205,5 +187,5 @@ button.drawer-list-state { color: var(--accent-ink); }
 }
 @media (prefers-reduced-motion: reduce) {
   .craft-screen, .drawer, .task-progress-track i, .app-tile, .app-icon-wrap { transition: none; }
-  .desktop-grid, .drawer-search, .folder-name, .folder-members .app-tile, .folder-scrim, .folder-popover, .app-store-screen, .app-context-menu { animation: none; }
+  .desktop-grid, .drawer-search, .folder-name, .folder-members .app-tile, .folder-scrim, .folder-popover, .app-context-menu { animation: none; }
 }
