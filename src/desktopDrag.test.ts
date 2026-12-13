@@ -29,7 +29,7 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(res, { exitedFolder: false, intent: { kind: 'desktop-slot', slot: 3 } })
   })
 
-  it('merges when an app enters the centre 44% of another app or folder', () => {
+  it('merges when an app enters the centre 48% of another app or folder', () => {
     const overApp = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
@@ -57,19 +57,19 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(rightEdge.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
   })
 
-  it('locks insert while inside the same cell so moving to centre never snaps back to merge', () => {
+  it('transitions from edge insert to merge when overlapping into the centre', () => {
     const enteredEdge = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 168, y: 140,
     })
     assert.equal(enteredEdge.intent.kind, 'desktop-insert')
 
-    const movedToCentre = resolveDesktopIntent({
+    const overlappedCentre = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       prevIntent: enteredEdge.intent,
       folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
     })
-    assert.equal(movedToCentre.intent.kind, 'desktop-insert')
+    assert.deepEqual(overlappedCentre.intent, { kind: 'desktop-merge', targetId: 'b' })
   })
 
   it('holds merge with hysteresis band against small finger jitter', () => {
@@ -79,7 +79,7 @@ describe('resolveDesktopIntent', () => {
     })
     assert.equal(merged.intent.kind, 'desktop-merge')
 
-    // 25% off centre (x=220 in [160,240]) is outside enter threshold (22%) but inside hold band (28%)
+    // 25% off centre (x=220 in [160,240]) is outside enter threshold (24%) but inside hold band (30%)
     const jittered = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       prevIntent: merged.intent,
@@ -87,7 +87,7 @@ describe('resolveDesktopIntent', () => {
     })
     assert.equal(jittered.intent.kind, 'desktop-merge')
 
-    // Beyond 28% (x=232) exits merge into insert
+    // Beyond 30% (x=232) exits merge into insert
     const exitedMerge = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       prevIntent: merged.intent,
@@ -96,12 +96,18 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(exitedMerge.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
   })
 
-  it('swaps instead of merging for system icons and folders', () => {
+  it('treats system icons identically to apps for merging, while folders still swap', () => {
     const overSystem = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 40, y: 140,
     })
-    assert.deepEqual(overSystem.intent, { kind: 'desktop-swap', targetId: 'store' })
+    assert.deepEqual(overSystem.intent, { kind: 'desktop-merge', targetId: 'store' })
+
+    const systemOverApp = resolveDesktopIntent({
+      sourceId: 'store', sourceKind: 'system', fromFolder: false, exitedFolder: false,
+      folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
+    })
+    assert.deepEqual(systemOverApp.intent, { kind: 'desktop-merge', targetId: 'b' })
 
     const folderOverApp = resolveDesktopIntent({
       sourceId: 'f1', sourceKind: 'folder', fromFolder: false, exitedFolder: false,
@@ -159,16 +165,35 @@ describe('desktop layout mutations', () => {
     assert.equal(moved.find((e) => e.id === 'settings')?.slot, 11)
   })
 
-  it('inserts before/after an occupied icon preserving existing empty slots', () => {
+  it('inserts with minimal icon displacement: uses adjacent empty slot first and never moves distant icons', () => {
+    // Inserting 'a' (slot 1) after 'b' (slot 2): slot 3 is empty -> moves 0 other icons
     const insertedAfter = insertDesktopEntry(base, 'a', 'b', 'after')
-    assert.equal(insertedAfter.find((e) => e.id === 'b')?.slot, 1)
-    assert.equal(insertedAfter.find((e) => e.id === 'a')?.slot, 2)
+    assert.equal(insertedAfter.find((e) => e.id === 'a')?.slot, 3)
+    assert.equal(insertedAfter.find((e) => e.id === 'b')?.slot, 2)
     assert.equal(insertedAfter.find((e) => e.id === 'c')?.slot, 5)
+    assert.equal(insertedAfter.find((e) => e.id === 'store')?.slot, 0)
 
-    const insertedBefore = insertDesktopEntry(base, 'c', 'a', 'before')
+    // Inserting 'c' (slot 5) before 'b' (slot 2): pushes only contiguous run to slot 3, never touches slot 11
+    const insertedBefore = insertDesktopEntry(base, 'c', 'b', 'before')
     assert.equal(insertedBefore.find((e) => e.id === 'c')?.slot, 1)
-    assert.equal(insertedBefore.find((e) => e.id === 'a')?.slot, 2)
-    assert.equal(insertedBefore.find((e) => e.id === 'b')?.slot, 5)
+    assert.equal(insertedBefore.find((e) => e.id === 'settings')?.slot, 11)
+  })
+
+  it('allows system icons to merge into folders and restores them as system entries on exit', () => {
+    const merged = dropDesktopEntry(base, 'store', 'a', true)
+    const folder = merged.find((e): e is DesktopEntry & { kind: 'folder' } => e.kind === 'folder')
+    assert.ok(folder)
+    assert.deepEqual(folder.appIds, ['a', 'store'])
+
+    const normalized = normalizeDesktop(merged, [{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    const normFolder = normalized.find((e): e is DesktopEntry & { kind: 'folder' } => e.kind === 'folder')
+    assert.deepEqual(normFolder?.appIds, ['a', 'store'])
+
+    const movedOut = moveDesktopToSlot(merged, 'store', 7)
+    assert.equal(movedOut.find((e) => e.kind === 'folder'), undefined)
+    const storeEntry = movedOut.find((e) => e.id === 'store')
+    assert.equal(storeEntry?.kind, 'system')
+    assert.equal(storeEntry?.slot, 7)
   })
 
   it('swaps exactly two icons without moving any third icon', () => {

@@ -46,7 +46,7 @@ final class PreviewRenderer {
 
     final Context context;
     private final CraftStore store;
-    private final WebView webView;
+    final WebView webView;
     private final Object logLock = new Object();
     private final ArrayList<String> logs = new ArrayList<>();
     private final ArrayDeque<Runnable> readyOperations = new ArrayDeque<>();

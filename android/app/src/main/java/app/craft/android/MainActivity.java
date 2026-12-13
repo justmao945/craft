@@ -14,6 +14,7 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.animation.PathInterpolator;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
@@ -204,15 +205,11 @@ public class MainActivity extends BridgeActivity {
             webViewParent = (ViewGroup) chatWebView.getParent();
             webViewIndex = webViewParent.indexOfChild(chatWebView);
             webViewLayoutParams = chatWebView.getLayoutParams();
-            // Keep the Bridge's WebView alive but hidden: Capacitor destroys detached WebViews
-            // itself and continues to send lifecycle calls to its owned instance. It is rebuilt
-            // when the App closes; only the plain, isolated App surface is visible meanwhile.
-            chatWebView.onPause();
-            chatWebView.setVisibility(View.GONE);
         }
         destroyVisiblePreview();
 
         WebView webView = new WebView(this);
+        webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         // The preview gets its own layout params: insetContent mutates them, and sharing the chat's
         // instance would put the system bar margins back on the chat when the App closes.
         ViewGroup.LayoutParams previewLayoutParams = webViewLayoutParams;
@@ -220,9 +217,39 @@ public class MainActivity extends BridgeActivity {
             previewLayoutParams = new ViewGroup.MarginLayoutParams(
                     (ViewGroup.MarginLayoutParams) webViewLayoutParams);
         }
-        webViewParent.addView(webView, Math.min(webViewIndex, webViewParent.getChildCount()),
+        webViewParent.addView(webView, Math.min(webViewIndex + 1, webViewParent.getChildCount()),
                 previewLayoutParams);
         SystemBars.insetContent(webView);
+        float risePx = 36f * getResources().getDisplayMetrics().density;
+        webView.setAlpha(0f);
+        webView.setScaleX(0.86f);
+        webView.setScaleY(0.86f);
+        webView.setTranslationY(risePx);
+        if (!chatDestroyed) {
+            chatWebView.animate().cancel();
+            chatWebView.animate()
+                    .scaleX(0.95f)
+                    .scaleY(0.95f)
+                    .setDuration(260)
+                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .start();
+        }
+        webView.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(280)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .withEndAction(() -> {
+                    if (!chatDestroyed && visiblePreview != null && visiblePreview.webView == webView) {
+                        chatWebView.onPause();
+                        chatWebView.setVisibility(View.GONE);
+                        chatWebView.setScaleX(1f);
+                        chatWebView.setScaleY(1f);
+                    }
+                })
+                .start();
         visiblePreview = new PreviewRenderer(this, webView, store, this::onVisibleRendererGone);
         SystemBars.usePreviewAppearance(this);
         previewBackCallback.setEnabled(true);
@@ -250,11 +277,13 @@ public class MainActivity extends BridgeActivity {
     /** Destroys the App and reveals the same live Capacitor chat, preserving its state and
      *  avoiding a second retained BridgeActivity/WebView after every preview. */
     void closeVisiblePreview() {
-        if (visiblePreview == null) return;
+        PreviewRenderer closing = visiblePreview;
+        if (closing == null) return;
+        visiblePreview = null;
+        if (previewBackCallback != null) previewBackCallback.setEnabled(false);
         restorePreviewDrawer = true;
         resumeProbe.removeCallbacksAndMessages(null);
         backgroundHandler.removeCallbacksAndMessages(null);
-        destroyVisiblePreview();
         Intent intent = getIntent();
         if (intent != null) {
             intent.removeExtra(EXTRA_APP_ID);
@@ -272,9 +301,29 @@ public class MainActivity extends BridgeActivity {
             chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
             chatWebView.requestLayout();
             chatWebView.invalidate();
+            chatWebView.animate().cancel();
+            chatWebView.setScaleX(1.03f);
+            chatWebView.setScaleY(1.03f);
+            chatWebView.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220)
+                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .start();
             scheduleChatHealthCheck();
-        } else if (!isFinishing() && !isDestroyed()) {
-            recreate();
+            closing.webView.animate().cancel();
+            closing.webView.bringToFront();
+            closing.webView.animate()
+                    .alpha(0f)
+                    .scaleX(0.92f)
+                    .scaleY(0.92f)
+                    .setDuration(200)
+                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                    .withEndAction(closing::destroy)
+                    .start();
+        } else {
+            closing.destroy();
+            if (!isFinishing() && !isDestroyed()) recreate();
         }
     }
 
@@ -282,7 +331,10 @@ public class MainActivity extends BridgeActivity {
         PreviewRenderer renderer = visiblePreview;
         visiblePreview = null;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
-        if (renderer != null) renderer.destroy();
+        if (renderer != null) {
+            renderer.webView.animate().cancel();
+            renderer.destroy();
+        }
     }
 
     private void destroyChatWebView() {

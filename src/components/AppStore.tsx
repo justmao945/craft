@@ -2,7 +2,7 @@ import { Download, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { AppIcon } from './AppIcon'
 import { AppGlyph } from './AppGlyph'
-import { PageBack, PageHeader } from './PageHeader'
+import { PageHeader } from './PageHeader'
 import type { Translator } from '../i18n'
 import './drawerPages.css'
 
@@ -23,18 +23,17 @@ export interface AppStoreRow {
 export type AppStoreState = 'loading' | 'ready' | 'error'
 
 /** The app store is a searchable, information-dense list, not a second home-screen grid. */
-export function AppStore({ rows, state, query, onQuery, onRetry, onClose, t }: {
+export function AppStore({ rows, state, query, onQuery, onRetry, t }: {
   rows: AppStoreRow[]
   state: AppStoreState
   query: string
   onQuery: (query: string) => void
   onRetry: () => void
-  onClose: () => void
+  onClose?: () => void
   t: Translator
 }) {
   return <section className="app-store-screen" aria-label={t('store.title')}>
-    <PageHeader title={t('store.title')} leading={<PageBack label={t('page.back')} onClick={onClose} />}
-      trailing={<span className="app-store-count">{rows.length}</span>} />
+    <PageHeader title={t('store.title')} />
     <div className="app-store-list">
       <div className="app-store-card">
         {rows.map(({ id, icon: Icon, tone, name, description, author, version, installing, installed, disabled, onSelect }) =>

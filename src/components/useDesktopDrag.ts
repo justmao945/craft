@@ -10,6 +10,7 @@ import type { DrawerRow } from './Drawer'
 
 const LIFT_HOLD_MS = 220
 const LONG_PRESS_MS = 600
+const REORDER_DEBOUNCE_MS = 120
 const MOVE_SLOP = 8
 const MENU_DRAG_SLOP = 12
 const SCROLL_EDGE = 78
@@ -50,6 +51,7 @@ interface Session {
   autoScrollFrame?: number
   liftTimer?: number
   menuTimer?: number
+  previewTimer?: number
   element: HTMLElement
   baseEntries: DesktopEntry[]
   cells: DropCell[]
@@ -146,7 +148,14 @@ export function useDesktopDrag({
     setEntries(next)
   }
 
-  const commit = (next: DesktopEntry[]) => {
+  const commit = (next: DesktopEntry[], dropRect?: DOMRect, sourceId?: string) => {
+    if (next !== entriesRef.current || dropRect) {
+      captureTiles()
+      if (dropRect && sourceId && flipRects.current) {
+        flipRects.current.set(`d:${sourceId}`, dropRect)
+        flipRects.current.set(`f:${sourceId}`, dropRect)
+      }
+    }
     entriesRef.current = next
     setEntries(next)
     void appSettings.set(DESKTOP_LAYOUT_KEY, next).catch(() => {})
@@ -157,9 +166,11 @@ export function useDesktopDrag({
     if (session.autoScrollFrame !== undefined) window.cancelAnimationFrame(session.autoScrollFrame)
     if (session.liftTimer !== undefined) window.clearTimeout(session.liftTimer)
     if (session.menuTimer !== undefined) window.clearTimeout(session.menuTimer)
+    if (session.previewTimer !== undefined) window.clearTimeout(session.previewTimer)
     session.autoScrollFrame = undefined
     session.liftTimer = undefined
     session.menuTimer = undefined
+    session.previewTimer = undefined
   }
 
   const clearSession = (restore = false) => {
@@ -191,10 +202,9 @@ export function useDesktopDrag({
     const session = sessionRef.current
     const ghost = ghostRef.current
     if (!session || !ghost) return
-    const scale = session.intent.kind === 'desktop-merge' ? .82 : 1.12
-    ghost.style.transform = `translate3d(${session.x - session.grabX - session.originLeft}px, ${session.y - session.grabY - session.originTop}px, 0) translate(-50%, -50%) scale(${scale})`
+    ghost.style.transform = `translate3d(${session.x - session.grabX - session.originLeft}px, ${session.y - session.grabY - session.originTop}px, 0) translate(-50%, -50%)`
   }
-  useLayoutEffect(() => { paintGhost() }, [drag?.active, drag?.intent.kind])
+  useLayoutEffect(() => { paintGhost() }, [drag?.active])
 
   useLayoutEffect(() => {
     const before = flipRects.current
@@ -213,7 +223,7 @@ export function useDesktopDrag({
         child.animate([
           { transform: `translate3d(${dx}px, ${dy}px, 0)` },
           { transform: 'translate3d(0, 0, 0)' },
-        ], { duration: 180, easing: 'cubic-bezier(.2, .85, .25, 1)' })
+        ], { duration: 320, easing: 'cubic-bezier(.22, 1, .36, 1)' })
       }
     }
     animate(gridRef.current, 'desktopEntry', 'd')
@@ -271,12 +281,23 @@ export function useDesktopDrag({
     session.aimKey = key
     session.outside = outside
     session.intent = intent
+    if (session.previewTimer !== undefined) {
+      window.clearTimeout(session.previewTimer)
+      session.previewTimer = undefined
+    }
+    const schedulePreview = (compute: () => DesktopEntry[]) => {
+      session.previewTimer = window.setTimeout(() => {
+        session.previewTimer = undefined
+        if (sessionRef.current !== session || session.phase !== 'dragging' || session.aimKey !== key) return
+        previewLayout(compute())
+      }, REORDER_DEBOUNCE_MS)
+    }
     if (intent.kind === 'folder-reorder') {
-      previewLayout(reorderFolderApp(session.baseEntries, intent.folderId, session.sourceId, intent.targetId, intent.position))
+      schedulePreview(() => reorderFolderApp(session.baseEntries, intent.folderId, session.sourceId, intent.targetId, intent.position))
     } else if (intent.kind === 'desktop-insert' && (!session.fromFolder || outside)) {
-      previewLayout(insertDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, intent.position))
+      schedulePreview(() => insertDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, intent.position))
     } else if (intent.kind === 'desktop-swap' && (!session.fromFolder || outside)) {
-      previewLayout(dropDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, false))
+      schedulePreview(() => dropDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, false))
     } else if (entriesRef.current !== session.baseEntries) {
       previewLayout(session.baseEntries)
     }
@@ -439,6 +460,7 @@ export function useDesktopDrag({
     if (!cancelled && session.phase === 'dragging') {
       applyAim(session, clientX, clientY)
       const { intent, baseEntries, sourceId } = session
+      const ghostRect = ghostRef.current?.getBoundingClientRect()
       let next = baseEntries
       if (intent.kind === 'folder-reorder') {
         next = reorderFolderApp(baseEntries, intent.folderId, sourceId, intent.targetId, intent.position)
@@ -451,12 +473,12 @@ export function useDesktopDrag({
       } else if (intent.kind === 'desktop-swap') {
         next = dropDesktopEntry(baseEntries, sourceId, intent.targetId, false)
       }
-      commit(next)
+      commit(next, ghostRect, intent.kind === 'desktop-merge' ? undefined : sourceId)
       if (next !== baseEntries) navigator.vibrate?.(7)
     }
 
     clearSession(cancelled)
-    window.setTimeout(settleAllTiles, 0)
+    if (cancelled) window.setTimeout(settleAllTiles, 0)
     if (shouldCloseFolder) onOpenFolder(undefined)
   }
 

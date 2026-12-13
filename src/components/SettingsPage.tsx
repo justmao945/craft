@@ -1,20 +1,20 @@
 import { Image, SlidersHorizontal } from 'lucide-react'
-import { PageBack, PageHeader } from './PageHeader'
+import { PageHeader } from './PageHeader'
 import { StatusLine, WorkRow } from './workViews'
 import type { Translator } from '../i18n'
 import './drawerPages.css'
 
 /** Settings home; model and wallpaper details live on their own secondary pages. */
-export function SettingsPage({ modelLabel, wallpaperLabel, onOpenModel, onOpenWallpaper, onBack, t }: {
+export function SettingsPage({ modelLabel, wallpaperLabel, onOpenModel, onOpenWallpaper, t }: {
   modelLabel: string
   wallpaperLabel: string
   onOpenModel: () => void
   onOpenWallpaper: () => void
-  onBack: () => void
+  onBack?: () => void
   t: Translator
 }) {
   return <main className="screen settings-page">
-    <PageHeader title={t('settings.title')} leading={<PageBack label={t('page.back')} onClick={onBack} />} />
+    <PageHeader title={t('settings.title')} />
     <div className="settings-page-content">
       <div className="settings-form">
         <section className="settings-group" aria-label={t('settings.title')}>

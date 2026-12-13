@@ -32,15 +32,15 @@
 .drawer-works::-webkit-scrollbar, .task-list::-webkit-scrollbar { display: none; }
 .app-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 6px; }
 .app-empty-slot { position: relative; display: flex; min-height: 88px; justify-content: center; align-items: flex-start; }
-.desktop-grid.desktop-dragging .app-empty-slot::before { content: ''; width: 48px; height: 48px; border: 1.25px dashed rgba(255, 255, 255, .28); border-radius: 12px; background: rgba(255, 255, 255, .05); transition: border-color .14s ease, background-color .14s ease, transform .14s ease; }
-.desktop-grid.desktop-dragging .app-empty-slot.slot-target::before { border-style: solid; border-color: rgba(255, 255, 255, .64); background: rgba(255, 255, 255, .16); transform: scale(1.06); }
+.desktop-grid.desktop-dragging .app-empty-slot::before { content: ''; width: 48px; height: 48px; border: 1.25px dashed rgba(255, 255, 255, .28); border-radius: 12px; background: rgba(255, 255, 255, .05); transition: border-color .16s ease, background-color .16s ease, transform .18s cubic-bezier(.2, .85, .25, 1); animation: slot-fade-in .16s ease both; }
+.desktop-grid.desktop-dragging .app-empty-slot.slot-target::before { border-style: solid; border-color: rgba(255, 255, 255, .72); background: rgba(255, 255, 255, .18); transform: scale(1.06); }
 .app-tile { position: relative; display: flex; min-width: 0; min-height: 88px; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; border: 0; border-radius: 16px; background: transparent; padding: 0 2px; text-align: center; user-select: none; -webkit-touch-callout: none; touch-action: none; transition: opacity .12s ease; }
 button.app-tile:active:not(:disabled) .app-icon-wrap { transform: scale(.9); transition-duration: .08s; }
 button.app-tile.drag-source:active .app-icon-wrap { transform: none; }
 .app-tile:disabled { opacity: 1; cursor: default; }
 .app-tile:disabled .app-name { opacity: .7; }
 /* Restrained iOS-like materials: one vertical colour, a crisp glyph and a soft contact shadow. */
-.app-icon-wrap { position: relative; display: block; width: 48px; height: 48px; flex: 0 0 auto; filter: drop-shadow(0 2px 5px rgba(16, 18, 32, .17)); transition: transform .18s cubic-bezier(.2, .8, .2, 1); }
+.app-icon-wrap { position: relative; display: block; width: 48px; height: 48px; flex: 0 0 auto; filter: drop-shadow(0 3px 7px rgba(10, 14, 28, .22)); transition: transform .24s cubic-bezier(.22, 1, .36, 1); }
 .app-icon { position: relative; display: grid; width: 100%; height: 100%; place-items: center; overflow: hidden; border-radius: 12px; background: linear-gradient(160deg, var(--icon-a), var(--icon-b)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .08); color: var(--icon-ink, #fff); }
 .app-icon::before { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, .3), transparent 55%), linear-gradient(180deg, rgba(255, 255, 255, .12), transparent 52%); }
 .app-icon > * { position: relative; z-index: 1; }
@@ -58,11 +58,11 @@ button.app-tile.drag-source:active .app-icon-wrap { transform: none; }
 .drag-source .app-icon::before, .drag-source .app-icon > *, .drag-source .app-name, .drag-source .app-badge { visibility: hidden; }
 .app-tile.drag-source:active { transform: none; }
 .drop-target .app-icon-wrap { transform: scale(1.06); }
-.merge-target .app-icon-wrap { transform: scale(1.16); transition: transform .2s cubic-bezier(.2, .9, .3, 1.15); }
-.app-icon-wrap.merge-preview { animation: merge-pop .22s cubic-bezier(.2, .9, .3, 1.15) both; }
+.merge-target .app-icon-wrap { transform: scale(1.14); transition: transform .24s cubic-bezier(.22, 1, .36, 1); }
+.app-icon-wrap.merge-preview { filter: drop-shadow(0 6px 16px rgba(10, 14, 28, .28)); animation: merge-pop .24s cubic-bezier(.22, 1, .36, 1) both; }
 .app-drag-ghost { position: absolute; z-index: 80; left: 0; top: 0; pointer-events: none; contain: layout style; will-change: transform; }
-.app-drag-ghost .app-icon-wrap { filter: drop-shadow(0 9px 13px rgba(7, 9, 18, .3)); transition: transform .18s cubic-bezier(.2, .85, .25, 1), opacity .18s ease; animation: drag-lift .16s cubic-bezier(.2, .9, .3, 1.15) both; }
-.app-drag-ghost.merging .app-icon-wrap { opacity: .72; transform: scale(.86); }
+.app-drag-ghost .app-icon-wrap { transform: scale(1.1); filter: drop-shadow(0 12px 18px rgba(7, 9, 18, .32)); transition: transform .22s cubic-bezier(.22, 1, .36, 1), opacity .2s ease; animation: drag-lift .18s cubic-bezier(.22, 1, .36, 1) both; }
+.app-drag-ghost.merging .app-icon-wrap { opacity: .68; transform: scale(.78); }
 @media (hover: hover) { .app-tile:hover .app-icon-wrap { transform: translateY(-2px); } }
 .drawer-empty { margin: 18px 8px; color: var(--muted); font-size: 12px; line-height: 1.65; text-align: center; }
 .app-drawer .drawer-empty { color: rgba(255, 255, 255, .8); text-shadow: 0 1px 3px rgba(9, 11, 22, .4); }
@@ -123,6 +123,7 @@ button.drawer-list-state { color: var(--accent-ink); }
 @keyframes folder-item-in { from { opacity: 0; transform: translateY(10px) scale(.94); } to { opacity: 1; transform: none; } }
 @keyframes merge-pop { from { transform: scale(.92); } 60% { transform: scale(1.18); } to { transform: scale(1.16); } }
 @keyframes drag-lift { from { opacity: .55; transform: scale(.82); } to { opacity: 1; transform: scale(1); } }
+@keyframes slot-fade-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
 
 /* Development projects sit directly on the same wallpaper as the desktop, in readable glass rows. */
 .task-list { margin: 0 -3px; padding: 4px 3px 0; }

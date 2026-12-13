@@ -39,6 +39,9 @@ export function normalizeDesktop(value: unknown, apps: DesktopApp[], capacity = 
     occupied.add(requested)
     return requested
   }
+  const isSystemId = (id: string): id is SystemId => SYSTEM_IDS.includes(id as SystemId)
+  const makeEntry = (id: string, slot: number): DesktopEntry =>
+    isSystemId(id) ? { id, kind: 'system', slot } : { id, kind: 'app', slot }
   const saved = Array.isArray(value) ? value : []
   const legacy = !saved.some((item) => !!item && typeof item === 'object' && 'kind' in item && item.kind === 'system')
   const items: unknown[] = legacy
@@ -63,16 +66,15 @@ export function normalizeDesktop(value: unknown, apps: DesktopApp[], capacity = 
     } else if (kind === 'folder') {
       const savedIds = 'appIds' in item ? item.appIds : undefined
       const appIds = Array.isArray(savedIds)
-        ? savedIds.filter((appId): appId is string => typeof appId === 'string' && available.has(appId) && !used.has(appId))
+        ? savedIds.filter((appId): appId is string => typeof appId === 'string' && (available.has(appId) || isSystemId(appId)) && !used.has(appId))
         : []
       const uniqueIds = [...new Set(appIds)]
       if (!uniqueIds.length) continue
       uniqueIds.forEach((appId) => used.add(appId))
       const slot = takeSlot(savedSlot)
       if (uniqueIds.length === 1) {
-        result.push({ id: uniqueIds[0], kind: 'app', slot })
+        result.push(makeEntry(uniqueIds[0], slot))
       } else {
-        used.add(id)
         const name = 'name' in item && typeof item.name === 'string' ? item.name : ''
         result.push({ id, kind: 'folder', name, appIds: uniqueIds, slot })
       }
@@ -87,35 +89,42 @@ export function normalizeDesktop(value: unknown, apps: DesktopApp[], capacity = 
   return result.sort(bySlot)
 }
 
+function isSystemId(id: string): id is SystemId {
+  return SYSTEM_IDS.includes(id as SystemId)
+}
+
+function makeSingleEntry(id: string, slot: number): DesktopEntry {
+  return isSystemId(id) ? { id, kind: 'system', slot } : { id, kind: 'app', slot }
+}
+
 function withoutApp(entries: DesktopEntry[], appId: string): DesktopEntry[] {
   return entries.flatMap((entry): DesktopEntry[] => {
-    if (entry.kind === 'system') return [entry]
-    if (entry.kind === 'app') return entry.id === appId ? [] : [entry]
+    if (entry.kind === 'system' || entry.kind === 'app') return entry.id === appId ? [] : [entry]
     const appIds = entry.appIds.filter((id) => id !== appId)
     if (appIds.length === entry.appIds.length) return [entry]
-    if (appIds.length === 1) return [{ id: appIds[0], kind: 'app', slot: entry.slot }]
+    if (appIds.length === 1) return [makeSingleEntry(appIds[0], entry.slot)]
     return appIds.length ? [{ ...entry, appIds }] : []
   })
 }
 
-/** A quick drop swaps occupied slots; merging into a folder is decided by the caller after a dwell. */
+/** Merges icons into a folder or swaps two top-level slots. System icons behave identically to apps. */
 export function dropDesktopEntry(entries: DesktopEntry[], sourceId: string, targetId: string, merge: boolean): DesktopEntry[] {
   if (sourceId === targetId) return entries
   const source = entries.find((entry) => entry.id === sourceId)
   const target = entries.find((entry) => entry.id === targetId)
   const nested = !source && entries.some((entry) => entry.kind === 'folder' && entry.appIds.includes(sourceId))
   if (!target || (!source && !nested) || (merge && source?.kind === 'folder')) return entries
-  const sourceAppId = source?.kind === 'app' ? source.id : sourceId
+  const sourceItemId = source?.id ?? sourceId
 
-  if (merge && target.kind === 'app') {
-    return withoutApp(entries, sourceAppId).map((entry): DesktopEntry => entry.id === targetId ? {
-      id: `folder-${Date.now().toString(36)}`, kind: 'folder', name: '', appIds: [targetId, sourceAppId], slot: target.slot,
+  if (merge && (target.kind === 'app' || target.kind === 'system')) {
+    return withoutApp(entries, sourceItemId).map((entry): DesktopEntry => entry.id === targetId ? {
+      id: `folder-${Date.now().toString(36)}`, kind: 'folder', name: '', appIds: [targetId, sourceItemId], slot: target.slot,
     } : entry).sort(bySlot)
   }
   if (merge && target.kind === 'folder') {
-    if (target.appIds.includes(sourceAppId)) return entries
-    return withoutApp(entries, sourceAppId).map((entry): DesktopEntry => entry.id === targetId && entry.kind === 'folder'
-      ? { ...entry, appIds: [...entry.appIds, sourceAppId] }
+    if (target.appIds.includes(sourceItemId)) return entries
+    return withoutApp(entries, sourceItemId).map((entry): DesktopEntry => entry.id === targetId && entry.kind === 'folder'
+      ? { ...entry, appIds: [...entry.appIds, sourceItemId] }
       : entry).sort(bySlot)
   }
   if (source) {
@@ -125,9 +134,9 @@ export function dropDesktopEntry(entries: DesktopEntry[], sourceId: string, targ
       return entry
     }).sort(bySlot)
   }
-  const remaining = withoutApp(entries, sourceAppId)
+  const remaining = withoutApp(entries, sourceItemId)
   const displacedSlot = firstFreeSlot(remaining)
-  const moved: DesktopEntry = { id: sourceAppId, kind: 'app', slot: target.slot }
+  const moved = makeSingleEntry(sourceItemId, target.slot)
   return [...remaining.map((entry): DesktopEntry => entry.id === targetId ? { ...entry, slot: displacedSlot } : entry), moved].sort(bySlot)
 }
 
@@ -137,14 +146,14 @@ export function moveDesktopToSlot(entries: DesktopEntry[], sourceId: string, slo
   const source = entries.find((entry) => entry.id === sourceId)
   if (source) return source.slot === slot ? entries : entries.map((entry) => entry.id === sourceId ? { ...entry, slot } : entry).sort(bySlot)
   if (!entries.some((entry) => entry.kind === 'folder' && entry.appIds.includes(sourceId))) return entries
-  const moved: DesktopEntry = { id: sourceId, kind: 'app', slot }
-  return [...withoutApp(entries, sourceId), moved].sort(bySlot)
+  return [...withoutApp(entries, sourceId), makeSingleEntry(sourceId, slot)].sort(bySlot)
 }
 
 export type DesktopInsertPosition = 'before' | 'after'
 
-/** Inserts an icon before/after another top-level entry and shifts the entries between them.
- *  Existing empty slots stay empty; only the occupied positions participate in the reorder. */
+/** Inserts an icon before/after a target while moving the fewest possible icons:
+ *  1. If the adjacent desired slot is empty, place there with 0 other icons moved.
+ *  2. Otherwise shift only the shortest contiguous run to the nearest empty slot. */
 export function insertDesktopEntry(entries: DesktopEntry[], sourceId: string, targetId: string, position: DesktopInsertPosition): DesktopEntry[] {
   if (sourceId === targetId) return entries
   const target = entries.find((entry) => entry.id === targetId)
@@ -152,16 +161,33 @@ export function insertDesktopEntry(entries: DesktopEntry[], sourceId: string, ta
   const existing = entries.find((entry) => entry.id === sourceId)
   const nested = !existing && entries.some((entry) => entry.kind === 'folder' && entry.appIds.includes(sourceId))
   if (!existing && !nested) return entries
-  const base = nested ? withoutApp(entries, sourceId) : entries
-  const source: DesktopEntry = existing ?? { id: sourceId, kind: 'app', slot: target.slot }
-  const slots = base.map((entry) => entry.slot)
-  if (nested) slots.push(firstFreeSlot(base))
-  slots.sort((a, b) => a - b)
-  const remaining = base.filter((entry) => entry.id !== sourceId).sort(bySlot)
-  const targetIndex = remaining.findIndex((entry) => entry.id === targetId)
-  if (targetIndex < 0) return entries
-  remaining.splice(targetIndex + (position === 'after' ? 1 : 0), 0, source)
-  return remaining.map((entry, index) => ({ ...entry, slot: slots[index] })).sort(bySlot)
+
+  const remaining = (nested ? withoutApp(entries, sourceId) : entries.filter((entry) => entry.id !== sourceId))
+  const bySlotMap = new Map(remaining.map((entry) => [entry.slot, entry]))
+  const desired = position === 'before' ? Math.max(0, target.slot - 1) : target.slot + 1
+  const makeSource = (slot: number): DesktopEntry => existing ? { ...existing, slot } : makeSingleEntry(sourceId, slot)
+
+  if (!bySlotMap.has(desired)) {
+    return [...remaining, makeSource(desired)].sort(bySlot)
+  }
+
+  // Find nearest empty slot to the right (pushing contiguous run +1)
+  let rightEmpty = desired
+  while (bySlotMap.has(rightEmpty)) rightEmpty++
+  const rightMoves = rightEmpty - desired
+
+  // Find nearest empty slot to the left (pushing contiguous run -1)
+  let leftEmpty = desired
+  while (leftEmpty >= 0 && bySlotMap.has(leftEmpty)) leftEmpty--
+  const leftMoves = leftEmpty >= 0 ? desired - leftEmpty : Infinity
+
+  const useLeft = leftMoves < rightMoves
+  const shifted = remaining.map((entry): DesktopEntry => {
+    if (useLeft && entry.slot > leftEmpty && entry.slot <= desired) return { ...entry, slot: entry.slot - 1 }
+    if (!useLeft && entry.slot >= desired && entry.slot < rightEmpty) return { ...entry, slot: entry.slot + 1 }
+    return entry
+  })
+  return [...shifted, makeSource(desired)].sort(bySlot)
 }
 
 /** Reorders an app inside its folder before/after another member. */

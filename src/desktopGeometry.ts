@@ -104,22 +104,18 @@ export function resolveDesktopIntent(input: ResolveIntentInput): { exitedFolder:
   const offsetRatio = Math.abs(input.x - centre) / width
   const position: 'before' | 'after' = input.x < centre ? 'before' : 'after'
   const prev = input.prevIntent
-  const mergeable = input.sourceKind === 'app' && (target.kind === 'app' || target.kind === 'folder')
+  const mergeable = (input.sourceKind === 'app' || input.sourceKind === 'system')
+    && (target.kind === 'app' || target.kind === 'system' || target.kind === 'folder')
 
-  // If already inserting/swapping on this same cell, stay locked and never snap back to merge.
-  if (prev && (prev.kind === 'desktop-insert' || prev.kind === 'desktop-swap') && prev.targetId === target.id) {
-    return { exitedFolder, intent: prev.kind === 'desktop-insert' ? { kind: 'desktop-insert', targetId: target.id, position } : prev }
-  }
-
-  // Merge hysteresis: enter within ±22% of centre, stay merged until beyond ±28%.
+  // Overlapping into the centre 48% (±24%) naturally triggers folder merge, with a ±30% hysteresis exit band.
   if (mergeable) {
     const alreadyMerging = prev?.kind === 'desktop-merge' && prev.targetId === target.id
-    if (offsetRatio <= (alreadyMerging ? .28 : .22)) {
+    if (offsetRatio <= (alreadyMerging ? .30 : .24)) {
       return { exitedFolder, intent: { kind: 'desktop-merge', targetId: target.id } }
     }
     return { exitedFolder, intent: { kind: 'desktop-insert', targetId: target.id, position } }
   }
 
-  // Non-mergeable pairs (system icons or dragging a folder): clean two-icon swap.
+  // Dragging a folder over another icon swaps cleanly.
   return { exitedFolder, intent: { kind: 'desktop-swap', targetId: target.id } }
 }
