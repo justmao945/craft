@@ -33,6 +33,8 @@ import androidx.webkit.WebSettingsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
+import org.json.JSONObject;
+
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -57,6 +59,8 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private ViewGroup.LayoutParams webViewLayoutParams;
     private int webViewIndex;
     private volatile PreviewRenderer visiblePreview;
+    /** The App renderer stays alive but hidden while the user works in the chat pane. */
+    private boolean previewHidden;
     /** Full-window theme background that fades in with the preview, covering the status bar area
      *  so the bar changes together with the App instead of only after the chat is hidden. */
     private View previewBackdrop;
@@ -211,6 +215,10 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     private void openVisiblePreview(String appId, String environment, String title) {
+        if (previewHidden && visiblePreview != null && appId != null
+                && appId.equals(visiblePreview.appId) && resumeVisiblePreview()) {
+            return;
+        }
         chatHealth.cancel();
         backgroundHandler.removeCallbacks(autoClosePreview);
         if (!chatDestroyed) {
@@ -267,9 +275,10 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                 .setDuration(280)
                 .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                 .withEndAction(() -> {
+                    // Keep the live chat painted underneath the opaque preview. Switching it
+                    // GONE makes some WebViews flash blank for seconds when the App is
+                    // backgrounded back to chat; the preview fully covers it either way.
                     if (!chatDestroyed && visiblePreview != null && visiblePreview.webView == webView) {
-                        chatWebView.onPause();
-                        chatWebView.setVisibility(View.GONE);
                         chatWebView.setScaleX(1f);
                         chatWebView.setScaleY(1f);
                     }
@@ -287,9 +296,17 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             renderer.destroy();
             return;
         }
+        boolean wasHidden = previewHidden;
         String appId = renderer.appId;
         String environment = renderer.environment;
         destroyVisiblePreview();
+        if (wasHidden) {
+            if (!chatDestroyed) {
+                chatWebView.evaluateJavascript(
+                        "window.dispatchEvent(new Event('craft:preview-close'))", null);
+            }
+            return;
+        }
         if (!isFinishing() && !isDestroyed()) {
             openVisiblePreview(appId, environment, getTitle().toString());
         }
@@ -305,14 +322,22 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         closeVisiblePreview(false);
     }
 
-    /** @param toChat true for the left-swipe return to the middle chat pane; false to show
-     *               the desktop drawer as Back and the preview plugin close do. */
+    /** Back/plugin close destroys the App; a left swipe backgrounds it instead. */
     public void closeVisiblePreview(boolean toChat) {
+        if (toChat) {
+            hideVisiblePreviewToChat();
+            return;
+        }
+        if (previewHidden) {
+            discardHiddenPreview();
+            return;
+        }
         PreviewRenderer closing = visiblePreview;
         if (closing == null) return;
         visiblePreview = null;
+        previewHidden = false;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
-        restorePreviewDrawer = !toChat;
+        restorePreviewDrawer = true;
         chatHealth.cancel();
         backgroundHandler.removeCallbacksAndMessages(null);
         Intent intent = getIntent();
@@ -331,18 +356,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             restorePreviewDrawer = false;
             SystemBars.applyPageAppearance(this);
             chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
-            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('" +
-                    (toChat ? "craft:preview-chat" : "craft:preview-open") + "'))", null);
-            if (toChat) {
-                // The swipe that started on the App can still be tracked by the chat's drawer
-                // gesture once the chat is visible; close that drawer after the release settles.
-                chatWebView.postDelayed(() -> {
-                    if (!chatDestroyed && visiblePreview == null) {
-                        chatWebView.evaluateJavascript(
-                                "window.dispatchEvent(new Event('craft:preview-chat'))", null);
-                    }
-                }, 260);
-            }
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
             chatWebView.requestLayout();
             chatWebView.invalidate();
             chatWebView.animate().cancel();
@@ -381,9 +395,181 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
     }
 
+    /** Swiping left keeps the App alive and shows the middle chat pane; the renderer is only
+     * detached from the window, so its timers, form state and scroll position survive. */
+    private void hideVisiblePreviewToChat() {
+        PreviewRenderer closing = visiblePreview;
+        if (closing == null || previewHidden) return;
+        if (chatDestroyed) {
+            visiblePreview = null;
+            previewHidden = false;
+            removePreviewBackdrop(previewBackdrop);
+            previewBackdrop = null;
+            closing.destroy();
+            if (!isFinishing() && !isDestroyed()) recreate();
+            return;
+        }
+        previewHidden = true;
+        if (previewBackCallback != null) previewBackCallback.setEnabled(false);
+        restorePreviewDrawer = false;
+        chatHealth.cancel();
+        backgroundHandler.removeCallbacksAndMessages(null);
+        Intent intent = getIntent();
+        if (intent != null) {
+            intent.removeExtra(EXTRA_APP_ID);
+            intent.removeExtra(EXTRA_ENVIRONMENT);
+            intent.removeExtra(EXTRA_TITLE);
+        }
+        View backdrop = previewBackdrop;
+        previewBackdrop = null;
+        String detail = "{\"appId\":" + JSONObject.quote(closing.appId)
+                + ",\"title\":" + JSONObject.quote(getTitle().toString()) + "}";
+        String backgroundEvent = "window.dispatchEvent(new CustomEvent('craft:preview-chat',{detail:"
+                + detail + "}))";
+        chatHealth.setRecoveryAttempted(false);
+        chatWebView.setVisibility(View.VISIBLE);
+        chatWebView.onResume();
+        SystemBars.refreshChatInsets(chatWebView);
+        SystemBars.applyPageAppearance(this);
+        chatWebView.evaluateJavascript(backgroundEvent, null);
+        // The swipe that started on the App can still be tracked by the chat's drawer gesture
+        // once the chat is visible; close that drawer again after the release settles.
+        chatWebView.postDelayed(() -> {
+            if (!chatDestroyed && previewHidden && visiblePreview == closing) {
+                chatWebView.evaluateJavascript(backgroundEvent, null);
+            }
+        }, 260);
+        chatWebView.requestLayout();
+        chatWebView.invalidate();
+        chatWebView.animate().cancel();
+        chatWebView.setScaleX(1.03f);
+        chatWebView.setScaleY(1.03f);
+        chatWebView.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(220)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
+        if (backdrop != null) {
+            backdrop.animate().cancel();
+            backdrop.animate()
+                    .alpha(0f)
+                    .setDuration(200)
+                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                    .withEndAction(() -> removePreviewBackdrop(backdrop))
+                    .start();
+        }
+        closing.webView.animate().cancel();
+        closing.webView.bringToFront();
+        closing.webView.animate()
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(200)
+                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    // GONE alone leaves a stale WebView surface on some devices. Detaching the
+                    // live renderer removes its window while keeping its DOM and JS state for
+                    // the next resume; destroy() is the only operation that would lose it.
+                    if (previewHidden && visiblePreview == closing
+                            && closing.webView.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) closing.webView.getParent()).removeView(closing.webView);
+                    }
+                })
+                .start();
+        chatHealth.schedule();
+    }
+
+    /** Brings a backgrounded App renderer back above the same live chat without reloading it. */
+    public boolean resumeVisiblePreview() {
+        PreviewRenderer preview = visiblePreview;
+        if (preview == null || !previewHidden || chatDestroyed || webViewParent == null) return false;
+        int index = webViewParent.indexOfChild(preview.webView);
+        boolean detached = index < 0;
+        if (detached) {
+            index = Math.min(webViewIndex + 1, webViewParent.getChildCount());
+        }
+        previewHidden = false;
+        if (previewBackCallback != null) previewBackCallback.setEnabled(true);
+        backgroundHandler.removeCallbacks(autoClosePreview);
+        chatHealth.cancel();
+        View backdrop = new View(this);
+        backdrop.setAlpha(0f);
+        webViewParent.addView(backdrop, index,
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        previewBackdrop = backdrop;
+        applyPreviewBackdropColor();
+        if (detached) {
+            ViewGroup.LayoutParams params = preview.webView.getLayoutParams();
+            if (params == null) {
+                params = new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+            webViewParent.addView(preview.webView, Math.min(index + 1, webViewParent.getChildCount()), params);
+            SystemBars.insetContent(preview.webView);
+        }
+        preview.webView.animate().cancel();
+        preview.webView.setVisibility(View.VISIBLE);
+        preview.webView.onResume();
+        preview.webView.bringToFront();
+        preview.webView.setAlpha(0f);
+        preview.webView.setScaleX(0.92f);
+        preview.webView.setScaleY(0.92f);
+        preview.webView.setTranslationY(0f);
+        SystemBars.usePreviewAppearance(this);
+        chatWebView.animate().cancel();
+        chatWebView.setScaleX(1f);
+        chatWebView.setScaleY(1f);
+        chatWebView.animate()
+                .scaleX(0.95f)
+                .scaleY(0.95f)
+                .setDuration(220)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
+        backdrop.animate()
+                .alpha(1f)
+                .setDuration(220)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
+        preview.webView.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(220)
+                .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.3f, 1.12f))
+                .withEndAction(() -> {
+                    if (!previewHidden && visiblePreview == preview) {
+                        chatWebView.setScaleX(1f);
+                        chatWebView.setScaleY(1f);
+                    }
+                })
+                .start();
+        chatWebView.requestLayout();
+        chatWebView.invalidate();
+        chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
+        return true;
+    }
+
+    /** Drops a backgrounded App (plugin close, App removal) without replaying the close animation. */
+    private void discardHiddenPreview() {
+        PreviewRenderer hidden = visiblePreview;
+        visiblePreview = null;
+        previewHidden = false;
+        removePreviewBackdrop(previewBackdrop);
+        previewBackdrop = null;
+        if (hidden != null) {
+            hidden.webView.animate().cancel();
+            hidden.destroy();
+        }
+        if (!chatDestroyed) {
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
+        }
+    }
+
     private void destroyVisiblePreview() {
         PreviewRenderer renderer = visiblePreview;
         visiblePreview = null;
+        previewHidden = false;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
         View backdrop = previewBackdrop;
         previewBackdrop = null;
@@ -431,7 +617,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onStop() {
         super.onStop();
-        if (visiblePreview != null && !isFinishing() && !isChangingConfigurations()) {
+        if (visiblePreview != null && !previewHidden && !isFinishing() && !isChangingConfigurations()) {
             backgroundHandler.postDelayed(autoClosePreview, AUTO_CLOSE_MS);
         }
     }
@@ -447,7 +633,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         super.onResume();
         chatHealth.onResume();
         applyPreviewBackdropColor();
-        if (visiblePreview != null || chatDestroyed) return;
+        if ((visiblePreview != null && !previewHidden) || chatDestroyed) return;
         WebView webView = chatWebView;
         if (webView == null) return;
         SystemBars.refreshChatInsets(webView);
@@ -469,7 +655,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public boolean previewVisible() {
-        return visiblePreview != null;
+        return visiblePreview != null && !previewHidden;
     }
 
     @Override
@@ -487,7 +673,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (visiblePreview != null) {
+        if (visiblePreview != null && !previewHidden) {
             SystemBars.usePreviewAppearance(this);
             applyPreviewBackdropColor();
         } else {
@@ -497,7 +683,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (visiblePreview == null) return super.dispatchTouchEvent(event);
+        if (visiblePreview == null || previewHidden) return super.dispatchTouchEvent(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 swipePointerId = event.getPointerId(0);

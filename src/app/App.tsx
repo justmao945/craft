@@ -8,7 +8,7 @@ import type { Conversation } from './conversations'
 import { useBackGesture } from './backGesture'
 import type { ActionEntry } from '../components/workViews'
 import { BootScreen, StorageGate } from '../components/Startup'
-import { Composer } from '../components/Composer'
+import { Composer, type RunningApp } from '../components/Composer'
 import { ConversationView } from '../components/Conversation'
 import { Drawer } from '../components/Drawer'
 import { DevelopmentDrawer } from '../components/DevelopmentDrawer'
@@ -54,6 +54,8 @@ export default function App() {
   }, [])
   const [openFolderId, setOpenFolderId] = useState<string>()
   const [previewVisible, setPreviewVisible] = useState(false)
+  /** The App the user swiped away from; it keeps running until explicitly closed. */
+  const [backgroundPreview, setBackgroundPreview] = useState<{ appId: string; title: string }>()
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
   /** The image attached to the next message, as a data URL. */
@@ -109,9 +111,21 @@ export default function App() {
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
   useEffect(() => {
-    const showDrawer = () => { setDrawerSide('left'); setPreviewVisible(true) }
-    const hidePreview = () => setPreviewVisible(false)
-    const showChat = () => { setDrawerSide(undefined); setPreviewVisible(false) }
+    const showDrawer = () => {
+      setDrawerSide('left')
+      setPreviewVisible(true)
+      setBackgroundPreview(undefined)
+    }
+    const hidePreview = () => {
+      setPreviewVisible(false)
+      setBackgroundPreview(undefined)
+    }
+    const showChat = (event: Event) => {
+      setDrawerSide(undefined)
+      setPreviewVisible(false)
+      const detail = (event as CustomEvent<{ appId?: string; title?: string }>).detail
+      if (detail?.appId) setBackgroundPreview({ appId: detail.appId, title: detail.title || detail.appId })
+    }
     window.addEventListener('craft:preview-open', showDrawer)
     window.addEventListener('craft:preview-close', hidePreview)
     window.addEventListener('craft:preview-chat', showChat)
@@ -332,6 +346,10 @@ export default function App() {
   const contextPercent = lastContextTokens && triggerTokens > 0
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
+  const backgroundApp = backgroundPreview ? apps.find((app) => app.id === backgroundPreview.appId) : undefined
+  const runningApp: RunningApp | undefined = backgroundApp
+    ? { ...appearanceOf(backgroundApp, apps), name: backgroundApp.name, resume: () => { void preview.resumePreview().catch(showError) } }
+    : undefined
 
   return <div ref={shellRef} className="app-shell"
     data-left-drawer={drawerDragging === 'left' ? 'dragging' : drawerOpen ? 'open' : 'closed'}
@@ -356,7 +374,7 @@ export default function App() {
         tips={[t('composer.tip.drawer'), t('composer.tip.create'), t('composer.tip.store'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
-        matches={quickMatches} plusEntries={plusEntries}
+        matches={quickMatches} plusEntries={plusEntries} runningApp={runningApp}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || progress !== undefined}

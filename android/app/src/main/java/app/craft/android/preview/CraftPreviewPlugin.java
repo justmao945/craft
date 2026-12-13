@@ -291,6 +291,18 @@ public class CraftPreviewPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void resumePreview(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            MainActivity activity = MainActivity.peek();
+            if (activity == null || !activity.resumeVisiblePreview()) {
+                call.reject("No background App preview");
+                return;
+            }
+            call.resolve(new JSObject().put("ok", true));
+        });
+    }
+
+    @PluginMethod
     public void closeBackgroundPreview(PluginCall call) {
         getBridge().executeOnMainThread(() -> {
             destroyBackground();
