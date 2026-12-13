@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AlarmClock, BarChart3, BookOpen, CalendarCheck2, GlassWater, LayoutGrid, Map as MapIcon, Timer } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import './styles.css'
 
 interface Localized { zh: string; en: string }
 interface CatalogWork {
   id: string
+  icon: string
   tone: string
   author: string
   name: Localized
@@ -19,6 +22,16 @@ declare global {
       invoke(action: string, payload?: string): string
     }
   }
+}
+
+const ICONS: Record<string, LucideIcon> = {
+  Timer,
+  BarChart3,
+  CalendarCheck2,
+  Map: MapIcon,
+  BookOpen,
+  GlassWater,
+  AlarmClock,
 }
 
 const zh = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
@@ -82,7 +95,7 @@ function StoreApp() {
           const version = work.releases[0]?.version ?? ''
           const installing = busyId === work.id
           return <button key={work.id} className="store-row" disabled={installing} onClick={() => onAction(work)}>
-            <span className={`store-icon tone-${work.tone}`}>{name.slice(0, 1)}</span>
+            <span className={`store-icon tone-${work.tone}`}>{(() => { const Icon = ICONS[work.icon] ?? LayoutGrid; return <Icon size={25} strokeWidth={2.05} /> })()}</span>
             <span className="store-copy">
               <span className="store-name"><strong>{name}</strong><small>{work.author} · {version}</small></span>
               <span className="store-desc">{desc}</span>

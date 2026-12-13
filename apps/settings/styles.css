@@ -12,7 +12,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { overflow: hidden; background: #0f1118; color: #f6f7fb; }
+body { overflow: hidden; background: #0f1117; color: #f6f7fb; }
 button, input { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 
@@ -20,27 +20,9 @@ button { -webkit-tap-highlight-color: transparent; }
   position: relative;
   height: 100%;
   overflow: hidden;
-  background: #10131c;
+  background: #0f1117;
   color: #f6f7fb;
 }
-.set-wall {
-  position: absolute;
-  inset: -18px;
-  background-color: #151925;
-  background-image:
-    linear-gradient(180deg, rgba(8, 10, 18, .50) 0%, rgba(8, 10, 18, .70) 48%, rgba(8, 10, 18, .90) 100%),
-    var(--set-wallpaper, none);
-  background-size: cover;
-  background-position: center;
-  transform: scale(1.02);
-}
-.set-wall::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(120% 45% at 50% 0%, rgba(255, 255, 255, .10), transparent 70%);
-}
-
 .set-header {
   position: relative;
   z-index: 3;

@@ -23,7 +23,7 @@
 .drawer-search input:focus-visible { outline: 0; }
 .drawer-search input::placeholder { color: var(--placeholder); }
 /* On the wallpaper the desktop's search is a dark glass pill, like the phone's launcher. */
-.app-drawer .drawer-search { border-color: rgba(255, 255, 255, .16); border-radius: 999px; background: rgba(16, 18, 30, .34); color: rgba(255, 255, 255, .84); box-shadow: 0 4px 16px rgba(10, 12, 24, .14); }
+.app-drawer .drawer-search { border-color: rgba(255, 255, 255, .20); border-radius: 999px; background: transparent; color: rgba(255, 255, 255, .88); box-shadow: none; backdrop-filter: none; }
 .app-drawer .drawer-search:focus-within { border-color: rgba(255, 255, 255, .4); }
 .app-drawer .drawer-search input { color: #fff; }
 .app-drawer .drawer-search input::placeholder { color: rgba(255, 255, 255, .62); }

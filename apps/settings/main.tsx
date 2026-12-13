@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 
@@ -135,15 +135,11 @@ function SettingsApp() {
   }, [page])
 
   const thumbs = new Map((data.wallpapers ?? []).map((item) => [item.id, item.thumb]))
-  const currentId = data.wallpaper.unified ? data.wallpaper.desktop : data.wallpaper[pane]
   const orderedWallpapers = [...(data.wallpapers ?? [])].sort((a, b) => {
     const ai = WALLPAPER_ORDER.indexOf(a.id)
     const bi = WALLPAPER_ORDER.indexOf(b.id)
     return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi)
   })
-  const background = thumbs.get(currentId) ?? thumbs.get('starlight')
-  const rootStyle = background ? { '--set-wallpaper': `url(${background})` } as CSSProperties : undefined
-
   const commitModel = () => {
     const value = Math.min(100, Math.max(1, Math.round(Number(threshold) || data.compactionPercent)))
     const next = { ...data, compactionPercent: value }
@@ -180,8 +176,7 @@ function SettingsApp() {
   if (page === 'model') {
     const windowTokens = 1_000_000
     const triggerTokens = Math.round(windowTokens * (Number(threshold) || data.compactionPercent) / 100)
-    return <div className="set-root" style={rootStyle}>
-      <div className="set-wall" aria-hidden="true" />
+    return <div className="set-root">
       <Header title={LABELS.model} onBack={() => setPage('home')} />
       <div className="set-scroll">
         <section className="set-group">
@@ -235,8 +230,7 @@ function SettingsApp() {
 
   if (page === 'wallpaper') {
     const config = data.wallpaper
-    return <div className="set-root" style={rootStyle}>
-      <div className="set-wall" aria-hidden="true" />
+    return <div className="set-root">
       <Header title={LABELS.wallpaper} onBack={() => setPage('home')} />
       <div className="set-scroll">
         <div className="set-card set-panes">
@@ -273,8 +267,7 @@ function SettingsApp() {
 
   const wallpaperNameNow = wallpaperName(data.wallpaper.unified ? data.wallpaper.desktop : data.wallpaper[pane])
   const modelReady = !!data.apiKey
-  return <div className="set-root" style={rootStyle}>
-    <div className="set-wall" aria-hidden="true" />
+  return <div className="set-root">
     <Header title={LABELS.settings} />
     <div className="set-scroll">
       <div className="set-card set-menu">

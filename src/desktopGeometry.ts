@@ -62,6 +62,8 @@ export interface ResolveIntentInput {
   fromFolder: boolean
   exitedFolder: boolean
   prevIntent?: DesktopDragIntent
+  /** An insert/swap preview already changed the layout: finish this gesture without merging. */
+  mergeLocked?: boolean
   folderId?: string
   folderRect?: { left: number; right: number; top: number; bottom: number }
   folderCells: DropCell[]
@@ -73,8 +75,8 @@ export interface ResolveIntentInput {
 
 /** Pure, deterministic intent resolver with hysteresis:
  *  - Once a folder member exits folderRect, exitedFolder latches true for the rest of the gesture.
- *  - Entering a desktop icon from its edge locks insert/swap while inside that cell (never snaps back to merge).
- *  - Entering the centre 44% of an app/folder triggers merge with a wider 56% exit hysteresis band. */
+ *  - Once an insert/swap preview applies, merge is disabled until the gesture ends.
+ *  - Otherwise the centre 28% of an app/folder merges with a wider exit hysteresis band. */
 export function resolveDesktopIntent(input: ResolveIntentInput): { exitedFolder: boolean; intent: DesktopDragIntent } {
   const insideRect = !!input.folderRect && input.x >= input.folderRect.left && input.x <= input.folderRect.right
     && input.y >= input.folderRect.top && input.y <= input.folderRect.bottom
@@ -107,8 +109,12 @@ export function resolveDesktopIntent(input: ResolveIntentInput): { exitedFolder:
   const mergeable = input.sourceKind === 'app' && (target.kind === 'app' || target.kind === 'folder')
 
   // Strict overlap into the centre 28% (±14%) triggers folder merge (with ±19% exit hysteresis);
-  // outer 36% on each side is dedicated to inserting between two icons.
+  // outer 36% on each side is dedicated to inserting between two icons. A previewed insert or
+  // swap locks the rest of this gesture to non-merge intents, so hovering deeper cannot fold.
   if (mergeable) {
+    if (input.mergeLocked) {
+      return { exitedFolder, intent: { kind: 'desktop-insert', targetId: target.id, position } }
+    }
     const alreadyMerging = prev?.kind === 'desktop-merge' && prev.targetId === target.id
     if (offsetRatio <= (alreadyMerging ? .19 : .14)) {
       return { exitedFolder, intent: { kind: 'desktop-merge', targetId: target.id } }

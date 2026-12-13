@@ -30,13 +30,13 @@ html, body, #root { height: 100%; margin: 0; font-family: system-ui, -apple-syst
 .store-row { position: relative; display: flex; width: 100%; min-height: 82px; align-items: center; gap: 12px; border: 0; border-radius: 16px; background: transparent; padding: 10px 8px; color: inherit; text-align: left; }
 .store-row + .store-row::before { content: ''; position: absolute; top: 0; left: 72px; right: 10px; height: 1px; background: var(--line); }
 .store-row:active:not(:disabled) { background: var(--soft); }
-.store-icon { display: grid; width: 50px; height: 50px; flex: 0 0 auto; place-items: center; border-radius: 13px; color: #fff; font-size: 20px; font-weight: 700; }
-.tone-mint { background: linear-gradient(160deg, #34d399, #059669); }
-.tone-blue { background: linear-gradient(160deg, #60a5fa, #2563eb); }
-.tone-orange { background: linear-gradient(160deg, #fb923c, #ea580c); }
-.tone-lavender { background: linear-gradient(160deg, #a78bfa, #7c3aed); }
-.tone-yellow { background: linear-gradient(160deg, #fbbf24, #d97706); }
-.tone-cyan { background: linear-gradient(160deg, #22d3ee, #0891b2); }
+.store-icon { display: grid; width: 54px; height: 54px; flex: 0 0 auto; place-items: center; border-radius: 16px; background: linear-gradient(160deg, var(--icon-a), var(--icon-b)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .34), 0 5px 14px color-mix(in srgb, var(--icon-b) 28%, transparent); color: #fff; }
+.tone-mint { --icon-a: #3fe0bd; --icon-b: #079c7f; }
+.tone-blue { --icon-a: #6fb4ff; --icon-b: #2468e8; }
+.tone-orange { --icon-a: #ffb866; --icon-b: #ef7c12; }
+.tone-lavender { --icon-a: #b8a5ff; --icon-b: #7554e8; }
+.tone-yellow { --icon-a: #ffd465; --icon-b: #e79d05; }
+.tone-cyan { --icon-a: #58dbf0; --icon-b: #0b98b8; }
 .store-copy { display: grid; min-width: 0; flex: 1; gap: 5px; }
 .store-name { display: flex; min-width: 0; align-items: baseline; gap: 6px; }
 .store-name strong { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

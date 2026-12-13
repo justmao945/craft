@@ -57,7 +57,7 @@ describe('resolveDesktopIntent', () => {
     assert.deepEqual(rightEdge.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
   })
 
-  it('transitions from edge insert to merge when overlapping into the centre', () => {
+  it('never merges after an insert preview locked the gesture', () => {
     const enteredEdge = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
       folderCells: [], desktopCells, desktopTop: 100, x: 168, y: 140,
@@ -66,10 +66,18 @@ describe('resolveDesktopIntent', () => {
 
     const overlappedCentre = resolveDesktopIntent({
       sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
-      prevIntent: enteredEdge.intent,
+      prevIntent: enteredEdge.intent, mergeLocked: true,
       folderCells: [], desktopCells, desktopTop: 100, x: 200, y: 140,
     })
-    assert.deepEqual(overlappedCentre.intent, { kind: 'desktop-merge', targetId: 'b' })
+    assert.deepEqual(overlappedCentre.intent, { kind: 'desktop-insert', targetId: 'b', position: 'after' })
+
+    // The latch is gesture-wide: another App's centre also inserts instead of folding.
+    const anotherCentre = resolveDesktopIntent({
+      sourceId: 'a', sourceKind: 'app', fromFolder: false, exitedFolder: false,
+      prevIntent: overlappedCentre.intent, mergeLocked: true,
+      folderCells: [], desktopCells, desktopTop: 100, x: 20, y: 140,
+    })
+    assert.deepEqual(anotherCentre.intent, { kind: 'desktop-insert', targetId: 'store', position: 'before' })
   })
 
   it('holds merge with hysteresis band against small finger jitter', () => {

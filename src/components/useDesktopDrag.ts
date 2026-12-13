@@ -192,6 +192,7 @@ export function useDesktopDrag({
       fromFolder: session.fromFolder,
       exitedFolder: session.outside,
       prevIntent: session.intent,
+      mergeLocked: session.mergeLocked,
       folderId: session.folderId,
       folderRect: members,
       folderCells: session.folderCells,
@@ -224,9 +225,15 @@ export function useDesktopDrag({
     if (intent.kind === 'folder-reorder') {
       schedulePreview(() => reorderFolderApp(session.baseEntries, intent.folderId, session.sourceId, intent.targetId, intent.position))
     } else if (intent.kind === 'desktop-insert' && (!session.fromFolder || outside)) {
-      schedulePreview(() => insertDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, intent.position))
+      schedulePreview(() => {
+        session.mergeLocked = true
+        return insertDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, intent.position)
+      })
     } else if (intent.kind === 'desktop-swap' && (!session.fromFolder || outside)) {
-      schedulePreview(() => dropDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, false))
+      schedulePreview(() => {
+        session.mergeLocked = true
+        return dropDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, false)
+      })
     } else if (entriesRef.current !== session.baseEntries) {
       previewLayout(session.baseEntries)
     }
@@ -299,6 +306,7 @@ export function useDesktopDrag({
       originLeft: drawer?.left ?? 0,
       originTop: drawer?.top ?? 0,
       outside: false,
+      mergeLocked: false,
       intent: { kind: 'none' },
       aimKey: 'none',
       element: event.currentTarget,

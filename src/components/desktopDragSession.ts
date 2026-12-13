@@ -38,6 +38,8 @@ export interface Session {
   originLeft: number
   originTop: number
   outside: boolean
+  /** A desktop insert/swap preview has applied; merging is disabled for this gesture. */
+  mergeLocked: boolean
   intent: DragIntent
   aimKey: string
   scrollEl?: HTMLElement
