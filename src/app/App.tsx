@@ -54,8 +54,8 @@ export default function App() {
   }, [])
   const [openFolderId, setOpenFolderId] = useState<string>()
   const [previewVisible, setPreviewVisible] = useState(false)
-  /** The App the user swiped away from; it keeps running until explicitly closed. */
-  const [backgroundPreview, setBackgroundPreview] = useState<{ appId: string; title: string }>()
+  /** An App stays alive behind the desktop drawer until that drawer closes back to the chat. */
+  const [hiddenPreview, setHiddenPreview] = useState(false)
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
   /** The image attached to the next message, as a data URL. */
@@ -64,16 +64,11 @@ export default function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
   // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
-  const resumeHiddenApp = useCallback(() => {
-    if (!backgroundPreview) return false
-    void preview.resumePreview().catch(() => {})
-    return true
-  }, [backgroundPreview])
   const { open: drawerSide, setOpen: setDrawerSide, dragging: drawerDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture(() => {
     composerRef.current?.blur()
     setPlusOpen(false)
     setOpenFolderId(undefined)
-  }, resumeHiddenApp)
+  })
   const drawerOpen = drawerSide === 'left'
   const tasksOpen = drawerSide === 'right'
   const anyDrawerOpen = drawerSide !== undefined
@@ -119,23 +114,21 @@ export default function App() {
     const showDrawer = () => {
       setDrawerSide('left')
       setPreviewVisible(true)
-      setBackgroundPreview(undefined)
+      setHiddenPreview(false)
     }
     const hidePreview = () => {
       setPreviewVisible(false)
-      setBackgroundPreview(undefined)
+      setHiddenPreview(false)
     }
-    const showChat = (event: Event) => {
+    const showChat = () => {
       setDrawerSide(undefined)
       setPreviewVisible(false)
-      const detail = (event as CustomEvent<{ appId?: string; title?: string }>).detail
-      if (detail?.appId) setBackgroundPreview({ appId: detail.appId, title: detail.title || detail.appId })
+      setHiddenPreview(false)
     }
-    const showDesktop = (event: Event) => {
+    const showDesktop = () => {
       setDrawerSide('left')
       setPreviewVisible(false)
-      const detail = (event as CustomEvent<{ appId?: string; title?: string }>).detail
-      if (detail?.appId) setBackgroundPreview({ appId: detail.appId, title: detail.title || detail.appId })
+      setHiddenPreview(true)
     }
     window.addEventListener('craft:preview-open', showDrawer)
     window.addEventListener('craft:preview-close', hidePreview)
@@ -148,6 +141,12 @@ export default function App() {
       window.removeEventListener('craft:preview-desktop', showDesktop)
     }
   }, [setDrawerSide])
+  // Closing the desktop drawer back to the chat also ends the App it was keeping behind it, so
+  // no chat gesture can bring it back. The native `craft:preview-close` clears the flag.
+  useEffect(() => {
+    if (!hiddenPreview || drawerSide !== undefined) return
+    void preview.closePreview().catch(() => {})
+  }, [hiddenPreview, drawerSide])
   useEffect(() => {
     const paneWallpaper = previewVisible || progress ? undefined
       : drawerOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined

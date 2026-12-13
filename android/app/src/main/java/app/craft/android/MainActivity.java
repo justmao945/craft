@@ -324,12 +324,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         closeVisiblePreview(false);
     }
 
-    /** Back/plugin close destroys the App; a left swipe backgrounds it instead. */
+    /** Ends the App. Back and a left swipe return to the middle chat pane (`toChat`); the
+     *  plugin close and App removal reveal the desktop drawer instead. */
     public void closeVisiblePreview(boolean toChat) {
-        if (toChat) {
-            hideVisiblePreviewToChat();
-            return;
-        }
         if (previewHidden) {
             discardHiddenPreview();
             return;
@@ -339,7 +336,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         visiblePreview = null;
         previewHidden = false;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
-        restorePreviewDrawer = true;
+        restorePreviewDrawer = !toChat;
         chatHealth.cancel();
         backgroundHandler.removeCallbacksAndMessages(null);
         Intent intent = getIntent();
@@ -358,7 +355,18 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             restorePreviewDrawer = false;
             SystemBars.applyPageAppearance(this);
             chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
-            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-open'))", null);
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('" +
+                    (toChat ? "craft:preview-chat" : "craft:preview-open") + "'))", null);
+            if (toChat) {
+                // The swipe that started on the App can still be tracked by the chat's drawer
+                // gesture once the chat is visible; close that drawer after the release settles.
+                chatWebView.postDelayed(() -> {
+                    if (!chatDestroyed && visiblePreview == null) {
+                        chatWebView.evaluateJavascript(
+                                "window.dispatchEvent(new Event('craft:preview-chat'))", null);
+                    }
+                }, 260);
+            }
             chatWebView.requestLayout();
             chatWebView.invalidate();
             chatWebView.animate().cancel();
@@ -397,18 +405,14 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
     }
 
-    /** Swiping left keeps the App alive and shows the middle chat pane; swiping right keeps it
-     * alive and opens the desktop drawer instead. The renderer is only detached from the window,
-     * so its timers, form state and scroll position survive. */
-    private void hideVisiblePreviewToChat() {
-        hideVisiblePreview(false);
-    }
-
+    /** Swiping right keeps the App alive behind the desktop drawer: the renderer is only detached
+     *  from the window, so its timers, form state and scroll position survive, and its desktop
+     *  icon resumes the same instance. Closing that drawer back to the chat ends the App. */
     private void hideVisiblePreviewToDesktop() {
-        hideVisiblePreview(true);
+        hideVisiblePreview();
     }
 
-    private void hideVisiblePreview(boolean desktop) {
+    private void hideVisiblePreview() {
         PreviewRenderer closing = visiblePreview;
         if (closing == null || previewHidden) return;
         if (chatDestroyed) {
@@ -435,24 +439,14 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         previewBackdrop = null;
         String detail = "{\"appId\":" + JSONObject.quote(closing.appId)
                 + ",\"title\":" + JSONObject.quote(getTitle().toString()) + "}";
-        String backgroundEvent = "window.dispatchEvent(new CustomEvent('"
-                + (desktop ? "craft:preview-desktop" : "craft:preview-chat")
-                + "',{detail:" + detail + "}))";
+        String backgroundEvent = "window.dispatchEvent(new CustomEvent('craft:preview-desktop',{detail:"
+                + detail + "}))";
         chatHealth.setRecoveryAttempted(false);
         chatWebView.setVisibility(View.VISIBLE);
         chatWebView.onResume();
         SystemBars.refreshChatInsets(chatWebView);
         SystemBars.applyPageAppearance(this);
         chatWebView.evaluateJavascript(backgroundEvent, null);
-        if (!desktop) {
-            // The swipe that started on the App can still be tracked by the chat's drawer gesture
-            // once the chat is visible; close that drawer again after the release settles.
-            chatWebView.postDelayed(() -> {
-                if (!chatDestroyed && previewHidden && visiblePreview == closing) {
-                    chatWebView.evaluateJavascript(backgroundEvent, null);
-                }
-            }, 260);
-        }
         chatWebView.requestLayout();
         chatWebView.invalidate();
         chatWebView.animate().cancel();

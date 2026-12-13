@@ -26,9 +26,8 @@ const direction = (side: DrawerSide): number => side === 'left' ? 1 : -1
 
 /** Two mirrored drawers and the chat form one plane. A rightward drag opens the app drawer,
  *  a leftward drag opens development tasks; when either is open, the reverse drag closes it.
- *  A right swipe can instead resume a backgrounded App via `onRightSwipe`. Only the live
- *  offset is written directly to CSS, so a frame never waits for React. */
-export function useDrawerGesture(onReveal: () => void, onRightSwipe?: () => boolean) {
+ *  Only the live offset is written directly to CSS, so a frame never waits for React. */
+export function useDrawerGesture(onReveal: () => void) {
   const [open, setOpen] = useState<DrawerSide>()
   const [dragging, setDragging] = useState<DrawerSide>()
   const shellRef = useRef<HTMLDivElement>(null)
@@ -37,10 +36,8 @@ export function useDrawerGesture(onReveal: () => void, onRightSwipe?: () => bool
   const openRef = useRef(open)
   const drag = useRef<Drag | null>(null)
   const reveal = useRef(onReveal)
-  const rightSwipe = useRef(onRightSwipe)
   const swallowClick = useRef(false)
   useEffect(() => { reveal.current = onReveal }, [onReveal])
-  useEffect(() => { rightSwipe.current = onRightSwipe }, [onRightSwipe])
   useEffect(() => { openRef.current = open }, [open])
 
   const widthOf = (side: DrawerSide) =>
@@ -85,11 +82,6 @@ export function useDrawerGesture(onReveal: () => void, onRightSwipe?: () => bool
             return
           }
           const side = origin.side ?? (dx > 0 ? 'left' : 'right')
-          if (!origin.side && side === 'left' && rightSwipe.current?.()) {
-            // A right swipe brings a backgrounded App forward instead of opening the desktop.
-            origin.dragging = false
-            return
-          }
           const width = origin.side ? origin.width : widthOf(side)
           if (!width) {
             origin.dragging = false
