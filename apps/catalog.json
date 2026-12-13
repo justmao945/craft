@@ -150,31 +150,6 @@
           }
         }
       ]
-    },
-    {
-      "id": "schedules",
-      "icon": "AlarmClock",
-      "tone": "lavender",
-      "category": "productivity",
-      "author": "Craft",
-      "name": {
-        "zh": "定时任务",
-        "en": "Scheduled tasks"
-      },
-      "description": {
-        "zh": "查看定时任务和每次运行的结果",
-        "en": "See timed tasks and how each run went"
-      },
-      "releases": [
-        {
-          "version": "1.0.0",
-          "date": "2026-12-05",
-          "note": {
-            "zh": "首个版本",
-            "en": "First release"
-          }
-        }
-      ]
     }
   ]
 }

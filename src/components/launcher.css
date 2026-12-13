@@ -134,10 +134,10 @@ button.drawer-list-state { color: var(--accent-ink); }
 .app-actions-layer { position: absolute; z-index: 100; inset: 0; pointer-events: none; }
 .app-actions-layer::before { content: ''; position: absolute; inset: -48px; background: #10121c var(--wallpaper-desktop) center / cover; filter: blur(28px) saturate(.82); transform: scale(1.08); }
 .app-actions-backdrop { position: absolute; inset: 0; background: rgba(6, 8, 16, .34); pointer-events: auto; animation: menu-backdrop-in .18s ease both; }
-.app-context-source { position: absolute; z-index: 1; display: grid; width: 72px; justify-items: center; gap: 4px; pointer-events: none; transform-origin: center; animation: app-context-lift .18s cubic-bezier(.2, .9, .3, 1.12) both; }
-.app-context-source .app-icon-wrap { width: 72px; height: 72px; filter: drop-shadow(0 10px 16px rgba(4, 6, 14, .38)); }
-.app-context-source-name { max-width: 100px; overflow: hidden; color: #fff; font-size: 11px; line-height: 1.3; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(4, 6, 14, .6); white-space: nowrap; }
-.app-context-pencil { position: absolute; right: 2px; top: 56px; display: grid; width: 19px; height: 19px; place-items: center; border: 1.5px solid rgba(255, 255, 255, .9); border-radius: 50%; background: rgba(62, 65, 78, .92); color: #fff; box-shadow: 0 2px 7px rgba(4, 6, 14, .28); }
+.app-context-source { position: absolute; z-index: 1; display: grid; width: 48px; justify-items: center; gap: 4px; pointer-events: none; transform-origin: center; animation: app-context-lift .18s cubic-bezier(.2, .9, .3, 1.12) both; }
+.app-context-source .app-icon-wrap { width: 48px; height: 48px; filter: drop-shadow(0 8px 12px rgba(4, 6, 14, .34)); }
+.app-context-source-name { max-width: 90px; overflow: hidden; color: #fff; font-size: 10.5px; line-height: 1.25; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(4, 6, 14, .6); white-space: nowrap; }
+.app-context-pencil { position: absolute; right: -3px; top: 32px; display: grid; width: 18px; height: 18px; place-items: center; border: 1.5px solid rgba(255, 255, 255, .9); border-radius: 50%; background: rgba(62, 65, 78, .92); color: #fff; box-shadow: 0 2px 7px rgba(4, 6, 14, .28); }
 .app-context-anchor { position: absolute; display: grid; width: min(204px, calc(100vw - 16px)); gap: 8px; pointer-events: auto; }
 .app-context-anchor.above { transform: translateY(-100%); }
 .app-context-quick, .app-context-sheet, .app-context-menu { border: 0; background: rgba(28, 30, 38, .78); box-shadow: 0 14px 36px rgba(4, 6, 14, .34); backdrop-filter: blur(24px) saturate(1.2); animation: context-in .18s cubic-bezier(.2, .85, .25, 1) both; color: #f4f5f8; }

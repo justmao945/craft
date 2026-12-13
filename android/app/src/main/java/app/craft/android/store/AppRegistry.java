@@ -6,8 +6,10 @@ import app.craft.android.system.SystemAppManifest;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import org.json.JSONArray;
@@ -33,31 +35,34 @@ public final class AppRegistry {
     public List<CraftStore.AppInfo> listApps() throws IOException {
         JSONObject registry = readRegistry();
         JSONArray apps = registry.optJSONArray("apps");
+        JSONArray manifests;
+        try {
+            manifests = SystemAppManifest.all(store.context());
+        } catch (Exception e) {
+            throw new IOException("Could not read system App manifest", e);
+        }
+        Set<String> systemIds = new HashSet<>();
+        for (int i = 0; i < manifests.length(); i++) {
+            JSONObject manifest = manifests.optJSONObject(i);
+            if (manifest != null) systemIds.add(manifest.optString("id"));
+        }
         List<CraftStore.AppInfo> out = new ArrayList<>();
         boolean dated = false;
         if (apps != null) {
             for (int i = 0; i < apps.length(); i++) {
                 JSONObject entry = apps.optJSONObject(i);
                 if (entry != null) {
+                    // A system App owns its id: stale registry rows from before it shipped
+                    // system must not hide the precompiled App or make it uninstallable.
+                    if (systemIds.contains(entry.optString("id"))) continue;
                     dated |= fillDates(entry);
                     out.add(appFromEntry(entry));
                 }
             }
         }
-        try {
-            JSONArray manifests = SystemAppManifest.all(store.context());
-            for (int i = 0; i < manifests.length(); i++) {
-                JSONObject manifest = manifests.optJSONObject(i);
-                if (manifest == null) continue;
-                String id = manifest.optString("id");
-                boolean present = false;
-                for (CraftStore.AppInfo app : out) {
-                    if (id.equals(app.id)) { present = true; break; }
-                }
-                if (!present) out.add(systemApp(manifest));
-            }
-        } catch (Exception e) {
-            throw new IOException("Could not read system App manifest", e);
+        for (int i = 0; i < manifests.length(); i++) {
+            JSONObject manifest = manifests.optJSONObject(i);
+            if (manifest != null) out.add(systemApp(manifest));
         }
         if (dated) {
             StoreIo.atomicWriteString(registryFile(), registry.toString());
@@ -69,6 +74,12 @@ public final class AppRegistry {
         if (appId == null || !appId.matches(CraftStore.APP_ID_PATTERN)) {
             throw new IllegalArgumentException("Invalid app id: " + (appId == null ? "(null)" : appId));
         }
+        try {
+            JSONObject manifest = SystemAppManifest.find(store.context(), appId);
+            if (manifest != null) return systemApp(manifest);
+        } catch (Exception e) {
+            throw new IOException("Could not read system App manifest", e);
+        }
         JSONArray apps = readRegistry().optJSONArray("apps");
         if (apps != null) {
             for (int i = 0; i < apps.length(); i++) {
@@ -77,12 +88,6 @@ public final class AppRegistry {
                     return appFromEntry(entry);
                 }
             }
-        }
-        try {
-            JSONObject manifest = SystemAppManifest.find(store.context(), appId);
-            if (manifest != null) return systemApp(manifest);
-        } catch (Exception e) {
-            throw new IOException("Could not read system App manifest", e);
         }
         throw new IllegalArgumentException("Unknown app: " + appId);
     }

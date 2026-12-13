@@ -6,8 +6,8 @@ import { projectBuildOptions, projectPlugin, splitBuildOutput } from './projectC
 /**
  * Builds every App (apps/<id>/, sources at the top level) into dist/<id>.json =
  * { files, js, css } verification bundles. The app compiles the same flat sources on device.
- * dist/ is local verification output only (gitignored): the app clones this repository and
- * compiles on device. A work that does not compile fails the build.
+ * dist/ is local verification output only (gitignored). The APK bundles the catalog and
+ * compiles works on device. A work that does not compile fails the build.
  */
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const ENTRY = 'main.tsx'
@@ -28,6 +28,12 @@ async function bundleWork(id) {
     if (!(await stat(`${work}/main.tsx`)).isFile()) return
   } catch {
     return
+  }
+  try {
+    const manifest = JSON.parse(await readFile(`${work}/app.json`, 'utf8'))
+    if (manifest.system) return // precompiled by scripts/build-runtime.mjs, not an App Store work
+  } catch {
+    // No app.json: an ordinary catalog work.
   }
   // Repo layout is flat; the bundle carries the installed App's workspace paths.
   const files = await readWorkspace(work)

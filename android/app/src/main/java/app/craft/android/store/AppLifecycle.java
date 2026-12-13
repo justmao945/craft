@@ -72,6 +72,7 @@ final class AppLifecycle {
      */
     public void deleteWorkspace(String appId) throws IOException {
         CraftStore.AppInfo app = store.registry.requireApp(appId);
+        if (app.system) throw new IllegalArgumentException("System App workspace cannot be removed");
         String draftBuild = store.artifacts.pointerBuildId(appId, "draft");
         String releaseBuild = store.artifacts.pointerBuildId(appId, "release");
         if (draftBuild != null && !draftBuild.equals(releaseBuild)) {

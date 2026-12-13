@@ -221,12 +221,12 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         destroyVisiblePreview();
 
         View backdrop = new View(this);
-        backdrop.setBackgroundColor(ContextCompat.getColor(this, R.color.boot_bg));
         backdrop.setAlpha(0f);
         int previewIndex = Math.min(webViewIndex + 1, webViewParent.getChildCount());
         webViewParent.addView(backdrop, previewIndex,
                 new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         previewBackdrop = backdrop;
+        applyPreviewBackdropColor();
 
         WebView webView = new WebView(this);
         webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
@@ -385,6 +385,13 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
     }
 
+    /** The backdrop is created once per preview; a live theme change must repaint it too. */
+    private void applyPreviewBackdropColor() {
+        if (previewBackdrop != null) {
+            previewBackdrop.setBackgroundColor(ContextCompat.getColor(this, R.color.boot_bg));
+        }
+    }
+
     private void destroyChatWebView() {
         if (chatDestroyed || chatWebView == null) return;
         chatDestroyed = true;
@@ -422,6 +429,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     public void onResume() {
         super.onResume();
         chatHealth.onResume();
+        applyPreviewBackdropColor();
         if (visiblePreview != null || chatDestroyed) return;
         WebView webView = chatWebView;
         if (webView == null) return;
@@ -462,8 +470,12 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (visiblePreview != null) SystemBars.usePreviewAppearance(this);
-        else SystemBars.followTheme(this);
+        if (visiblePreview != null) {
+            SystemBars.usePreviewAppearance(this);
+            applyPreviewBackdropColor();
+        } else {
+            SystemBars.followTheme(this);
+        }
     }
 
     @Override

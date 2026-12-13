@@ -38,8 +38,8 @@ export function AppContextMenu({ row, anchor, onClose, onUninstall, t }: {
 
   return <div className="app-actions-layer">
     <div className="app-actions-backdrop" aria-hidden="true" onPointerDown={onClose} />
-    {mode === 'actions' && <div className="app-context-source" style={{ left: anchor.iconLeft - 6, top: anchor.iconTop - 6 }}>
-      <AppIcon tone={row.tone}><AppGlyph icon={row.icon} size={32} /></AppIcon>
+    {mode === 'actions' && <div className="app-context-source" style={{ left: anchor.iconLeft, top: anchor.iconTop }}>
+      <AppIcon tone={row.tone}><AppGlyph icon={row.icon} size={30} /></AppIcon>
       <span className="app-context-source-name">{row.name}</span>
       <span className="app-context-pencil" aria-hidden="true"><Pencil size={10} /></span>
     </div>}

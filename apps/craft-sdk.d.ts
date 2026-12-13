@@ -19,6 +19,9 @@ declare module '@craft/sdk' {
     nextRunAt: number
     /** 0 for a one-shot task. */
     intervalMinutes: number
+    /** User-facing recurrence, e.g. value 1 + unit days. */
+    intervalValue: number
+    intervalUnit: string
     enabled: boolean
     status: 'scheduled' | 'completed' | 'failed'
     createdAt: number

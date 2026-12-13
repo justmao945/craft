@@ -1,0 +1,7 @@
+{
+  "id": "schedules",
+  "name": { "zh": "定时任务", "en": "Scheduled tasks" },
+  "system": true,
+  "permissions": [],
+  "entry": "main.tsx"
+}

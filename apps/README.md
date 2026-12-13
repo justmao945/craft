@@ -12,10 +12,13 @@ Paths below are relative to this `apps/` directory (from the Craft root, prefix 
 ```
 catalog.json               every listed work: id, icon, tone, category, author,
                            localized name/description, releases
-<id>/                      the App's sources (see CONTRACT.md)
-craft-sdk.d.ts             the @craft/sdk storage API available to every App
-scripts/                   bundler; projectCore.mjs mirrors the host's compile core
+<id>/ the App's sources (see CONTRACT.md)
+craft-sdk.d.ts the @craft/sdk API available to every App
+scripts/ bundler; projectCore.mjs mirrors the host's compile core
 ```
+System Apps (`store/`, `settings/`, `schedules/`) also live here with an `app.json` declaring
+`"system": true`. They are precompiled by the host's `scripts/build-runtime.mjs`, are not listed
+in `catalog.json`, and cannot be uninstalled.
 
 ## Add a App
 
