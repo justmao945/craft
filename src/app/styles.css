@@ -321,8 +321,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .match small { color: var(--muted); font-size: 11px; }
 .match > svg { flex: 0 0 auto; color: var(--accent-ink); }
 /* The App left behind by a swipe: still running, one tap from the chat composer. */
-.running-app { margin: 0 2px 8px; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.running-app { display: flex; align-items: center; gap: 2px; margin: 0 2px 8px; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.running-app-main { min-width: 0; flex: 1; padding-right: 2px; }
 .running-app small { color: var(--accent-ink); }
+.running-app-close { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; margin-right: 5px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+.running-app-close:active { background: var(--soft); color: var(--ink); }
 /* Home welcome and chat suggestions */
 /* An App the chat opened, kept in the conversation as a card: its state, and a run when tapped */
 .work-card { display: flex; width: 100%; align-items: center; gap: 11px; margin: 4px 0 26px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 12px 12px 12px 13px; box-shadow: var(--shadow); text-align: left; }

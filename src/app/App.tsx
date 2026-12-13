@@ -348,7 +348,9 @@ export default function App() {
     : undefined
   const backgroundApp = backgroundPreview ? apps.find((app) => app.id === backgroundPreview.appId) : undefined
   const runningApp: RunningApp | undefined = backgroundApp
-    ? { ...appearanceOf(backgroundApp, apps), name: backgroundApp.name, resume: () => { void preview.resumePreview().catch(showError) } }
+    ? { ...appearanceOf(backgroundApp, apps), name: backgroundApp.name,
+      resume: () => { void preview.resumePreview().catch(showError) },
+      close: () => { void preview.closePreview().catch(showError) } }
     : undefined
 
   return <div ref={shellRef} className="app-shell"

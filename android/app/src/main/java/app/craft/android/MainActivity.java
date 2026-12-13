@@ -136,7 +136,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                 if (preview == null) return;
                 preview.requestAppBack(handled -> {
                     if ("true".equals(handled)) return;
-                    if (visiblePreview == preview) closeVisiblePreview();
+                    // system Back is a navigation gesture here too: keep the App alive
+                    // behind chat. Only the running-App close action destroys it.
+                    if (visiblePreview == preview) closeVisiblePreview(true);
                 });
             }
         };
