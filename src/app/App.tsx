@@ -8,7 +8,7 @@ import type { Conversation } from './conversations'
 import { useBackGesture } from './backGesture'
 import type { ActionEntry } from '../components/workViews'
 import { BootScreen, StorageGate } from '../components/Startup'
-import { Composer, type RunningApp } from '../components/Composer'
+import { Composer } from '../components/Composer'
 import { ConversationView } from '../components/Conversation'
 import { Drawer } from '../components/Drawer'
 import { DevelopmentDrawer } from '../components/DevelopmentDrawer'
@@ -64,11 +64,16 @@ export default function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
   // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
+  const resumeHiddenApp = useCallback(() => {
+    if (!backgroundPreview) return false
+    void preview.resumePreview().catch(() => {})
+    return true
+  }, [backgroundPreview])
   const { open: drawerSide, setOpen: setDrawerSide, dragging: drawerDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture(() => {
     composerRef.current?.blur()
     setPlusOpen(false)
     setOpenFolderId(undefined)
-  })
+  }, resumeHiddenApp)
   const drawerOpen = drawerSide === 'left'
   const tasksOpen = drawerSide === 'right'
   const anyDrawerOpen = drawerSide !== undefined
@@ -126,13 +131,21 @@ export default function App() {
       const detail = (event as CustomEvent<{ appId?: string; title?: string }>).detail
       if (detail?.appId) setBackgroundPreview({ appId: detail.appId, title: detail.title || detail.appId })
     }
+    const showDesktop = (event: Event) => {
+      setDrawerSide('left')
+      setPreviewVisible(false)
+      const detail = (event as CustomEvent<{ appId?: string; title?: string }>).detail
+      if (detail?.appId) setBackgroundPreview({ appId: detail.appId, title: detail.title || detail.appId })
+    }
     window.addEventListener('craft:preview-open', showDrawer)
     window.addEventListener('craft:preview-close', hidePreview)
     window.addEventListener('craft:preview-chat', showChat)
+    window.addEventListener('craft:preview-desktop', showDesktop)
     return () => {
       window.removeEventListener('craft:preview-open', showDrawer)
       window.removeEventListener('craft:preview-close', hidePreview)
       window.removeEventListener('craft:preview-chat', showChat)
+      window.removeEventListener('craft:preview-desktop', showDesktop)
     }
   }, [setDrawerSide])
   useEffect(() => {
@@ -346,13 +359,6 @@ export default function App() {
   const contextPercent = lastContextTokens && triggerTokens > 0
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
-  const backgroundApp = backgroundPreview ? apps.find((app) => app.id === backgroundPreview.appId) : undefined
-  const runningApp: RunningApp | undefined = backgroundApp
-    ? { ...appearanceOf(backgroundApp, apps), name: backgroundApp.name,
-      resume: () => { void preview.resumePreview().catch(showError) },
-      close: () => { void preview.closePreview().catch(showError) } }
-    : undefined
-
   return <div ref={shellRef} className="app-shell"
     data-left-drawer={drawerDragging === 'left' ? 'dragging' : drawerOpen ? 'open' : 'closed'}
     data-right-drawer={drawerDragging === 'right' ? 'dragging' : tasksOpen ? 'open' : 'closed'}
@@ -376,7 +382,7 @@ export default function App() {
         tips={[t('composer.tip.drawer'), t('composer.tip.create'), t('composer.tip.store'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
-        matches={quickMatches} plusEntries={plusEntries} runningApp={runningApp}
+        matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={leftDrawerRef} inert={(!drawerOpen && drawerDragging !== 'left') || progress !== undefined}

@@ -397,9 +397,18 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
     }
 
-    /** Swiping left keeps the App alive and shows the middle chat pane; the renderer is only
-     * detached from the window, so its timers, form state and scroll position survive. */
+    /** Swiping left keeps the App alive and shows the middle chat pane; swiping right keeps it
+     * alive and opens the desktop drawer instead. The renderer is only detached from the window,
+     * so its timers, form state and scroll position survive. */
     private void hideVisiblePreviewToChat() {
+        hideVisiblePreview(false);
+    }
+
+    private void hideVisiblePreviewToDesktop() {
+        hideVisiblePreview(true);
+    }
+
+    private void hideVisiblePreview(boolean desktop) {
         PreviewRenderer closing = visiblePreview;
         if (closing == null || previewHidden) return;
         if (chatDestroyed) {
@@ -426,21 +435,24 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         previewBackdrop = null;
         String detail = "{\"appId\":" + JSONObject.quote(closing.appId)
                 + ",\"title\":" + JSONObject.quote(getTitle().toString()) + "}";
-        String backgroundEvent = "window.dispatchEvent(new CustomEvent('craft:preview-chat',{detail:"
-                + detail + "}))";
+        String backgroundEvent = "window.dispatchEvent(new CustomEvent('"
+                + (desktop ? "craft:preview-desktop" : "craft:preview-chat")
+                + "',{detail:" + detail + "}))";
         chatHealth.setRecoveryAttempted(false);
         chatWebView.setVisibility(View.VISIBLE);
         chatWebView.onResume();
         SystemBars.refreshChatInsets(chatWebView);
         SystemBars.applyPageAppearance(this);
         chatWebView.evaluateJavascript(backgroundEvent, null);
-        // The swipe that started on the App can still be tracked by the chat's drawer gesture
-        // once the chat is visible; close that drawer again after the release settles.
-        chatWebView.postDelayed(() -> {
-            if (!chatDestroyed && previewHidden && visiblePreview == closing) {
-                chatWebView.evaluateJavascript(backgroundEvent, null);
-            }
-        }, 260);
+        if (!desktop) {
+            // The swipe that started on the App can still be tracked by the chat's drawer gesture
+            // once the chat is visible; close that drawer again after the release settles.
+            chatWebView.postDelayed(() -> {
+                if (!chatDestroyed && previewHidden && visiblePreview == closing) {
+                    chatWebView.evaluateJavascript(backgroundEvent, null);
+                }
+            }, 260);
+        }
         chatWebView.requestLayout();
         chatWebView.invalidate();
         chatWebView.animate().cancel();
@@ -704,14 +716,17 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                     float distance = SWIPE_DISTANCE_DP * getResources().getDisplayMetrics().density;
                     boolean chatSwipe = dx < -distance
                             && Math.abs(dx) > Math.abs(dy) * SWIPE_DIRECTION_RATIO;
+                    boolean desktopSwipe = dx > distance
+                            && Math.abs(dx) > Math.abs(dy) * SWIPE_DIRECTION_RATIO;
                     swipePointerId = MotionEvent.INVALID_POINTER_ID;
-                    if (chatSwipe) {
+                    if (chatSwipe || desktopSwipe) {
                         // Do not deliver a click to the App after the navigation gesture.
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
-                        closeVisiblePreview(true);
+                        if (chatSwipe) closeVisiblePreview(true);
+                        else hideVisiblePreviewToDesktop();
                         return true;
                     }
                 }
