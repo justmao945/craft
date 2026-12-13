@@ -26,6 +26,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.webkit.WebSettingsCompat;
 
@@ -56,6 +57,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private ViewGroup.LayoutParams webViewLayoutParams;
     private int webViewIndex;
     private volatile PreviewRenderer visiblePreview;
+    /** Full-window theme background that fades in with the preview, covering the status bar area
+     *  so the bar changes together with the App instead of only after the chat is hidden. */
+    private View previewBackdrop;
     private CraftStore store;
     private OnBackPressedCallback previewBackCallback;
     private boolean restorePreviewDrawer;
@@ -216,6 +220,14 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
         destroyVisiblePreview();
 
+        View backdrop = new View(this);
+        backdrop.setBackgroundColor(ContextCompat.getColor(this, R.color.boot_bg));
+        backdrop.setAlpha(0f);
+        int previewIndex = Math.min(webViewIndex + 1, webViewParent.getChildCount());
+        webViewParent.addView(backdrop, previewIndex,
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        previewBackdrop = backdrop;
+
         WebView webView = new WebView(this);
         webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         // The preview gets its own layout params: insetContent mutates them, and sharing the chat's
@@ -225,7 +237,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             previewLayoutParams = new ViewGroup.MarginLayoutParams(
                     (ViewGroup.MarginLayoutParams) webViewLayoutParams);
         }
-        webViewParent.addView(webView, Math.min(webViewIndex + 1, webViewParent.getChildCount()),
+        webViewParent.addView(webView, Math.min(previewIndex + 1, webViewParent.getChildCount()),
                 previewLayoutParams);
         SystemBars.insetContent(webView);
         float risePx = 36f * getResources().getDisplayMetrics().density;
@@ -242,6 +254,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                     .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .start();
         }
+        backdrop.animate()
+                .alpha(1f)
+                .setDuration(280)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
         webView.animate()
                 .alpha(1f)
                 .scaleX(1f)
@@ -298,6 +315,8 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             intent.removeExtra(EXTRA_ENVIRONMENT);
             intent.removeExtra(EXTRA_TITLE);
         }
+        View backdrop = previewBackdrop;
+        previewBackdrop = null;
         if (!chatDestroyed) {
             chatHealth.setRecoveryAttempted(false);
             chatWebView.setVisibility(View.VISIBLE);
@@ -319,6 +338,15 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                     .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .start();
             chatHealth.schedule();
+            if (backdrop != null) {
+                backdrop.animate().cancel();
+                backdrop.animate()
+                        .alpha(0f)
+                        .setDuration(200)
+                        .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                        .withEndAction(() -> removePreviewBackdrop(backdrop))
+                        .start();
+            }
             closing.webView.animate().cancel();
             closing.webView.bringToFront();
             closing.webView.animate()
@@ -330,6 +358,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                     .withEndAction(closing::destroy)
                     .start();
         } else {
+            removePreviewBackdrop(backdrop);
             closing.destroy();
             if (!isFinishing() && !isDestroyed()) recreate();
         }
@@ -339,9 +368,20 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         PreviewRenderer renderer = visiblePreview;
         visiblePreview = null;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
+        View backdrop = previewBackdrop;
+        previewBackdrop = null;
+        removePreviewBackdrop(backdrop);
         if (renderer != null) {
             renderer.webView.animate().cancel();
             renderer.destroy();
+        }
+    }
+
+    private static void removePreviewBackdrop(View backdrop) {
+        if (backdrop == null) return;
+        backdrop.animate().cancel();
+        if (backdrop.getParent() instanceof ViewGroup) {
+            ((ViewGroup) backdrop.getParent()).removeView(backdrop);
         }
     }
 
