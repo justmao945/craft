@@ -2,57 +2,58 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react'
 import type { TouchEvent as ReactTouchEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { appSettings } from '../native'
-import { DESKTOP_LAYOUT_KEY, dropDesktopEntry, insertDesktopEntry, moveDesktopToSlot } from '../appDesktop'
-import type { DesktopEntry, DesktopInsertPosition } from '../appDesktop'
-import { contextMenuAnchor, findDropCell, pointInside } from '../desktopGeometry'
-import type { DropCell, EntryKind, MenuAnchor } from '../desktopGeometry'
+import { DESKTOP_LAYOUT_KEY, dropDesktopEntry, insertDesktopEntry, moveDesktopToSlot, reorderFolderApp } from '../appDesktop'
+import type { DesktopEntry } from '../appDesktop'
+import { contextMenuAnchor, resolveDesktopIntent } from '../desktopGeometry'
+import type { DesktopDragIntent, DropCell, EntryKind, MenuAnchor } from '../desktopGeometry'
 import type { DrawerRow } from './Drawer'
 
-const MERGE_DWELL_MS = 420
-const LIFT_HOLD_MS = 240
-const LONG_PRESS_MS = 640
-/** A held finger jittering less than this is not a move. */
+const LIFT_HOLD_MS = 220
+const LONG_PRESS_MS = 600
 const MOVE_SLOP = 8
-/** Auto-scroll begins this close to an edge and steps at most this many pixels per frame. */
+const MENU_DRAG_SLOP = 12
 const SCROLL_EDGE = 78
 const SCROLL_MAX_STEP = 13
 
-interface ActiveDrag {
-  pointerId: number
+type DragPhase = 'pressing' | 'lifted' | 'menu' | 'dragging'
+
+export type DragIntent = DesktopDragIntent
+export interface DragView {
+  phase: DragPhase
+  active: boolean
   sourceId: string
   sourceKind: EntryKind
+  fromFolder: boolean
+  outside: boolean
+  intent: DragIntent
+}
+
+interface Session {
+  pointerId: number
+  phase: DragPhase
+  sourceId: string
+  sourceKind: EntryKind
+  fromFolder: boolean
+  folderId?: string
   startX: number
   startY: number
   x: number
   y: number
-  /** Offset from the finger to the icon's visual centre, so lifting never makes the icon jump. */
   grabX: number
   grabY: number
   originLeft: number
   originTop: number
-  scrollEl?: HTMLElement
-  scrollTop: number
-  autoScrollFrame?: number
-  targetId?: string
-  targetSlot?: number
-  insertPosition?: DesktopInsertPosition
-  /** A centre drop swaps unless merge dwell completed; it never moves the target during the gesture. */
-  merge: boolean
-  mergeReady: boolean
-  aimKey?: string
-  dragTimer?: number
-  dwellTimer?: number
-  menuTimer?: number
-  moved: boolean
-  menuShown: boolean
-  fromFolder: boolean
-  /** The pointer has left the folder sheet, which fades to reveal the desktop behind it. */
   outside: boolean
-  active: boolean
+  intent: DragIntent
+  aimKey: string
+  scrollEl?: HTMLElement
+  autoScrollFrame?: number
+  liftTimer?: number
+  menuTimer?: number
   element: HTMLElement
   baseEntries: DesktopEntry[]
-  previewEntries: DesktopEntry[]
   cells: DropCell[]
+  folderCells: DropCell[]
 }
 
 interface UseDesktopDragOptions {
@@ -70,181 +71,313 @@ interface UseDesktopDragOptions {
   swallowNextClick: () => void
 }
 
-/** Phone-style icon drag: a 240ms lift, instant tracking, live swap previews, edge scroll and a separate menu hold. */
+function toView(session: Session): DragView {
+  return {
+    phase: session.phase,
+    active: session.phase === 'lifted' || session.phase === 'dragging',
+    sourceId: session.sourceId,
+    sourceKind: session.sourceKind,
+    fromFolder: session.fromFolder,
+    outside: session.outside,
+    intent: session.intent,
+  }
+}
+
+function intentKey(intent: DragIntent, outside: boolean): string {
+  switch (intent.kind) {
+    case 'none': return outside ? 'outside:none' : 'none'
+    case 'folder-reorder': return `folder:${intent.targetId}:${intent.position}`
+    case 'desktop-slot': return `slot:${intent.slot}`
+    case 'desktop-insert': return `insert:${intent.targetId}:${intent.position}`
+    case 'desktop-merge': return `merge:${intent.targetId}`
+    case 'desktop-swap': return `swap:${intent.targetId}`
+  }
+}
+
+/** Deterministic finite-state machine for launcher icon gestures:
+ *  pressing -> lifted -> dragging (or menu -> dragging on move).
+ *  Every drop target resolves to one mutually exclusive DragIntent with no live desktop reflow. */
 export function useDesktopDrag({
   entries, setEntries, entriesRef, rows, query, openFolderId, drawerRef, gridRef, folderRef, setActions, onOpenFolder, swallowNextClick,
 }: UseDesktopDragOptions) {
-  const [drag, setDrag] = useState<ActiveDrag>()
+  const [drag, setDrag] = useState<DragView>()
   const rowsRef = useRef(rows)
-  const pending = useRef<ActiveDrag | undefined>(undefined)
+  const openFolderRef = useRef(openFolderId)
+  const sessionRef = useRef<Session | undefined>(undefined)
   const ghostRef = useRef<HTMLDivElement>(null)
   const flipRects = useRef<Map<string, DOMRect> | null>(null)
   const moveRef = useRef<(pointerId: number, x: number, y: number, kind: string) => void>(() => {})
   const finishRef = useRef<(pointerId: number, x: number, y: number, cancelled?: boolean) => void>(() => {})
 
   useEffect(() => { rowsRef.current = rows }, [rows])
+  useEffect(() => { openFolderRef.current = openFolderId }, [openFolderId])
 
-  /** Snapshot visible tile positions before a preview reorder, so every icon can glide to its new slot. */
   const captureTiles = () => {
-    const grid = gridRef.current
-    if (!grid) return
     const rects = new Map<string, DOMRect>()
-    for (const child of Array.from(grid.children) as HTMLElement[]) {
-      const id = child.dataset.desktopEntry
-      if (!id) continue
-      rects.set(id, child.getBoundingClientRect())
-      child.getAnimations().forEach((animation) => animation.cancel())
+    const scan = (container: Element | null | undefined, attr: 'desktopEntry' | 'folderMember', prefix: string) => {
+      if (!container) return
+      for (const child of Array.from(container.children) as HTMLElement[]) {
+        const id = child.dataset[attr]
+        if (!id) continue
+        rects.set(`${prefix}:${id}`, child.getBoundingClientRect())
+        child.getAnimations().forEach((animation) => animation.cancel())
+      }
     }
+    scan(gridRef.current, 'desktopEntry', 'd')
+    scan(folderRef.current?.querySelector('.folder-members'), 'folderMember', 'f')
     flipRects.current = rects
   }
 
-  const preview = (next: DesktopEntry[]) => {
+  const settleAllTiles = () => {
+    for (const container of [gridRef.current, folderRef.current?.querySelector('.folder-members')]) {
+      if (!container) continue
+      for (const child of Array.from(container.children) as HTMLElement[]) {
+        child.getAnimations().forEach((animation) => {
+          try { animation.finish() } catch { animation.cancel() }
+        })
+      }
+    }
+  }
+
+  const previewLayout = (next: DesktopEntry[]) => {
     if (next === entriesRef.current) return
     captureTiles()
     entriesRef.current = next
     setEntries(next)
   }
 
-  /** Drops are final: never leave a paused WAAPI reflow holding tiles away from their slots. */
-  const settleTiles = () => {
-    const grid = gridRef.current
-    if (!grid) return
-    for (const child of Array.from(grid.children) as HTMLElement[]) {
-      child.getAnimations().forEach((animation) => {
-        try { animation.finish() } catch { animation.cancel() }
-      })
-    }
-  }
-
   const commit = (next: DesktopEntry[]) => {
-    if (next !== entriesRef.current) captureTiles()
     entriesRef.current = next
     setEntries(next)
     void appSettings.set(DESKTOP_LAYOUT_KEY, next).catch(() => {})
   }
 
-  const clearDrag = (restore = false) => {
-    const current = pending.current
-    if (current?.autoScrollFrame !== undefined) window.cancelAnimationFrame(current.autoScrollFrame)
-    if (current?.dragTimer !== undefined) window.clearTimeout(current.dragTimer)
-    if (current?.dwellTimer !== undefined) window.clearTimeout(current.dwellTimer)
-    if (current?.menuTimer !== undefined) window.clearTimeout(current.menuTimer)
-    if (restore && current?.active) preview(current.baseEntries)
-    pending.current = undefined
+  const stopTimers = (session: Session | undefined) => {
+    if (!session) return
+    if (session.autoScrollFrame !== undefined) window.cancelAnimationFrame(session.autoScrollFrame)
+    if (session.liftTimer !== undefined) window.clearTimeout(session.liftTimer)
+    if (session.menuTimer !== undefined) window.clearTimeout(session.menuTimer)
+    session.autoScrollFrame = undefined
+    session.liftTimer = undefined
+    session.menuTimer = undefined
+  }
+
+  const clearSession = (restore = false) => {
+    const session = sessionRef.current
+    stopTimers(session)
+    if (restore && session && (session.phase === 'lifted' || session.phase === 'dragging')) {
+      if (entriesRef.current !== session.baseEntries) {
+        entriesRef.current = session.baseEntries
+        setEntries(session.baseEntries)
+      }
+    }
+    sessionRef.current = undefined
     setDrag(undefined)
   }
 
-  useEffect(() => () => {
-    const current = pending.current
-    if (current?.autoScrollFrame !== undefined) window.cancelAnimationFrame(current.autoScrollFrame)
-    if (current?.dragTimer !== undefined) window.clearTimeout(current.dragTimer)
-    if (current?.dwellTimer !== undefined) window.clearTimeout(current.dwellTimer)
-    if (current?.menuTimer !== undefined) window.clearTimeout(current.menuTimer)
-  }, [])
+  useEffect(() => () => stopTimers(sessionRef.current), [])
 
-  // Chrome decides when a touch starts whether its moves may be cancelled, and cancels the pointer as
-  // soon as a vertical pan begins. The listeners must exist before the gesture, not when it activates.
   useLayoutEffect(() => {
     const targets = [gridRef.current, folderRef.current]
-    const shield = (event: TouchEvent) => { if (pending.current?.active) event.preventDefault() }
+    const shield = (event: TouchEvent) => {
+      const phase = sessionRef.current?.phase
+      if (phase === 'lifted' || phase === 'dragging' || phase === 'menu') event.preventDefault()
+    }
     for (const element of targets) element?.addEventListener('touchmove', shield, { passive: false })
     return () => { for (const element of targets) element?.removeEventListener('touchmove', shield) }
   }, [openFolderId, gridRef, folderRef])
 
   const paintGhost = () => {
-    const current = pending.current
+    const session = sessionRef.current
     const ghost = ghostRef.current
-    if (!current || !ghost) return
-    const scale = current.mergeReady && current.merge ? .78 : 1.16
-    ghost.style.transform = `translate3d(${current.x - current.grabX - current.originLeft}px, ${current.y - current.grabY - current.originTop}px, 0) translate(-50%, -50%) scale(${scale})`
+    if (!session || !ghost) return
+    const scale = session.intent.kind === 'desktop-merge' ? .82 : 1.12
+    ghost.style.transform = `translate3d(${session.x - session.grabX - session.originLeft}px, ${session.y - session.grabY - session.originTop}px, 0) translate(-50%, -50%) scale(${scale})`
   }
-  const updateGhost = () => { paintGhost() }
-  useLayoutEffect(() => { paintGhost() }, [drag?.active])
+  useLayoutEffect(() => { paintGhost() }, [drag?.active, drag?.intent.kind])
 
-  // A live preview is committed before paint, then each moved tile animates from its previous
-  // on-screen position. WAAPI leaves no inline styles, so no offset survives the gesture.
   useLayoutEffect(() => {
     const before = flipRects.current
     flipRects.current = null
-    const grid = gridRef.current
-    if (!before || !grid) return
-    for (const child of Array.from(grid.children) as HTMLElement[]) {
-      const id = child.dataset.desktopEntry
-      const previous = id ? before.get(id) : undefined
-      if (!previous) continue
-      const now = child.getBoundingClientRect()
-      const dx = previous.left - now.left
-      const dy = previous.top - now.top
-      if (Math.abs(dx) < .5 && Math.abs(dy) < .5) continue
-      child.animate([
-        { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-        { transform: 'translate3d(0, 0, 0)' },
-      ], { duration: 190, easing: 'cubic-bezier(.2, .85, .25, 1)' })
+    if (!before) return
+    const animate = (container: Element | null | undefined, attr: 'desktopEntry' | 'folderMember', prefix: string) => {
+      if (!container) return
+      for (const child of Array.from(container.children) as HTMLElement[]) {
+        const id = child.dataset[attr]
+        const previous = id ? before.get(`${prefix}:${id}`) : undefined
+        if (!previous) continue
+        const now = child.getBoundingClientRect()
+        const dx = previous.left - now.left
+        const dy = previous.top - now.top
+        if (Math.abs(dx) < .5 && Math.abs(dy) < .5) continue
+        child.animate([
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ], { duration: 180, easing: 'cubic-bezier(.2, .85, .25, 1)' })
+      }
     }
-  }, [entries, gridRef])
+    animate(gridRef.current, 'desktopEntry', 'd')
+    animate(folderRef.current?.querySelector('.folder-members'), 'folderMember', 'f')
+  }, [entries, gridRef, folderRef])
 
-  const activate = (current: ActiveDrag) => {
-    if (pending.current !== current) return
-    if (current.dragTimer !== undefined) window.clearTimeout(current.dragTimer)
-    current.dragTimer = undefined
-    current.active = true
-    // Cell geometry and identities stay fixed for the whole gesture. Live insertion can then move
-    // icons without making the hit target jump away from under the finger.
-    current.cells = Array.from(gridRef.current?.children ?? []).flatMap((child) => {
+  const captureGeometry = (session: Session) => {
+    session.cells = Array.from(gridRef.current?.children ?? []).flatMap((child) => {
       const element = child as HTMLElement
       if (element.dataset.desktopSlot === undefined) return []
       const rect = element.getBoundingClientRect()
-      return [{ id: element.dataset.desktopEntry, kind: element.dataset.desktopKind as EntryKind | undefined,
-        slot: Number(element.dataset.desktopSlot), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }]
+      return [{
+        id: element.dataset.desktopEntry,
+        kind: element.dataset.desktopKind as EntryKind | undefined,
+        slot: Number(element.dataset.desktopSlot),
+        left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+      }]
     })
-    current.scrollEl = gridRef.current?.closest<HTMLElement>('.drawer-works') ?? undefined
-    current.scrollTop = current.scrollEl?.scrollTop ?? 0
-    setDrag({ ...current })
-    startAutoScroll(current)
-    navigator.vibrate?.(8)
+    session.folderId = session.fromFolder ? openFolderRef.current : undefined
+    session.folderCells = session.fromFolder
+      ? Array.from(folderRef.current?.querySelector('.folder-members')?.children ?? []).flatMap((child, index) => {
+        const element = child as HTMLElement
+        const id = element.dataset.folderMember
+        if (!id) return []
+        const rect = element.getBoundingClientRect()
+        return [{ id, kind: 'app' as EntryKind, slot: index, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }]
+      })
+      : []
+    session.scrollEl = gridRef.current?.closest<HTMLElement>('.drawer-works') ?? undefined
+  }
+
+  const resolveIntent = (session: Session, x: number, y: number): { outside: boolean; intent: DragIntent } => {
+    const members = folderRef.current?.querySelector<HTMLElement>('.folder-members')?.getBoundingClientRect()
+    const { exitedFolder, intent } = resolveDesktopIntent({
+      sourceId: session.sourceId,
+      sourceKind: session.sourceKind,
+      fromFolder: session.fromFolder,
+      exitedFolder: session.outside,
+      prevIntent: session.intent,
+      folderId: session.folderId,
+      folderRect: members,
+      folderCells: session.folderCells,
+      desktopCells: session.cells,
+      desktopTop: gridRef.current?.getBoundingClientRect().top ?? 0,
+      x,
+      y,
+    })
+    return { outside: exitedFolder, intent }
+  }
+
+  const applyAim = (session: Session, x: number, y: number): boolean => {
+    const { outside, intent } = resolveIntent(session, x, y)
+    const key = intentKey(intent, outside)
+    if (key === session.aimKey) return false
+    session.aimKey = key
+    session.outside = outside
+    session.intent = intent
+    if (intent.kind === 'folder-reorder') {
+      previewLayout(reorderFolderApp(session.baseEntries, intent.folderId, session.sourceId, intent.targetId, intent.position))
+    } else if (intent.kind === 'desktop-insert' && (!session.fromFolder || outside)) {
+      previewLayout(insertDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, intent.position))
+    } else if (intent.kind === 'desktop-swap' && (!session.fromFolder || outside)) {
+      previewLayout(dropDesktopEntry(session.baseEntries, session.sourceId, intent.targetId, false))
+    } else if (entriesRef.current !== session.baseEntries) {
+      previewLayout(session.baseEntries)
+    }
+    if (intent.kind === 'desktop-merge') navigator.vibrate?.(10)
+    return true
+  }
+
+  const startAutoScroll = (session: Session) => {
+    if (session.autoScrollFrame !== undefined) window.cancelAnimationFrame(session.autoScrollFrame)
+    const tick = () => {
+      if (sessionRef.current !== session || session.phase !== 'dragging') return
+      const view = session.scrollEl
+      if (view && (!session.fromFolder || session.outside)) {
+        const rect = view.getBoundingClientRect()
+        const edge = Math.min(SCROLL_EDGE, rect.height / 3)
+        const speed = session.y < rect.top + edge
+          ? -Math.ceil(((rect.top + edge - session.y) / edge) * SCROLL_MAX_STEP)
+          : session.y > rect.bottom - edge
+            ? Math.ceil(((session.y - (rect.bottom - edge)) / edge) * SCROLL_MAX_STEP)
+            : 0
+        if (speed !== 0) {
+          const before = view.scrollTop
+          view.scrollTop = before + speed
+          const delta = view.scrollTop - before
+          if (delta !== 0) {
+            session.cells = session.cells.map((cell) => ({ ...cell, top: cell.top - delta, bottom: cell.bottom - delta }))
+            if (applyAim(session, session.x, session.y)) setDrag(toView(session))
+          }
+        }
+      }
+      session.autoScrollFrame = window.requestAnimationFrame(tick)
+    }
+    session.autoScrollFrame = window.requestAnimationFrame(tick)
+  }
+
+  const enterDragging = (session: Session) => {
+    if (session.liftTimer !== undefined) { window.clearTimeout(session.liftTimer); session.liftTimer = undefined }
+    if (session.menuTimer !== undefined) { window.clearTimeout(session.menuTimer); session.menuTimer = undefined }
+    if (session.phase === 'menu') setActions(undefined)
+    if (!session.cells.length) captureGeometry(session)
+    session.phase = 'dragging'
+    applyAim(session, session.x, session.y)
+    setDrag(toView(session))
+    paintGhost()
+    startAutoScroll(session)
   }
 
   const shieldDrawerTouch = (event: ReactTouchEvent<HTMLButtonElement>) => {
-    if (pending.current?.active) event.stopPropagation()
+    const phase = sessionRef.current?.phase
+    if (phase === 'lifted' || phase === 'dragging' || phase === 'menu') event.stopPropagation()
   }
 
   const start = (event: ReactPointerEvent<HTMLButtonElement>, entry: { id: string; kind: EntryKind }, fromFolder = false) => {
     if (query || event.button !== 0 || !entry) return
     const drawer = drawerRef.current?.getBoundingClientRect()
-    const baseEntries = entriesRef.current
     const icon = event.currentTarget.querySelector<HTMLElement>('.app-icon-wrap')
     const iconRect = icon?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect()
-    const current: ActiveDrag = {
-      pointerId: event.pointerId, sourceId: entry.id, sourceKind: entry.kind,
-      startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+    const session: Session = {
+      pointerId: event.pointerId,
+      phase: 'pressing',
+      sourceId: entry.id,
+      sourceKind: entry.kind,
+      fromFolder,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
       grabX: event.clientX - iconRect.left - iconRect.width / 2,
       grabY: event.clientY - iconRect.top - iconRect.height / 2,
-      originLeft: drawer?.left ?? 0, originTop: drawer?.top ?? 0,
-      scrollTop: 0,
-      merge: false, mergeReady: false, moved: false, menuShown: false, fromFolder, outside: false, active: false,
-      element: event.currentTarget, baseEntries, previewEntries: baseEntries, cells: [],
+      originLeft: drawer?.left ?? 0,
+      originTop: drawer?.top ?? 0,
+      outside: false,
+      intent: { kind: 'none' },
+      aimKey: 'none',
+      element: event.currentTarget,
+      baseEntries: entriesRef.current,
+      cells: [],
+      folderCells: [],
     }
-    pending.current = current
+    sessionRef.current = session
+
     if (event.pointerType !== 'mouse') {
-      current.dragTimer = window.setTimeout(() => {
-        current.dragTimer = undefined
-        if (pending.current !== current || current.menuShown) return
-        activate(current)
-        aim(current, current.x, current.y)
-        updateGhost()
+      session.liftTimer = window.setTimeout(() => {
+        session.liftTimer = undefined
+        if (sessionRef.current !== session || session.phase !== 'pressing') return
+        captureGeometry(session)
+        session.phase = 'lifted'
+        setDrag(toView(session))
+        paintGhost()
+        navigator.vibrate?.(8)
       }, LIFT_HOLD_MS)
+
       if (rowsRef.current.some((row) => row.id === entry.id)) {
-        current.menuTimer = window.setTimeout(() => {
-          if (pending.current !== current || current.moved) return
-          const rect = current.element.getBoundingClientRect()
-          const drawer = drawerRef.current?.getBoundingClientRect()
-          const anchor = drawer ? contextMenuAnchor(rect, drawer) : undefined
+        session.menuTimer = window.setTimeout(() => {
+          session.menuTimer = undefined
+          if (sessionRef.current !== session || (session.phase !== 'pressing' && session.phase !== 'lifted')) return
+          const rect = session.element.getBoundingClientRect()
+          const host = drawerRef.current?.getBoundingClientRect()
+          const anchor = host ? contextMenuAnchor(rect, host) : undefined
           if (!anchor) return
-          current.active = false
-          current.menuShown = true
-          current.menuTimer = undefined
-          if (current.autoScrollFrame !== undefined) window.cancelAnimationFrame(current.autoScrollFrame)
-          preview(current.baseEntries)
+          session.phase = 'menu'
           setDrag(undefined)
           setActions({ id: entry.id, anchor })
           onOpenFolder(undefined)
@@ -254,147 +387,77 @@ export function useDesktopDrag({
     }
   }
 
-  /** Resolves a stable drop target and stages its visible result. Nothing is persisted until release. */
-  const aim = (current: ActiveDrag, x: number, y: number) => {
-    const target = findDropCell(current.cells, gridRef.current?.getBoundingClientRect().top ?? 0, x, y)
-    const targetId = target?.id !== current.sourceId ? target?.id : undefined
-    const targetKind = targetId ? target?.kind : undefined
-    const members = folderRef.current?.querySelector<HTMLElement>('.folder-members')?.getBoundingClientRect()
-    const inside = current.fromFolder && pointInside(members, x, y)
-    current.targetId = undefined
-    current.targetSlot = undefined
-    current.insertPosition = undefined
-    current.merge = false
-    current.outside = current.fromFolder && !inside
-    if (!inside && targetId && target && targetKind) {
-      const centre = (target.left + target.right) / 2
-      const central = Math.abs(x - centre) <= (target.right - target.left) * .32
-      current.targetId = targetId
-      current.merge = central && current.sourceKind === 'app' && (targetKind === 'app' || targetKind === 'folder')
-      if (!central) current.insertPosition = x < centre ? 'before' : 'after'
-    } else if (!inside && target) {
-      current.targetSlot = target.slot
-    }
-    const key = inside ? 'inside' : current.targetId
-      ? `${current.targetId}:${current.insertPosition ?? 'centre'}`
-      : current.targetSlot !== undefined ? `slot:${current.targetSlot}` : 'outside'
-    if (key === current.aimKey) return
-    if (current.dwellTimer !== undefined) window.clearTimeout(current.dwellTimer)
-    current.aimKey = key
-    current.mergeReady = current.merge && targetKind === 'folder'
-    const swapPreview = !current.fromFolder && current.targetId && !current.insertPosition && !current.mergeReady
-    current.previewEntries = current.fromFolder ? current.baseEntries
-      : current.insertPosition && current.targetId
-        ? insertDesktopEntry(current.baseEntries, current.sourceId, current.targetId, current.insertPosition)
-        : current.targetSlot !== undefined
-          ? moveDesktopToSlot(current.baseEntries, current.sourceId, current.targetSlot)
-          : swapPreview
-            ? dropDesktopEntry(current.baseEntries, current.sourceId, current.targetId!, false)
-            : current.baseEntries
-    preview(current.previewEntries)
-    if (current.merge && targetKind === 'app') {
-      current.dwellTimer = window.setTimeout(() => {
-        if (pending.current !== current || current.aimKey !== key || !current.merge) return
-        current.mergeReady = true
-        current.previewEntries = current.baseEntries
-        preview(current.baseEntries)
-        updateGhost()
-        setDrag({ ...current })
-        navigator.vibrate?.(12)
-      }, MERGE_DWELL_MS)
-    }
-  }
-
-  /** Drag near the visible edge to walk the installed-app list while the icon stays under the finger. */
-  const startAutoScroll = (current: ActiveDrag) => {
-    if (current.autoScrollFrame !== undefined) window.cancelAnimationFrame(current.autoScrollFrame)
-    const tick = () => {
-      if (pending.current !== current || !current.active || current.menuShown) return
-      const view = current.scrollEl
-      if (view) {
-        const rect = view.getBoundingClientRect()
-        const edge = Math.min(SCROLL_EDGE, rect.height / 3)
-        const speed = current.y < rect.top + edge
-          ? -Math.ceil(((rect.top + edge - current.y) / edge) * SCROLL_MAX_STEP)
-          : current.y > rect.bottom - edge
-            ? Math.ceil(((current.y - (rect.bottom - edge)) / edge) * SCROLL_MAX_STEP)
-            : 0
-        if (speed !== 0) {
-          const before = view.scrollTop
-          view.scrollTop = before + speed
-          const delta = view.scrollTop - before
-          if (delta !== 0) {
-            current.scrollTop = view.scrollTop
-            current.cells = current.cells.map((cell) => ({ ...cell, top: cell.top - delta, bottom: cell.bottom - delta }))
-            const previousTarget = current.targetId
-            const previousMergeReady = current.mergeReady
-            const previousOutside = current.outside
-            const previousAim = current.aimKey
-            aim(current, current.x, current.y)
-            if (current.aimKey !== previousAim) current.moved = true
-            if (current.targetId !== previousTarget || current.mergeReady !== previousMergeReady || current.outside !== previousOutside) {
-              setDrag({ ...current })
-            }
-          }
-        }
-      }
-      current.autoScrollFrame = window.requestAnimationFrame(tick)
-    }
-    current.autoScrollFrame = window.requestAnimationFrame(tick)
-  }
-
   const movePointer = (pointerId: number, clientX: number, clientY: number, pointerType: string) => {
-    const current = pending.current
-    if (!current || current.pointerId !== pointerId || current.menuShown) return
-    current.x = clientX
-    current.y = clientY
-    const distance = Math.hypot(clientX - current.startX, clientY - current.startY)
-    if (distance > MOVE_SLOP) {
-      current.moved = true
-      if (current.menuTimer !== undefined) window.clearTimeout(current.menuTimer)
+    const session = sessionRef.current
+    if (!session || session.pointerId !== pointerId) return
+    session.x = clientX
+    session.y = clientY
+    const distance = Math.hypot(clientX - session.startX, clientY - session.startY)
+
+    if (session.phase === 'pressing') {
+      if (pointerType === 'mouse' && distance > 4) {
+        enterDragging(session)
+      } else if (distance > MOVE_SLOP) {
+        clearSession(false)
+      }
+      return
     }
-    if (!current.active) {
-      if (pointerType !== 'mouse' || distance <= 4) return
-      activate(current)
+
+    if (session.phase === 'lifted') {
+      if (distance > MOVE_SLOP) enterDragging(session)
+      return
     }
-    const previousTarget = current.targetId
-    const previousMergeReady = current.mergeReady
-    const previousOutside = current.outside
-    aim(current, clientX, clientY)
-    updateGhost()
-    // Empty cells and folder-internal aiming need only the direct ghost/frame writes.
-    if (current.targetId !== previousTarget || current.mergeReady !== previousMergeReady || current.outside !== previousOutside) setDrag({ ...current })
+
+    if (session.phase === 'menu') {
+      if (distance > MENU_DRAG_SLOP) {
+        session.fromFolder = false
+        session.folderId = undefined
+        enterDragging(session)
+      }
+      return
+    }
+
+    // phase === 'dragging'
+    const changed = applyAim(session, clientX, clientY)
+    paintGhost()
+    if (changed) setDrag(toView(session))
   }
 
   const finish = (pointerId: number, clientX: number, clientY: number, cancelled = false) => {
-    const current = pending.current
-    if (!current || current.pointerId !== pointerId) return
-    if (current.menuShown) {
+    const session = sessionRef.current
+    if (!session || session.pointerId !== pointerId) return
+
+    if (session.phase === 'menu') {
       swallowNextClick()
-      clearDrag()
+      clearSession(false)
       return
     }
-    if (current.moved || current.active) swallowNextClick()
-    if (!cancelled && current.active) {
-      // Browsers may merge the last moves into the release, so the drop is resolved from its final position.
-      aim(current, clientX, clientY)
-      if (Math.hypot(clientX - current.startX, clientY - current.startY) > MOVE_SLOP) {
-        let next = current.insertPosition && current.targetId
-          ? insertDesktopEntry(current.baseEntries, current.sourceId, current.targetId, current.insertPosition)
-          : current.targetSlot !== undefined
-            ? moveDesktopToSlot(current.baseEntries, current.sourceId, current.targetSlot)
-            : current.baseEntries
-        if (current.targetId && !current.insertPosition) {
-          next = dropDesktopEntry(current.baseEntries, current.sourceId, current.targetId, current.merge && current.mergeReady)
-        }
-        commit(next)
-        navigator.vibrate?.(7)
+
+    if (session.phase === 'lifted' || session.phase === 'dragging') swallowNextClick()
+
+    const shouldCloseFolder = !cancelled && session.phase === 'dragging' && session.fromFolder && session.outside
+    if (!cancelled && session.phase === 'dragging') {
+      applyAim(session, clientX, clientY)
+      const { intent, baseEntries, sourceId } = session
+      let next = baseEntries
+      if (intent.kind === 'folder-reorder') {
+        next = reorderFolderApp(baseEntries, intent.folderId, sourceId, intent.targetId, intent.position)
+      } else if (intent.kind === 'desktop-slot') {
+        next = moveDesktopToSlot(baseEntries, sourceId, intent.slot)
+      } else if (intent.kind === 'desktop-insert') {
+        next = insertDesktopEntry(baseEntries, sourceId, intent.targetId, intent.position)
+      } else if (intent.kind === 'desktop-merge') {
+        next = dropDesktopEntry(baseEntries, sourceId, intent.targetId, true)
+      } else if (intent.kind === 'desktop-swap') {
+        next = dropDesktopEntry(baseEntries, sourceId, intent.targetId, false)
       }
+      commit(next)
+      if (next !== baseEntries) navigator.vibrate?.(7)
     }
-    clearDrag(cancelled)
-    window.setTimeout(settleTiles, 0)
-    // A member released inside its sheet stays in the folder; one dragged out of it closes the folder.
-    if (!cancelled && current.active && current.fromFolder && current.outside) onOpenFolder(undefined)
+
+    clearSession(cancelled)
+    window.setTimeout(settleAllTiles, 0)
+    if (shouldCloseFolder) onOpenFolder(undefined)
   }
 
   useEffect(() => {
@@ -404,7 +467,8 @@ export function useDesktopDrag({
 
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
-      if (pending.current?.active) event.preventDefault()
+      const phase = sessionRef.current?.phase
+      if (phase === 'lifted' || phase === 'dragging' || phase === 'menu') event.preventDefault()
       moveRef.current(event.pointerId, event.clientX, event.clientY, event.pointerType)
     }
     const onUp = (event: PointerEvent) => finishRef.current(event.pointerId, event.clientX, event.clientY)

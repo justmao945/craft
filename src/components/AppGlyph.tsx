@@ -19,8 +19,8 @@ function Gear() {
 export type AppGlyphIcon = LucideIcon | string
 
 /** Custom launcher glyphs: rounded solid geometry on one 32px grid, with restrained tonal layers. */
-export function AppGlyph({ icon: Icon, size = 26 }: { icon: AppGlyphIcon; size?: number }) {
-  if (typeof Icon === 'string') return <span className="app-monogram" style={{ fontSize: size }} aria-hidden="true">{Icon}</span>
+export function AppGlyph({ icon: Icon, size = 28 }: { icon: AppGlyphIcon; size?: number }) {
+  if (typeof Icon === 'string') return <span className="app-monogram" style={{ fontSize: Math.round(size * .92) }} aria-hidden="true">{Icon}</span>
   const kind = kinds.get(Icon)
   if (!kind) return <Icon size={size} strokeWidth={2.35} />
   return <svg className="app-glyph" width={size} height={size} viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">

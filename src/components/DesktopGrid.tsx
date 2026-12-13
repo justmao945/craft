@@ -124,24 +124,22 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
   useBackGesture(actions !== undefined, () => setActions(undefined))
   const appTile = (row: DrawerRow, insideFolder = false, slot?: number) => {
     const active = drag?.active && drag.sourceId === row.id
-    const target = drag?.active && drag.targetId === row.id
-    // A centre swap moves the target away; only an edge insertion or folder merge needs a target state.
-    const showTarget = !!(target && (drag?.insertPosition || (drag?.mergeReady && drag?.merge)))
-    // The dwell preview shows exactly what a release would create: a folder of target and dragged app.
-    const merging = !!(target && drag?.mergeReady && sourceMember && drag.sourceKind === 'app')
+    const merging = !!(drag?.active && drag.intent.kind === 'desktop-merge' && drag.intent.targetId === row.id && sourceMember && drag.sourceKind === 'app')
+    const swapping = !!(drag?.active && drag.intent.kind === 'desktop-swap' && drag.intent.targetId === row.id)
+    const showTarget = merging || swapping
     const label = `${row.name}, ${row.working?.text ?? `${row.status.text} ${row.status.detail}`}`
     return <button key={insideFolder ? `folder-member-${row.id}` : row.id}
-      className={`app-tile${active ? ' drag-source' : ''}${showTarget ? ' drop-target' : ''}${target && drag?.insertPosition ? ' insert-target' : ''}${merging ? ' merge-target' : ''}`}
+      className={`app-tile${active ? ' drag-source' : ''}${showTarget ? ' drop-target' : ''}${merging ? ' merge-target' : ''}`}
       disabled={!row.onOpen} aria-label={label} title={`${row.name} · ${row.working?.text ?? row.status.text}`}
       data-desktop-entry={!insideFolder ? row.id : undefined} data-desktop-kind={!insideFolder ? 'app' : undefined}
-      data-desktop-slot={!insideFolder ? slot : undefined}
+      data-desktop-slot={!insideFolder ? slot : undefined} data-folder-member={insideFolder ? row.id : undefined}
       onPointerDown={(event) => start(event, { id: row.id, kind: 'app' }, insideFolder)}
       onTouchMove={shieldDrawerTouch} onTouchEnd={shieldDrawerTouch}
       onContextMenu={(event) => event.preventDefault()} onClick={() => open(row)}>
       {merging
         ? <FolderIcon preview members={[{ id: row.id, icon: row.icon, tone: row.tone }, sourceMember!]} />
         : <AppIcon tone={row.tone} badge={row.working ? <span className="app-badge live">{row.working.waiting ? <i /> : <LoaderCircle className="spin" size={12} />}</span> : undefined}>
-          <AppGlyph icon={row.icon} size={30} />
+          <AppGlyph icon={row.icon} size={insideFolder ? 34 : 30} />
         </AppIcon>}
       <span className="app-name">{row.name}</span>
     </button>
@@ -151,9 +149,10 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
     const members = entry.appIds.map((id) => byId.get(id)).filter((row): row is DrawerRow => !!row)
       .map((row): FolderMemberIcon => ({ id: row.id, icon: row.icon, tone: row.tone }))
     const active = drag?.active && drag.sourceId === entry.id
-    const merging = !!(drag?.active && drag.targetId === entry.id && drag.mergeReady)
+    const merging = !!(drag?.active && drag.intent.kind === 'desktop-merge' && drag.intent.targetId === entry.id)
+    const swapping = !!(drag?.active && drag.intent.kind === 'desktop-swap' && drag.intent.targetId === entry.id)
     return <button key={entry.id}
-      className={`app-tile folder-tile${active ? ' drag-source' : ''}${merging ? ' drop-target merge-target' : ''}`}
+      className={`app-tile folder-tile${active ? ' drag-source' : ''}${merging || swapping ? ' drop-target' : ''}${merging ? ' merge-target' : ''}`}
       aria-label={t('drawer.openFolder', { name: entry.name || t('drawer.folder') })}
       data-desktop-entry={entry.id} data-desktop-kind="folder" data-desktop-slot={entry.slot}
       onPointerDown={(event) => start(event, entry)} onTouchMove={shieldDrawerTouch} onTouchEnd={shieldDrawerTouch}
@@ -168,7 +167,7 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
   const systemTile = (entry: DesktopEntry & { kind: 'system' }) => {
     const store = entry.id === 'store'
     const active = drag?.active && drag.sourceId === entry.id
-    const target = !!(drag?.active && drag.targetId === entry.id && drag.insertPosition)
+    const target = !!(drag?.active && drag.intent.kind === 'desktop-swap' && drag.intent.targetId === entry.id)
     return <button key={entry.id}
       className={`app-tile system-tile${active ? ' drag-source' : ''}${target ? ' drop-target' : ''}`}
       aria-label={store ? t('store.title') : t('settings.title')}
@@ -181,7 +180,7 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
         if (store) onOpenStore()
         else onOpenSettings()
       }}>
-      <AppIcon tone={store ? 'store' : 'settings'}><AppGlyph icon={store ? Store : Settings} /></AppIcon>
+      <AppIcon tone={store ? 'store' : 'settings'}><AppGlyph icon={store ? Store : Settings} size={30} /></AppIcon>
       <span className="app-name">{store ? t('store.title') : t('settings.title')}</span>
     </button>
   }
@@ -196,13 +195,13 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
   const bySlot = new Map(entries.map((entry) => [entry.slot, entry]))
 
   const overlay = <>
-    {drag?.active && <div ref={ghostRef} className={`app-drag-ghost${drag.mergeReady && drag.merge ? ' merging' : ''}`}>
+    {drag?.active && <div ref={ghostRef} className={`app-drag-ghost${drag.intent.kind === 'desktop-merge' ? ' merging' : ''}`}>
         {sourceFolder?.kind === 'folder'
           ? <FolderIcon members={sourceFolder.appIds.map((id) => byId.get(id)).filter((row): row is DrawerRow => !!row)
             .map((row) => ({ id: row.id, icon: row.icon, tone: row.tone }))} />
-          : sourceRow ? <AppIcon tone={sourceRow.tone}><AppGlyph icon={sourceRow.icon} size={30} /></AppIcon>
+          : sourceRow ? <AppIcon tone={sourceRow.tone}><AppGlyph icon={sourceRow.icon} size={drag.fromFolder && !drag.outside ? 34 : 30} /></AppIcon>
             : drag.sourceKind === 'system'
-              ? <AppIcon tone={drag.sourceId === 'store' ? 'store' : 'settings'}><AppGlyph icon={drag.sourceId === 'store' ? Store : Settings} /></AppIcon>
+              ? <AppIcon tone={drag.sourceId === 'store' ? 'store' : 'settings'}><AppGlyph icon={drag.sourceId === 'store' ? Store : Settings} size={30} /></AppIcon>
               : null}
     </div>}
     {openFolder && <div ref={folderRef} className={`folder-scrim${drag?.outside ? ' dragging-out' : ''}${drag?.active && drag.fromFolder ? ' folder-dragging' : ''}${folderClosing ? ' closing' : ''}`} onClick={() => closeFolder()}>
@@ -217,12 +216,12 @@ export function DesktopGrid({ drawerRef, rows, query, openFolderId, onOpenFolder
   </>
 
   return <>
-    <div ref={gridRef} className="app-grid desktop-grid">
+    <div ref={gridRef} className={`app-grid desktop-grid${drag?.active && (!drag.fromFolder || drag.outside) ? ' desktop-dragging' : ''}`}>
       {needle
         ? rows.filter((row) => row.name.toLocaleLowerCase().includes(needle)).map((row) => appTile(row))
         : Array.from({ length: slotCount }, (_, slot) => {
           const entry = bySlot.get(slot)
-          if (!entry) return <span key={`empty-${slot}`} className="app-empty-slot" data-desktop-slot={slot} aria-hidden="true" />
+          if (!entry) return <span key={`empty-${slot}`} className={`app-empty-slot${drag?.active && (!drag.fromFolder || drag.outside) && drag.intent.kind === 'desktop-slot' && drag.intent.slot === slot ? ' slot-target' : ''}`} data-desktop-slot={slot} aria-hidden="true" />
           if (entry.kind === 'app') return byId.has(entry.id) ? appTile(byId.get(entry.id)!, false, slot) : null
           if (entry.kind === 'folder') return folderTile(entry)
           return systemTile(entry)

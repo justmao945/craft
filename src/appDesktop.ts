@@ -163,3 +163,23 @@ export function insertDesktopEntry(entries: DesktopEntry[], sourceId: string, ta
   remaining.splice(targetIndex + (position === 'after' ? 1 : 0), 0, source)
   return remaining.map((entry, index) => ({ ...entry, slot: slots[index] })).sort(bySlot)
 }
+
+/** Reorders an app inside its folder before/after another member. */
+export function reorderFolderApp(
+  entries: DesktopEntry[],
+  folderId: string,
+  sourceId: string,
+  targetId: string,
+  position: DesktopInsertPosition,
+): DesktopEntry[] {
+  if (sourceId === targetId) return entries
+  return entries.map((entry): DesktopEntry => {
+    if (entry.kind !== 'folder' || entry.id !== folderId) return entry
+    if (!entry.appIds.includes(sourceId) || !entry.appIds.includes(targetId)) return entry
+    const remaining = entry.appIds.filter((id) => id !== sourceId)
+    const targetIndex = remaining.indexOf(targetId)
+    if (targetIndex < 0) return entry
+    remaining.splice(targetIndex + (position === 'after' ? 1 : 0), 0, sourceId)
+    return { ...entry, appIds: remaining }
+  })
+}

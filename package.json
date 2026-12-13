@@ -7,8 +7,8 @@
   "scripts": {
     "runtime:build": "node scripts/build-runtime.mjs",
     "build": "npm run runtime:build && tsc -b && vite build",
+    "test": "node --test src/*.test.ts",
     "lint": "oxlint src vite.config.ts capacitor.config.ts",
-    "cap:sync": "cap sync android",
     "android": "cap open android"
   },
   "dependencies": {
