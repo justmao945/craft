@@ -28,7 +28,7 @@
         <!-- Keeps an agent working while the app is in the background: a data-sync service (the
              model stream) with a notification, and the CPU awake with the screen off. -->
         <service
-            android:name=".AgentService"
+            android:name=".agent.AgentService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="true" />
@@ -39,7 +39,7 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
-            android:name=".ScheduleReceiver"
+            android:name=".schedule.ScheduleReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

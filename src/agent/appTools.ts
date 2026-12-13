@@ -1,10 +1,7 @@
-import { detectLanguage, translate } from '../i18n'
-import { appManifest, appStore, preview } from '../native'
-import { sourceRepo } from '../repository'
-import type { AppInfo } from '../types'
+import { appManifest, appStore, preview } from '../platform/native'
+import type { AppInfo } from '../shared/types'
 import { buildStatus, resolveApp } from './apps'
 import type { AgentHooks, AppLayer } from './contracts'
-import { checkpointDirtyApps, syncOfficialSources } from './storeTools'
 import { stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
@@ -62,20 +59,6 @@ export async function executeAppTool(args: ToolArguments, hooks: AgentHooks, sel
       await appStore.rollback(app.id, snapshot)
       await hooks.onAppsChanged()
       return { ok: true, app: { id: app.id, name: app.name }, snapshot }
-    }
-    case 'update': {
-      const app = await resolveApp(stringArgument(args, 'app'))
-      if (!app.storeId) throw new Error(`${app.name} is not an App Store App`)
-      if (!hooks.onWork) throw new Error('App updates require the assistant work session hook')
-      const snapshots = args.checkpoint === false ? [] : await checkpointDirtyApps()
-      const result = { ...(await syncOfficialSources()), snapshots }
-      if (!result.ok) return result
-      const changed = await sourceRepo.appChanged(app.id, app.releaseSnapshotId)
-      if (!changed) return { ...result, changed: false }
-      const snapshot = await appStore.adoptUpstreamSources(app.id, translate(detectLanguage(), 'store.updateMessage'))
-      const brief = `The official upstream sources for the App Store App ${app.name} (${app.id}) were fetched and adopted into its workspace as a local snapshot. Build the project, and test its main flow in the real preview. After successful verification, publish a new release with an appropriate message. Do not create another App. Report the build, test and publish evidence, or any remaining failure.`
-      const work = await hooks.onWork('start', brief, app)
-      return { ...result, changed: true, snapshot, work }
     }
     default:
       throw new Error('Unknown app action')

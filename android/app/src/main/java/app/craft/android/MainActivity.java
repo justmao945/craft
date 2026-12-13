@@ -1,16 +1,23 @@
 package app.craft.android;
 
+import app.craft.android.agent.CraftForegroundPlugin;
+import app.craft.android.bridge.CraftStorePlugin;
+import app.craft.android.device.CraftDevicePlugin;
+import app.craft.android.preview.CraftPreviewPlugin;
+import app.craft.android.preview.PreviewRenderer;
+import app.craft.android.schedule.CraftScheduler;
+import app.craft.android.store.CraftStore;
+import app.craft.android.ui.ChatHealthProbe;
+import app.craft.android.ui.CraftSystemBarsPlugin;
+import app.craft.android.ui.SystemBars;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.MotionEvent;
-import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -28,7 +35,7 @@ import com.getcapacitor.BridgeWebViewClient;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host {
 
     public static final String EXTRA_APP_ID = "appId";
     public static final String EXTRA_ENVIRONMENT = "environment";
@@ -37,17 +44,14 @@ public class MainActivity extends BridgeActivity {
     private static final String STATE_CHAT_RECOVERY_ATTEMPTED = "chatRecoveryAttempted";
     private static final String TAG = "CraftChat";
     private static final long AUTO_CLOSE_MS = 10 * 60 * 1000L;
-    private static final long CHAT_PROBE_DELAY_MS = 2_000L;
-    private static final long CHAT_PROBE_TIMEOUT_MS = 1_500L;
     private static final float SWIPE_DISTANCE_DP = 64f;
     private static final float SWIPE_DIRECTION_RATIO = 1.4f;
     private static volatile WeakReference<MainActivity> currentRef;
-    private final Handler resumeProbe = new Handler(Looper.getMainLooper());
     private final Handler backgroundHandler = new Handler(Looper.getMainLooper());
     private final Runnable autoClosePreview = this::closeVisiblePreview;
+    private ChatHealthProbe chatHealth;
     private WebView chatWebView;
     private boolean chatDestroyed;
-    private boolean chatResumed;
     private ViewGroup webViewParent;
     private ViewGroup.LayoutParams webViewLayoutParams;
     private int webViewIndex;
@@ -55,8 +59,6 @@ public class MainActivity extends BridgeActivity {
     private CraftStore store;
     private OnBackPressedCallback previewBackCallback;
     private boolean restorePreviewDrawer;
-    /** Prevents an empty WebView from causing an endless recreate loop. */
-    private boolean chatRecoveryAttempted;
     private float swipeStartX;
     private float swipeStartY;
     private int swipePointerId = MotionEvent.INVALID_POINTER_ID;
@@ -68,7 +70,7 @@ public class MainActivity extends BridgeActivity {
 
     /** CLEAR_TOP without SINGLE_TOP destroys and recreates the existing chat on a warm notification
      *  tap. Reusing it preserves the live WebView; a cold task still starts normally. */
-    static Intent notificationIntent(Context context) {
+    public static Intent notificationIntent(Context context) {
         return new Intent(context, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -76,10 +78,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        chatHealth = new ChatHealthProbe(this, this);
         restorePreviewDrawer = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_RESTORE_PREVIEW_DRAWER, false);
-        chatRecoveryAttempted = savedInstanceState != null
-                && savedInstanceState.getBoolean(STATE_CHAT_RECOVERY_ATTEMPTED, false);
+        chatHealth.setRecoveryAttempted(savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_CHAT_RECOVERY_ATTEMPTED, false));
         registerPlugin(CraftStorePlugin.class);
         registerPlugin(CraftPreviewPlugin.class);
         registerPlugin(CraftForegroundPlugin.class);
@@ -138,7 +141,7 @@ public class MainActivity extends BridgeActivity {
                 if (chatDestroyed || view != chatWebView) return true;
                 Log.w(TAG, "Chat renderer gone; crashed=" + detail.didCrash());
                 super.onRenderProcessGone(view, detail);
-                resumeProbe.removeCallbacksAndMessages(null);
+                chatHealth.cancel();
                 destroyChatWebView();
                 if (!isFinishing() && !isDestroyed()) recreate();
                 return true;
@@ -161,7 +164,7 @@ public class MainActivity extends BridgeActivity {
                         }
                     });
                 }
-                scheduleChatHealthCheck();
+                chatHealth.schedule();
             }
         });
         // Transparent until the page paints: the window background (boot icon) shows
@@ -190,10 +193,10 @@ public class MainActivity extends BridgeActivity {
         } else if (!chatDestroyed && visiblePreview == null) {
             // A fresh notification tap is an explicit retry even if an earlier automatic recovery
             // did not bring the renderer back.
-            chatRecoveryAttempted = false;
+            chatHealth.setRecoveryAttempted(false);
             chatWebView.requestLayout();
             chatWebView.invalidate();
-            scheduleChatHealthCheck();
+            chatHealth.schedule();
         }
     }
 
@@ -204,7 +207,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void openVisiblePreview(String appId, String environment, String title) {
-        resumeProbe.removeCallbacksAndMessages(null);
+        chatHealth.cancel();
         backgroundHandler.removeCallbacks(autoClosePreview);
         if (!chatDestroyed) {
             webViewParent = (ViewGroup) chatWebView.getParent();
@@ -275,19 +278,19 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    PreviewRenderer getVisiblePreview() {
+    public PreviewRenderer getVisiblePreview() {
         return visiblePreview;
     }
 
     /** Destroys the App and reveals the same live Capacitor chat, preserving its state and
      *  avoiding a second retained BridgeActivity/WebView after every preview. */
-    void closeVisiblePreview() {
+    public void closeVisiblePreview() {
         PreviewRenderer closing = visiblePreview;
         if (closing == null) return;
         visiblePreview = null;
         if (previewBackCallback != null) previewBackCallback.setEnabled(false);
         restorePreviewDrawer = true;
-        resumeProbe.removeCallbacksAndMessages(null);
+        chatHealth.cancel();
         backgroundHandler.removeCallbacksAndMessages(null);
         Intent intent = getIntent();
         if (intent != null) {
@@ -296,7 +299,7 @@ public class MainActivity extends BridgeActivity {
             intent.removeExtra(EXTRA_TITLE);
         }
         if (!chatDestroyed) {
-            chatRecoveryAttempted = false;
+            chatHealth.setRecoveryAttempted(false);
             chatWebView.setVisibility(View.VISIBLE);
             chatWebView.onResume();
             SystemBars.refreshChatInsets(chatWebView);
@@ -315,7 +318,7 @@ public class MainActivity extends BridgeActivity {
                     .setDuration(220)
                     .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .start();
-            scheduleChatHealthCheck();
+            chatHealth.schedule();
             closing.webView.animate().cancel();
             closing.webView.bringToFront();
             closing.webView.animate()
@@ -371,15 +374,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
-        chatResumed = false;
+        chatHealth.onPause();
         super.onPause();
-        resumeProbe.removeCallbacksAndMessages(null);
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        chatResumed = true;
+        chatHealth.onResume();
         if (visiblePreview != null || chatDestroyed) return;
         WebView webView = chatWebView;
         if (webView == null) return;
@@ -387,94 +389,33 @@ public class MainActivity extends BridgeActivity {
         // A live renderer can still own a stale GPU surface after the activity was stopped.
         webView.requestLayout();
         webView.invalidate();
-        scheduleChatHealthCheck();
+        chatHealth.schedule();
     }
 
-    /** A finished load is not proof that React rendered: a restored WebView can finish about:blank
-     *  or lose its document. Probe cold starts and every resume, including short background stays. */
-    private void scheduleChatHealthCheck() {
-        resumeProbe.removeCallbacksAndMessages(null);
-        WebView webView = chatWebView;
-        if (webView == null || chatDestroyed || visiblePreview != null) return;
-        resumeProbe.postDelayed(() -> {
-            if (webView != chatWebView || !chatResumed || chatDestroyed || visiblePreview != null) return;
-            AtomicBoolean answered = new AtomicBoolean(false);
-            webView.evaluateJavascript(
-                    "document.getElementById('root') && document.getElementById('root').childElementCount ? 1 : 0",
-                    value -> {
-                        answered.set(true);
-                        if (!"1".equals(value)) recoverEmptyChat(webView, "empty DOM");
-                        else probeChatPixels(webView);
-                    });
-            resumeProbe.postDelayed(() -> {
-                if (!answered.get()) recoverEmptyChat(webView, "JS probe timed out");
-            }, CHAT_PROBE_TIMEOUT_MS);
-        }, CHAT_PROBE_DELAY_MS);
+    @Override
+    public WebView chatWebView() {
+        return chatWebView;
     }
 
-    /** A responsive document can still have a dead GPU surface. Read the pixels that are actually
-     *  in this Activity's window rather than trusting WebView.invalidate() to have drawn a frame. */
-    private void probeChatPixels(WebView webView) {
-        if (webView != chatWebView || !chatResumed || chatDestroyed || visiblePreview != null
-                || !webView.isShown() || webView.getWidth() == 0 || webView.getHeight() == 0) {
-            recoverEmptyChat(webView, "invisible or zero-sized chat");
-            return;
-        }
-        int[] location = new int[2];
-        webView.getLocationInWindow(location);
-        Rect source = new Rect(location[0], location[1],
-                location[0] + webView.getWidth(), location[1] + webView.getHeight());
-        Bitmap sample = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
-        PixelCopy.request(getWindow(), source, sample, result -> {
-            if (webView != chatWebView || !chatResumed || chatDestroyed || visiblePreview != null) {
-                sample.recycle();
-                return;
-            }
-            if (result != PixelCopy.SUCCESS) {
-                sample.recycle();
-                recoverEmptyChat(webView, "no copyable frame; PixelCopy=" + result);
-                return;
-            }
-            boolean blank = isUniform(sample);
-            sample.recycle();
-            if (blank) {
-                recoverEmptyChat(webView, "uniform rendered frame");
-            } else {
-                // A healthy frame ends this recovery cycle. Without this reset one earlier recovery
-                // permanently disables every later automatic recovery in the same Activity graph.
-                chatRecoveryAttempted = false;
-            }
-        }, resumeProbe);
+    @Override
+    public boolean chatDestroyed() {
+        return chatDestroyed;
     }
 
-    private static boolean isUniform(Bitmap bitmap) {
-        int[] pixels = new int[bitmap.getWidth() * bitmap.getHeight()];
-        bitmap.getPixels(pixels, 0, bitmap.getWidth(), 0, 0, bitmap.getWidth(), bitmap.getHeight());
-        int first = pixels[0];
-        for (int pixel : pixels) {
-            if (pixel != first) return false;
-        }
-        return true;
+    @Override
+    public boolean previewVisible() {
+        return visiblePreview != null;
     }
 
-    private void recoverEmptyChat(WebView webView, String reason) {
-        if (webView != chatWebView || !chatResumed || chatDestroyed || visiblePreview != null
-                || isFinishing() || isDestroyed()) return;
-        resumeProbe.removeCallbacksAndMessages(null);
-        if (chatRecoveryAttempted) {
-            Log.w(TAG, "Recovery already attempted; skipped: " + reason);
-            return;
-        }
-        chatRecoveryAttempted = true;
-        Log.w(TAG, "Recreating chat: " + reason);
-        // Never reload a WebView whose renderer may have died; recreate its whole Capacitor bridge.
+    @Override
+    public void recreateChatBridge() {
         recreate();
     }
 
     @Override
     public void onSaveInstanceState(Bundle outState) {
         outState.putBoolean(STATE_RESTORE_PREVIEW_DRAWER, restorePreviewDrawer);
-        outState.putBoolean(STATE_CHAT_RECOVERY_ATTEMPTED, chatRecoveryAttempted);
+        outState.putBoolean(STATE_CHAT_RECOVERY_ATTEMPTED, chatHealth.recoveryAttempted());
         super.onSaveInstanceState(outState);
     }
 
@@ -526,9 +467,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        chatResumed = false;
+        chatHealth.onPause();
         backgroundHandler.removeCallbacksAndMessages(null);
-        resumeProbe.removeCallbacksAndMessages(null);
         destroyVisiblePreview();
         destroyChatWebView();
         if (currentRef != null && currentRef.get() == this) currentRef.clear();

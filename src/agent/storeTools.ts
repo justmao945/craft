@@ -1,10 +1,7 @@
-import { detectLanguage } from '../i18n'
-import { appStore } from '../native'
-import { sourceRepo } from '../repository'
-import type { SourceRepoStatus } from '../repository'
-import { installStoreWork, refreshStoreWorks, reloadStoreWorks } from '../store'
-import type { StoreWork } from '../store'
-import type { Snapshot } from '../types'
+import { detectLanguage } from '../shared/i18n'
+import { appStore } from '../platform/native'
+import { installStoreWork, refreshStoreWorks } from '../catalog/store'
+import type { StoreWork } from '../catalog/store'
 import { buildStatus } from './apps'
 import type { AgentHooks } from './contracts'
 import type { ToolArguments } from './tools'
@@ -20,36 +17,7 @@ async function storeWork(args: ToolArguments): Promise<StoreWork> {
   return work
 }
 
-export interface OfficialSyncResult {
-  ok: boolean
-  status: SourceRepoStatus
-  snapshots: { appId: string; snapshot: Snapshot }[]
-}
-
-/** Preserves each registered App's dirty paths as its own local snapshot before an update. */
-export async function checkpointDirtyApps(): Promise<OfficialSyncResult['snapshots']> {
-  const snapshots: OfficialSyncResult['snapshots'] = []
-  const before = await sourceRepo.status()
-  const apps = await appStore.listApps()
-  for (const app of apps) {
-    const prefix = `apps/${app.id}/`
-    if (!before.changes.some((path) => path.startsWith(prefix))) continue
-    const snapshot = await appStore.createSnapshot(app.id, 'Checkpoint before official App Store sync')
-    snapshots.push({ appId: app.id, snapshot })
-  }
-  return snapshots
-}
-
-/** Fetches official upstream only; no local workspace or local main is touched. A successful
- *  fetch reloads the catalog, whose sources are read from upstream/master. */
-export async function syncOfficialSources(): Promise<OfficialSyncResult> {
-  const status = await sourceRepo.sync()
-  const ok = status.sync === 'cloned' || status.sync === 'updated' || status.sync === 'up-to-date'
-  if (ok) await reloadStoreWorks()
-  return { ok, status, snapshots: [] }
-}
-
-/** One domain tool for App Store discovery, installation and the official fetch. */
+/** One domain tool for App Store discovery, installation and removal. */
 export async function executeStoreTool(args: ToolArguments, hooks: AgentHooks): Promise<unknown> {
   switch (stringArgument(args, 'action')) {
     case 'list': {
@@ -78,10 +46,6 @@ export async function executeStoreTool(args: ToolArguments, hooks: AgentHooks): 
       await hooks.onManageApp?.(app, 'all')
       return { ok: true, app: null }
     }
-    case 'status':
-      return { status: await sourceRepo.status() }
-    case 'sync':
-      return syncOfficialSources()
     default:
       throw new Error('Unknown store action')
   }

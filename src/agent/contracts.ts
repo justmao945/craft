@@ -1,4 +1,4 @@
-import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../types'
+import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../shared/types'
 import type { ModelMessage } from './context'
 
 export interface AgentEvent {

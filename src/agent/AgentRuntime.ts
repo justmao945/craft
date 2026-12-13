@@ -1,11 +1,11 @@
 import { compileProject } from '../compiler/compiler'
-import { generalStore, appStore, preview } from '../native'
-import { sourceRepo } from '../repository'
+import { generalStore, appStore, preview } from '../platform/native'
+import { craftSource } from '../platform/craftSource'
 import { executeStoreTool } from './storeTools'
 import { executeAppTool } from './appTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
-import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../types'
+import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../shared/types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import {
   applyFileEdit, decodeContextJsonl, encodeContextJsonl, repairModelContext, sliceFileLines,
@@ -17,7 +17,7 @@ import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
 import { executeDeviceTool } from './deviceTools'
 import { appSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
-import { currentPersona, personaInstruction } from '../personas'
+import { currentPersona, personaInstruction } from './personas'
 import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
@@ -296,10 +296,10 @@ export class AgentRuntime {
       case 'craft': {
         switch (stringArgument(args, 'action')) {
           case 'list':
-            return { files: await sourceRepo.list(optionalString(args, 'path'), optionalNumber(args, 'limit')) }
+            return { files: await craftSource.list(optionalString(args, 'path'), optionalNumber(args, 'limit')) }
           case 'read': {
             const path = stringArgument(args, 'path')
-            return { path, ...sliceFileLines(await sourceRepo.readFile(path), optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
+            return { path, ...sliceFileLines(await craftSource.readFile(path), optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
           }
           default:
             throw new Error('Unknown craft action')

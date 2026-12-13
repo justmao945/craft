@@ -1,4 +1,4 @@
-import type { WorkStep } from '../types'
+import type { WorkStep } from '../shared/types'
 import type { ToolArguments } from './tools'
 
 /** Receives each step of a run's development process as it starts and again once it has ended. */

@@ -1,4 +1,4 @@
-import type { CompileResult } from '../types'
+import type { CompileResult } from '../shared/types'
 
 interface PendingBuild {
   resolve: (result: CompileResult) => void

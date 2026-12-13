@@ -1,9 +1,9 @@
 import { Search } from 'lucide-react'
 import type { RefObject } from 'react'
 import type { AppGlyphIcon } from './AppGlyph'
-import type { AppState } from '../appPresentation'
-import type { Translator } from '../i18n'
-import { DesktopGrid } from './DesktopGrid'
+import type { AppState } from '../app/appPresentation'
+import type { Translator } from '../shared/i18n'
+import { DesktopGrid } from '../desktop/DesktopGrid'
 import './launcher.css'
 
 /** An installed app on the home pane; metadata also feeds its long-press information sheet. */

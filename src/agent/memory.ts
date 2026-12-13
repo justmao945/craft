@@ -1,8 +1,8 @@
-import { detectLanguage, translate } from '../i18n'
-import type { MessageKey } from '../i18n'
-import { appSettings, generalStore } from '../native'
-import { currentPersona, personaPresets } from '../personas'
-import type { PersonaId, PersonaSettings } from '../personas'
+import { detectLanguage, translate } from '../shared/i18n'
+import type { MessageKey } from '../shared/i18n'
+import { appSettings, generalStore } from '../platform/native'
+import { currentPersona, personaPresets } from './personas'
+import type { PersonaId, PersonaSettings } from './personas'
 import { dialogueBlocks } from './context'
 import type { ModelMessage } from './context'
 

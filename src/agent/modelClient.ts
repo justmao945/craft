@@ -1,7 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
-import type { AgentConfig } from '../types'
-import { DEEPSEEK_API_ORIGIN } from '../native'
+import type { AgentConfig } from '../shared/types'
+import { DEEPSEEK_API_ORIGIN } from '../platform/native'
 import type { AssistantMessage, ModelMessage } from './context'
 import { CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 

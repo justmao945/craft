@@ -1,10 +1,10 @@
 import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { AppState } from '../appPresentation'
+import type { AppState } from '../app/appPresentation'
 import type { AppGlyphIcon } from './AppGlyph'
-import type { Translator } from '../i18n'
-import type { TodoItem } from '../types'
+import type { Translator } from '../shared/i18n'
+import type { TodoItem } from '../shared/types'
 
 export function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' }) {
   return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>

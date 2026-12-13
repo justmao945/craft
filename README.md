@@ -20,7 +20,7 @@ Craft is not another closed platform. It is a starting point for software that i
 - Test Apps in a real preview and keep Drafts, Releases, and version history.
 - Inspect, modify, and share the source code of your Apps.
 
-Apps are app modules that run inside Craft, not standalone APKs. All sources live in one git repository on the device (a clone of the [Craft repository](https://github.com/justmao945/craft), with each App Store app under `apps/<id>/`): installing compiles an app on device, and the App Store syncs with upstream. Anyone can contribute an app upstream with a single pull request.
+Apps are app modules that run inside Craft, not standalone APKs. The App Store catalog and every work under `apps/<id>/` are bundled into the APK; its sources are compiled on device, and each App's workspace is stored as plain files under `Documents/Craft/apps/<id>/`. Anyone can contribute an app upstream with a single pull request.
 
 ## Getting Started
 

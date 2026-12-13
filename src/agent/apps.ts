@@ -1,5 +1,5 @@
-import { appStore } from '../native'
-import type { AppInfo } from '../types'
+import { appStore } from '../platform/native'
+import type { AppInfo } from '../shared/types'
 
 /** The App a general-chat tool named: by id, or by exact name (case-insensitive). */
 export async function resolveApp(key: string): Promise<AppInfo> {

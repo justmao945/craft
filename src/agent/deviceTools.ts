@@ -1,5 +1,5 @@
-import { device } from '../device'
-import type { DeviceCalendarEvent, DeviceContact, DeviceLocation, DevicePermission } from '../device'
+import { device } from '../platform/device'
+import type { DeviceCalendarEvent, DeviceContact, DeviceLocation, DevicePermission } from '../platform/device'
 import { optionalNumber, optionalString, stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 

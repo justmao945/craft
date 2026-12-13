@@ -1,5 +1,5 @@
-import { bridge } from '../native'
-import type { TodoItem } from '../types'
+import { bridge } from '../platform/native'
+import type { TodoItem } from '../shared/types'
 
 export const GENERAL_PLAN_KEY = '__general__'
 export const NEW_APP_PLAN_KEY = '__new__'

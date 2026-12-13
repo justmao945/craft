@@ -1,12 +1,11 @@
 import { build } from 'esbuild'
-import { execSync } from 'node:child_process'
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 await mkdir('public', { recursive: true })
 await copyFile('node_modules/esbuild-wasm/esbuild.wasm', 'public/esbuild.wasm')
 await build({
-  entryPoints: ['src/appRuntime.ts'],
+  entryPoints: ['src/runtime/appRuntime.ts'],
   outfile: 'public/craft-runtime.js',
   bundle: true,
   format: 'iife',
@@ -96,10 +95,6 @@ await writeFile('public/system-apps/manifest.json', JSON.stringify({ apps: syste
 
 // 3. Bundle this exact version's Craft source code into the APK so Craft's own agent can reference it offline.
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
-let commit = 'unknown'
-try {
-  commit = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
-} catch {}
 const craftFiles = {}
 for (const dir of ['src', 'android/app/src/main/java/app/craft/android', 'apps']) {
   await collectFiles(dir, '.', craftFiles)
@@ -110,6 +105,5 @@ for (const file of ['package.json', 'apps/CONTRACT.md', 'apps/craft-sdk.d.ts', '
 await mkdir('public/craft-source', { recursive: true })
 await writeFile('public/craft-source/bundle.json', JSON.stringify({
   version: pkg.version,
-  commit,
   files: craftFiles,
 }))

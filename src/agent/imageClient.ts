@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AgentConfig } from '../types'
+import type { AgentConfig } from '../shared/types'
 import type { ContentPart } from './context'
 import { ModelErrorSchema } from './modelClient'
 

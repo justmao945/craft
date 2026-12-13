@@ -32,12 +32,11 @@ const emptyParameters = { type: 'object', properties: {} }
 
 const appDefinition = {
   name: 'app',
-  description: 'Manage Apps and their source snapshots. list: inspect builds/projects. create: make an empty App (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation. update: for an App Store App, checkpoint changed local sources, fetch official upstream, adopt that App\'s upstream sources with a local snapshot, then start verification and publishing work only when upstream differs from the installed release.',
+  description: 'Manage Apps and their source snapshots. list: inspect builds/projects. create: make an empty App (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback', 'update'], 'Operation'),
+    action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback'], 'Operation'),
     app: appArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
     message: { type: 'string', description: 'Checkpoint message' }, snapshot: { type: 'string', description: 'Snapshot id from history' },
-    checkpoint: { type: 'boolean', description: 'For update, checkpoint changed App sources before adopting upstream; defaults to true' },
   }, required: ['action'] },
 }
 const workDefinition = {
@@ -50,18 +49,18 @@ const workDefinition = {
 }
 const storeDefinition = {
   name: 'store',
-  description: 'App Store works and the shared source repository (one local clone of the official Craft monorepo; every App\'s sources live under apps/<id>/). list: discover works and installation state. install: compile a work from fetched upstream/master and install/reuse it as an App. remove: remove the installed App Store App after confirmation. status: inspect local changes and ahead/behind counts without network. sync: fetch official upstream only; it never changes a local workspace, and the catalog and work sources are always read from apps/catalog.json and apps/<id>/ in upstream/master. work is the id or localized name from list.',
+  description: 'App Store works bundled with Craft. list: discover works and installation state. install: compile a bundled work and install/reuse it as an App. remove: remove the installed App Store App after confirmation. work is the id or localized name from list.',
   parameters: { type: 'object', properties: {
-    action: actions(['list', 'install', 'remove', 'status', 'sync'], 'Operation'),
+    action: actions(['list', 'install', 'remove'], 'Operation'),
     work: { type: 'string' },
   }, required: ['action'] },
 }
 const craftDefinition = {
   name: 'craft',
-  description: 'Read-only official Craft host source at upstream/master, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from an App. list: repo-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one upstream file with offset/limit. It cannot write, edit or read outside upstream, and never addresses an App workspace.',
+  description: 'Read-only Craft host source bundled with this Craft version, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from an App. list: root-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one bundled host file with offset/limit. It cannot write, edit or address an App workspace.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'read'], 'Read-only operation'),
-    path: { type: 'string', description: 'Upstream directory to list, or the file to read (required for read)' },
+    path: { type: 'string', description: 'Bundled host directory to list, or the file to read (required for read)' },
     offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
   }, required: ['action'] },
 }
@@ -151,7 +150,7 @@ const deviceDefinition = {
 }
 const publishDefinition = {
   name: 'publish',
-  description: 'Commit and publish the current tested draft after user confirmation. The same runtime must have built it first.',
+  description: 'Publish the current tested draft as a release after user confirmation. The same runtime must have built it first.',
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 

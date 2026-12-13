@@ -1,4 +1,4 @@
-import type { AgentConfig } from '../types'
+import type { AgentConfig } from '../shared/types'
 import { COMPACTION_STATUS, compactionNote, contextChars, findCompactionCut, summarizeContext } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
 import { requestAssistant } from './modelClient'

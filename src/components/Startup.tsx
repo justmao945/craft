@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
-import type { Translator } from '../i18n'
-import type { StorageStatus } from '../types'
+import type { Translator } from '../shared/i18n'
+import type { StorageStatus } from '../shared/types'
 import { CraftMark } from './workViews'
 
 /** Quiet splash while the saved session and the storage state load: no default screen may flash. */

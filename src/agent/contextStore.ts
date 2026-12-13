@@ -1,4 +1,4 @@
-import { generalStore, appStore } from '../native'
+import { generalStore, appStore } from '../platform/native'
 
 /** Restorable working context; tail events are used only by the assistant's event-sourced store. */
 export interface ModelContextState {
