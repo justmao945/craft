@@ -5,6 +5,8 @@
 .app-shell[data-wallpaper='unified']::before { background-image: var(--wallpaper-desktop); background-size: cover; background-position: center; }
 .craft-screen { position: relative; z-index: 1; background-image: linear-gradient(var(--pane-veil), var(--pane-veil)); box-shadow: var(--edge-shadow); transition: transform .32s cubic-bezier(.2, .85, .2, 1); will-change: transform; }
 .app-shell[data-left-drawer=open] .craft-screen { transform: translateX(var(--pane-w)); }
+/* A native App drag paints its underlay pane without playing the drawer's own transition. */
+.app-shell[data-preview-drag] .craft-screen, .app-shell[data-preview-drag] .drawer { transition: none; }
 .app-shell[data-right-drawer=open] .craft-screen { transform: translateX(calc(0px - var(--pane-w))); }
 .app-shell[data-left-drawer=dragging] .craft-screen { transform: translateX(var(--left-drag, 0px)); transition: none; }
 .app-shell[data-right-drawer=dragging] .craft-screen { transform: translateX(calc(0px - var(--right-drag, 0px))); transition: none; }
@@ -30,7 +32,7 @@
 .drawer-works, .task-list { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: none; }
 .app-drawer .drawer-works { padding: 8px 0 14px; }
 .drawer-works::-webkit-scrollbar, .task-list::-webkit-scrollbar { display: none; }
-.app-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 6px; }
+.app-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 6px; }
 .app-empty-slot { position: relative; display: flex; min-height: 88px; justify-content: center; align-items: flex-start; }
 .desktop-grid.desktop-dragging .app-empty-slot::before { content: ''; width: 48px; height: 48px; border: 1.25px dashed rgba(255, 255, 255, .28); border-radius: 12px; background: rgba(255, 255, 255, .05); transition: border-color .16s ease, background-color .16s ease, transform .18s cubic-bezier(.2, .85, .25, 1); animation: slot-fade-in .16s ease both; }
 .desktop-grid.desktop-dragging .app-empty-slot.slot-target::before { border-style: solid; border-color: rgba(255, 255, 255, .72); background: rgba(255, 255, 255, .18); transform: scale(1.06); }

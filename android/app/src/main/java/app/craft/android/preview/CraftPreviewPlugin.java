@@ -280,11 +280,12 @@ public class CraftPreviewPlugin extends Plugin {
 
     @PluginMethod
     public void closePreview(PluginCall call) {
+        boolean toChat = "chat".equals(call.getString("reveal"));
         getBridge().executeOnMainThread(() -> {
             destroyBackground();
             MainActivity activity = MainActivity.peek();
             if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
-                activity.closeVisiblePreview();
+                activity.closeVisiblePreview(toChat);
             }
             call.resolve(new JSObject().put("ok", true));
         });

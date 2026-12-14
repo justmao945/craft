@@ -19,26 +19,47 @@ interface Drag {
   origin: number
   width: number
   dragging: boolean | null
+  /** A rightward swipe owned by a hidden App resumes it without moving a drawer. */
+  direct?: boolean
   samples: { x: number; t: number }[]
+}
+
+export interface DirectRightAction {
+  enabled: () => boolean
+  run: () => void
 }
 
 const direction = (side: DrawerSide): number => side === 'left' ? 1 : -1
 
 /** Two mirrored drawers and the chat form one plane. A rightward drag opens the app drawer,
  *  a leftward drag opens development tasks; when either is open, the reverse drag closes it.
- *  Only the live offset is written directly to CSS, so a frame never waits for React. */
-export function useDrawerGesture(onReveal: () => void) {
-  const [open, setOpen] = useState<DrawerSide>()
+ *  The open drawer is controlled by the shell state machine; only the live drag offset is
+ *  written directly to CSS, so a frame never waits for React. */
+export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClose, directRight }: {
+  open?: DrawerSide
+  enabled?: boolean
+  onReveal: () => void
+  onOpen: (side: DrawerSide) => void
+  onClose: () => void
+  directRight?: DirectRightAction
+}) {
   const [dragging, setDragging] = useState<DrawerSide>()
   const shellRef = useRef<HTMLDivElement>(null)
   const leftDrawerRef = useRef<HTMLElement>(null)
   const rightDrawerRef = useRef<HTMLElement>(null)
   const openRef = useRef(open)
+  const enabledRef = useRef(enabled)
   const drag = useRef<Drag | null>(null)
   const reveal = useRef(onReveal)
+  const openDrawer = useRef(onOpen)
+  const closeDrawer = useRef(onClose)
+  const directRightRef = useRef(directRight)
   const swallowClick = useRef(false)
   useEffect(() => { reveal.current = onReveal }, [onReveal])
+  useEffect(() => { openDrawer.current = onOpen; closeDrawer.current = onClose }, [onOpen, onClose])
+  useEffect(() => { directRightRef.current = directRight }, [directRight])
   useEffect(() => { openRef.current = open }, [open])
+  useEffect(() => { enabledRef.current = enabled }, [enabled])
 
   const widthOf = (side: DrawerSide) =>
     (side === 'left' ? leftDrawerRef.current : rightDrawerRef.current)?.getBoundingClientRect().width ?? 0
@@ -51,9 +72,13 @@ export function useDrawerGesture(onReveal: () => void) {
   }
 
   return {
-    open, setOpen, dragging, shellRef, leftDrawerRef, rightDrawerRef,
+    dragging, shellRef, leftDrawerRef, rightDrawerRef,
     touchHandlers: {
       onTouchStart(event: TouchEvent<HTMLDivElement>) {
+        if (!enabledRef.current) {
+          drag.current = null
+          return
+        }
         // With no drawer open, desktop icons own their whole touch sequence so the shell never
         // starts moving before the icon's hold threshold. While a drawer is open a horizontal
         // swipe must still close it, even when it starts on an icon; a lifted icon drag shields
@@ -76,6 +101,10 @@ export function useDrawerGesture(onReveal: () => void) {
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
         const dx = item.clientX - origin.startX
+        if (origin.direct) {
+          origin.samples.push({ x: item.clientX, t: event.timeStamp })
+          return
+        }
         if (origin.dragging === null) {
           const dy = item.clientY - origin.startY
           if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
@@ -87,6 +116,14 @@ export function useDrawerGesture(onReveal: () => void) {
           const width = origin.side ? origin.width : widthOf(side)
           if (!width) {
             origin.dragging = false
+            return
+          }
+          if (!origin.side && side === 'left' && directRightRef.current?.enabled()) {
+            origin.side = side
+            origin.width = width
+            origin.dragging = false
+            origin.direct = true
+            origin.samples.push({ x: item.clientX, t: event.timeStamp })
             return
           }
           origin.side = side
@@ -107,18 +144,27 @@ export function useDrawerGesture(onReveal: () => void) {
         setDragging(undefined)
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
+        if (origin.direct && origin.side) {
+          const current = offset(origin as Drag & { side: DrawerSide }, item.clientX)
+          const flung = velocity(origin as Drag & { side: DrawerSide })
+          if (flung > FLING || (flung >= -FLING && current > origin.width / 2)) {
+            directRightRef.current?.run()
+          }
+          return
+        }
         if (origin.dragging && origin.side) {
           const side = origin.side
           const current = offset(origin as Drag & { side: DrawerSide }, item.clientX)
           const flung = velocity(origin as Drag & { side: DrawerSide })
-          setOpen(flung > FLING || (flung >= -FLING && current > origin.width / 2) ? side : undefined)
+          if (flung > FLING || (flung >= -FLING && current > origin.width / 2)) openDrawer.current(side)
+          else closeDrawer.current()
         } else if (origin.dragging === null && origin.side) {
           // A tap on the chat strip outside the open drawer closes it.
           const shellWidth = shellRef.current?.clientWidth ?? 0
           const outside = origin.side === 'left' ? origin.startX > origin.width : origin.startX < shellWidth - origin.width
           if (outside) {
             swallowClick.current = true
-            setOpen(undefined)
+            closeDrawer.current()
           }
         }
       },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Camera, Check, ImagePlus } from 'lucide-react'
 import { Conversations } from './conversations'
@@ -26,6 +27,9 @@ import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { listenForSystemActions } from './systemActions'
 import { useDrawerGesture } from './useDrawerGesture'
+import { useEdgeBackGesture } from './useEdgeBackGesture'
+import { INITIAL_SHELL, drawerSideOf, resumesHiddenApp, transitionShell } from './shellMachine'
+import type { ShellEvent, ShellState } from './shellMachine'
 import type { AgentConfig, AppInfo } from '../shared/types'
 import './styles.css'
 
@@ -39,8 +43,10 @@ export default function App() {
   /** The open conversation. Leaving its screen does not stop its agent. */
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
-  /** The App whose development progress page is open; the page replaces the chat and the drawer. */
-  const [progressAppId, setProgressAppId] = useState<string>()
+  /** Points, drawers, the progress page and the native App preview, owned by one state machine. */
+  const [shell, setShell] = useState<ShellState>(INITIAL_SHELL)
+  const shellStateRef = useRef(shell)
+  const applyShellRef = useRef<(event: ShellEvent) => void>(() => {})
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
   const [drawerQuery, setDrawerQuery] = useState('')
   /** Wallpaper of each pane; shared by default, persisted as small JSON in app settings. */
@@ -53,9 +59,6 @@ export default function App() {
     return () => { live = false }
   }, [])
   const [openFolderId, setOpenFolderId] = useState<string>()
-  const [previewVisible, setPreviewVisible] = useState(false)
-  /** The desktop drawer was opened from the App; closing it returns to that App. */
-  const desktopPreview = useRef(false)
   /** The plus panel (image and camera actions) is on show above the composer. */
   const [plusOpen, setPlusOpen] = useState(false)
   /** The image attached to the next message, as a data URL. */
@@ -63,15 +66,51 @@ export default function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
-  // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
-  const { open: drawerSide, setOpen: setDrawerSide, dragging: drawerDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture(() => {
-    composerRef.current?.blur()
-    setPlusOpen(false)
-    setOpenFolderId(undefined)
-  })
+  /** Applies one shell transition and runs its native commands. The ref is the live state, so
+   *  burst transitions (native events, back layers) never read stale React state. */
+  const applyShell = useCallback((event: ShellEvent) => {
+    const result = transitionShell(shellStateRef.current, event)
+    shellStateRef.current = result.state
+    setShell(result.state)
+    for (const command of result.commands) {
+      if (command.type === 'resume-preview') {
+        void preview.resumePreview().catch(() => applyShellRef.current({ type: 'preview-lost' }))
+      }
+    }
+  }, [])
+  useEffect(() => { applyShellRef.current = applyShell }, [applyShell])
+
+  const drawerSide = drawerSideOf(shell)
   const drawerOpen = drawerSide === 'left'
   const tasksOpen = drawerSide === 'right'
   const anyDrawerOpen = drawerSide !== undefined
+  const previewVisible = shell.preview === 'visible'
+  const progressAppId = shell.progressAppId
+
+  // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
+  const { dragging: touchDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture({
+    open: drawerSide,
+    enabled: progressAppId === undefined,
+    onReveal: () => {
+      composerRef.current?.blur()
+      setPlusOpen(false)
+      setOpenFolderId(undefined)
+    },
+    onOpen: (side) => applyShell({ type: side === 'left' ? 'open-desktop' : 'open-tasks' }),
+    onClose: () => applyShell({ type: 'close-drawer' }),
+    directRight: {
+      enabled: () => resumesHiddenApp(shellStateRef.current),
+      run: () => applyShell({ type: 'open-desktop' }),
+    },
+  })
+  const edgeDragging = useEdgeBackGesture({
+    shellRef,
+    leftDrawerRef,
+    rightDrawerRef,
+    stateRef: shellStateRef,
+    applyShell,
+  })
+  const drawerDragging = touchDragging ?? edgeDragging
 
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
@@ -86,8 +125,11 @@ export default function App() {
 
   const [conversations] = useState(() => new Conversations())
   /** The work session on the progress page, and its App, while one is open. */
-  const progress = progressAppId ? conversations.peek(progressAppId) : undefined
   const progressApp = progressAppId ? apps.find((app) => app.id === progressAppId) : undefined
+  const progress = progressApp ? conversations.peek(progressApp.id) : undefined
+  useEffect(() => {
+    if (progressAppId !== undefined && !progressApp) applyShell({ type: 'close-progress' })
+  }, [progressAppId, progressApp, applyShell])
   useSyncExternalStore(conversations.subscribe, () => anyDrawerOpen || progress ? conversations.revision : active?.revision ?? conversations.revision)
   // Agents keep working with the app in the background: a foreground service holds the process and
   // the CPU while any of them works, and lets go once all are idle. Its notification names the live
@@ -111,42 +153,34 @@ export default function App() {
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
   useEffect(() => {
-    const showDrawer = () => {
-      setDrawerSide('left')
-      setPreviewVisible(true)
-      desktopPreview.current = false
+    const visible = () => applyShell({ type: 'preview-visible' })
+    const toChat = () => applyShell({ type: 'preview-hidden' })
+    const closed = (event: Event) => {
+      const reveal = (event as CustomEvent<{ reveal?: unknown } | undefined>).detail?.reveal
+      applyShell({ type: 'preview-closed', reveal: reveal === 'chat' || reveal === 'desktop' ? reveal : undefined })
     }
-    const hidePreview = () => {
-      setPreviewVisible(false)
-      desktopPreview.current = false
+    // Native asks the underlying pane to paint before it reveals one pixel of the moved App.
+    const dragStart = (event: Event) => {
+      const direction = (event as CustomEvent<{ direction?: unknown } | undefined>).detail?.direction
+      if (direction !== 'desktop' && direction !== 'chat') return
+      flushSync(() => applyShell({ type: 'preview-drag-start', direction }))
     }
-    const showChat = () => {
-      setDrawerSide(undefined)
-      setPreviewVisible(false)
-      desktopPreview.current = false
-    }
-    const showDesktop = () => {
-      setDrawerSide('left')
-      setPreviewVisible(false)
-      desktopPreview.current = true
-    }
-    window.addEventListener('craft:preview-open', showDrawer)
-    window.addEventListener('craft:preview-close', hidePreview)
-    window.addEventListener('craft:preview-chat', showChat)
-    window.addEventListener('craft:preview-desktop', showDesktop)
+    const dragCancel = () => applyShell({ type: 'preview-drag-cancel' })
+    window.addEventListener('craft:preview-open', visible)
+    window.addEventListener('craft:preview-resume', visible)
+    window.addEventListener('craft:preview-chat', toChat)
+    window.addEventListener('craft:preview-close', closed)
+    window.addEventListener('craft:preview-drag-start', dragStart)
+    window.addEventListener('craft:preview-drag-cancel', dragCancel)
     return () => {
-      window.removeEventListener('craft:preview-open', showDrawer)
-      window.removeEventListener('craft:preview-close', hidePreview)
-      window.removeEventListener('craft:preview-chat', showChat)
-      window.removeEventListener('craft:preview-desktop', showDesktop)
+      window.removeEventListener('craft:preview-open', visible)
+      window.removeEventListener('craft:preview-resume', visible)
+      window.removeEventListener('craft:preview-chat', toChat)
+      window.removeEventListener('craft:preview-close', closed)
+      window.removeEventListener('craft:preview-drag-start', dragStart)
+      window.removeEventListener('craft:preview-drag-cancel', dragCancel)
     }
-  }, [setDrawerSide])
-  // Closing the desktop drawer returns to the App it was opened from, still running with its state.
-  useEffect(() => {
-    if (drawerSide !== undefined || !desktopPreview.current) return
-    desktopPreview.current = false
-    void preview.resumePreview().catch(() => {})
-  }, [drawerSide])
+  }, [applyShell])
   useEffect(() => {
     const paneWallpaper = previewVisible || progress ? undefined
       : drawerOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined
@@ -178,13 +212,13 @@ export default function App() {
     if (!anyDrawerOpen && !plusOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      setDrawerSide(undefined)
+      applyShell({ type: 'close-drawer' })
       setOpenFolderId(undefined)
       setPlusOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [anyDrawerOpen, plusOpen, setDrawerSide])
+  }, [anyDrawerOpen, plusOpen, applyShell])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
     active, input, composerRef, settingsOpen: progress !== undefined,
@@ -192,11 +226,11 @@ export default function App() {
 
   // System back gesture: the overlay on top closes first, then a pending confirmation; from the
   // assistant the app leaves the foreground.
-  useBackGesture(anyDrawerOpen, () => setDrawerSide(undefined))
+  useBackGesture(anyDrawerOpen, () => applyShell({ type: 'close-drawer' }))
   useBackGesture(drawerOpen && openFolderId !== undefined, () => setOpenFolderId(undefined))
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
-  useBackGesture(progress !== undefined, () => setProgressAppId(undefined))
+  useBackGesture(progress !== undefined, () => applyShell({ type: 'close-progress' }))
 
 
   /** Persistent App mailbox: post returns immediately; completion reports arrive through Conversations. */
@@ -316,7 +350,7 @@ export default function App() {
   const openProgress = (app: AppInfo) => {
     setPlusOpen(false)
     void conversations.forApp(app).load().catch(showError)
-    setProgressAppId(app.id)
+    applyShell({ type: 'open-progress', appId: app.id })
   }
 
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
@@ -361,6 +395,7 @@ export default function App() {
   return <div ref={shellRef} className="app-shell"
     data-left-drawer={drawerDragging === 'left' ? 'dragging' : drawerOpen ? 'open' : 'closed'}
     data-right-drawer={drawerDragging === 'right' ? 'dragging' : tasksOpen ? 'open' : 'closed'}
+    data-preview-drag={shell.previewDrag?.direction}
     data-wallpaper={wallpaper.unified ? 'unified' : 'independent'}
     style={{
       '--wallpaper-desktop': wallpaperImage(wallpaper.desktop),
@@ -416,7 +451,7 @@ export default function App() {
       }} t={t} />
     </>}
     {progress && progressApp && <WorkSessionPage conversation={progress} app={progressApp} locale={locale}
-      waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressAppId(undefined)}
+      waitingConfirmation={active?.confirmation !== undefined} onBack={() => applyShell({ type: 'close-progress' })}
       onRun={runnable(progressApp) ? () => void runApp(progressApp) : undefined} t={t} />}
 
 

@@ -3,7 +3,7 @@ export type DesktopEntry =
   | { id: string; kind: 'app'; slot: number }
   | { id: string; kind: 'folder'; slot: number; name: string; appIds: string[] }
 
-export const DESKTOP_COLUMNS = 4
+export const DESKTOP_COLUMNS = 3
 export const DESKTOP_LAYOUT_KEY = 'appDesktop.v3'
 
 export interface DesktopApp {

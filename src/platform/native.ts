@@ -152,7 +152,7 @@ export interface Inspection {
 export interface CraftPreviewPlugin {
   openDraft(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   openRelease(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
-  closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
+  closePreview(options?: { reveal?: 'chat' | 'desktop' }): Promise<{ ok: boolean }>
   resumePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
@@ -422,8 +422,8 @@ export const preview = {
     await bridge.preview.openRelease({ appId, title, background })
     if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
-  async closePreview(): Promise<void> {
-    await bridge.preview.closePreview({})
+  async closePreview(reveal: 'chat' | 'desktop' = 'desktop'): Promise<void> {
+    await bridge.preview.closePreview({ reveal })
   },
   async resumePreview(): Promise<void> {
     await bridge.preview.resumePreview({})
