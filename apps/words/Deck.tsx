@@ -21,7 +21,6 @@ export function Deck({ cards, progress, counts, onStart, onAdd, onDelete }: Deck
   return (
     <>
       <header className="top">
-        <h1 className="title">{t('app.title')}</h1>
         <button type="button" className="pill" data-testid="words-add" onClick={onAdd}>
           <Icon name="plus" />
           {t('deck.add')}

@@ -182,7 +182,6 @@ function App() {
   return (
     <main className="app">
       <header className="head">
-        <h1>{t(lang, 'title')}</h1>
         <p className="date">{formatDate(lang, now)}</p>
         <p className="today">
           <span data-testid="habit-today">{t(lang, 'today', { done: doneToday, total: habits.length })}</span>

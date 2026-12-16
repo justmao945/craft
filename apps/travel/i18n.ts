@@ -5,7 +5,6 @@ const isZh = navigator.language.toLowerCase().startsWith('zh')
 document.documentElement.lang = isZh ? 'zh-CN' : 'en'
 
 const zh = {
-  appName: '旅行手帐',
   newTrip: '新建旅程',
   loading: '正在翻开手帐…',
   emptyTitle: '还没有旅程',
@@ -27,7 +26,6 @@ const zh = {
   endBeforeStart: '结束日期不能早于出发日期',
   save: '保存',
   cancel: '取消',
-  back: '返回',
   entries: '手记',
   day: (day: number) => `第 ${day} 天`,
   noEntriesTitle: '还没有手记',
@@ -46,7 +44,6 @@ const zh = {
 
 /** Every user-visible string exists in both languages. */
 const en: typeof zh = {
-  appName: 'Travel journal',
   newTrip: 'New trip',
   loading: 'Opening your journal…',
   emptyTitle: 'No trips yet',
@@ -68,7 +65,6 @@ const en: typeof zh = {
   endBeforeStart: "End date can't be before the start date",
   save: 'Save',
   cancel: 'Cancel',
-  back: 'Back',
   entries: 'Entries',
   day: (day) => `Day ${day}`,
   noEntriesTitle: 'No entries yet',

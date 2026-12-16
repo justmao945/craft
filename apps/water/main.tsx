@@ -49,18 +49,8 @@ function Icon({ name }: { name: IconName }) {
   )
 }
 
-function Header({ now }: { now: Date }) {
-  return (
-    <header className="head">
-      <div>
-        <h1>{s.title}</h1>
-        <p className="date">{formatToday(now, lang)}</p>
-      </div>
-      <span className="drop" aria-hidden="true">
-        <Icon name="drop" />
-      </span>
-    </header>
-  )
+function DateLine({ now }: { now: Date }) {
+  return <p className="date">{formatToday(now, lang)}</p>
 }
 
 function TodayCard({ total, goal }: { total: number; goal: number }) {
@@ -172,7 +162,7 @@ function App() {
   if (!data)
     return (
       <div className="app">
-        <Header now={now} />
+        <DateLine now={now} />
         <p className="loading" role="status">
           <span className="spinner" aria-hidden="true" />
           {s.loading}
@@ -202,7 +192,7 @@ function App() {
 
   return (
     <div className="app">
-      <Header now={now} />
+      <DateLine now={now} />
       <main>
         <TodayCard total={todayTotal} goal={data.goalMl} />
 

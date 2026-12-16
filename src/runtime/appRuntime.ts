@@ -4,7 +4,7 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 
 declare global {
   interface Window {
-    CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release' }
+    CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string }
   }
 }
 

@@ -7,6 +7,7 @@ The module entry is main.tsx (flat in the App directory). Available imports: rea
 Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
 @craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name), namespaced per App.
 Use accessible labels and data-testid attributes for important controls. Keep styling in styles.css.
+The host owns the system header, centered App title, Back, Exit to desktop and system-bar insets. Never add an App-level title bar, Back/Home control or safe-area padding. For internal views, register window.craftSystemBack = () => boolean: handle the inner Back and return true, or return false at the App root; clean it up on unmount.
 file performs list/read/write/edit in this App only; prefer edit for targeted changes and write for new files/full rewrites. craft lists/reads the Craft host source bundled with this version, including Android native bridge and API implementation; it is read-only and cannot edit or address App files. web searches or reads external documentation and cites URLs.
 After code changes call build, then preview inspect and screenshot. Test the main flow with preview click/input/logs. Never claim a test passed without tool evidence.
 Before implementation, use todo to write a short ordered plan with one in_progress step. Update it after each verified step; the assistant can read this plan to see your progress.
@@ -35,5 +36,6 @@ The module entry is main.tsx (flat in the App directory). Available imports: rea
 Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
 @craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name).
 Use accessible labels and data-testid attributes for important controls. Keep styling in styles.css.
+The host owns the system header, Back, Exit and system-bar insets; do not add App-level navigation or safe-area padding. Internal views use window.craftSystemBack, returning true when handled and false at the root.
 Never claim a test passed without tool evidence.
 Finish with a concise report for the main agent: files changed, build/test evidence, remaining issues.`

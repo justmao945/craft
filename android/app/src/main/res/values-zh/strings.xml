@@ -1,11 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="title_activity_main">Craft</string>
+    <string name="app_nav_back">后退</string>
+    <string name="app_nav_exit">退出到桌面</string>
     <string name="agent_channel">后台运行</string>
-    <string name="agent_working">正在后台工作</string>
+    <string name="agent_working">运行中</string>
     <string name="agent_stop">停止</string>
     <string name="agent_done">任务已完成，点此查看</string>
     <string name="agent_done_channel">后台工作结果</string>
     <string name="schedule_channel">定时任务</string>
+    <string name="schedule_app_name">定时任务</string>
     <string name="schedule_failed">定时任务执行失败</string>
 </resources>

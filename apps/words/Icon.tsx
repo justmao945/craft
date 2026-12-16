@@ -1,6 +1,5 @@
 const paths = {
   plus: <path d="M10 4.5v11M4.5 10h11" />,
-  back: <path d="m11.5 5-5 5 5 5" />,
   trash: (
     <>
       <path d="M3.5 6h13" />

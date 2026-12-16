@@ -24,12 +24,13 @@ interface EdgeDetail {
  * and the swiped edge; the action mirrors a middle swipe (left edge = rightward = desktop,
  * right edge = leftward = chat/development), and overlays still receive plain Back.
  */
-export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, stateRef, applyShell }: {
+export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, stateRef, applyShell, onDrag }: {
   shellRef: RefObject<HTMLDivElement | null>
   leftDrawerRef: RefObject<HTMLElement | null>
   rightDrawerRef: RefObject<HTMLElement | null>
   stateRef: RefObject<ShellState>
   applyShell: (event: ShellEvent) => void
+  onDrag?: () => void
 }): DrawerSide | undefined {
   const [dragging, setDragging] = useState<DrawerSide>()
   const dragRef = useRef<ActiveEdgeDrag | undefined>(undefined)
@@ -44,6 +45,7 @@ export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, st
       const side = current.side
       shell.dataset[side === 'left' ? 'leftDrawer' : 'rightDrawer'] = 'dragging'
       shell.style.setProperty(side === 'left' ? '--left-drag' : '--right-drag', `${offset}px`)
+      onDrag?.()
     }
     const clearStyle = () => {
       const shell = shellRef.current
@@ -57,6 +59,8 @@ export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, st
         const edge = detail?.edge === 'right' ? 'right' : 'left'
         const state = stateRef.current
         const drawer = drawerSideOf(state)
+        // The shell's single Back layer owns both a column and its child. Subtract that layer;
+        // actual overlays (folders, menus, confirmations) still take priority over an edge drag.
         const overlays = backLayerCount() - (drawer ? 1 : 0)
         const action: EdgeAction = overlays > 0 ? { kind: 'back' } : edgeGestureOf(state, edge)
         if (action.kind === 'open' || action.kind === 'close') {
@@ -82,6 +86,7 @@ export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, st
       if (phase === 'cancel') {
         dragRef.current = undefined
         setDragging(undefined)
+        requestAnimationFrame(() => onDrag?.())
         return
       }
       if (phase === 'press') {
@@ -91,7 +96,7 @@ export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, st
         if (action.kind === 'back') runBack()
         else if (action.kind === 'open') applyShell({ type: action.side === 'left' ? 'open-desktop' : 'open-tasks' })
         else if (action.kind === 'close') applyShell({ type: 'close-drawer' })
-        else if (action.kind === 'resume') applyShell({ type: 'open-desktop' })
+        requestAnimationFrame(() => onDrag?.())
       }
     }
     window.addEventListener('craft:back-gesture', handle)
@@ -100,7 +105,7 @@ export function useEdgeBackGesture({ shellRef, leftDrawerRef, rightDrawerRef, st
       dragRef.current = undefined
       clearStyle()
     }
-  }, [applyShell, leftDrawerRef, rightDrawerRef, shellRef, stateRef])
+  }, [applyShell, leftDrawerRef, rightDrawerRef, shellRef, stateRef, onDrag])
 
   return dragging
 }

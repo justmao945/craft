@@ -1,22 +1,17 @@
-/** Pure navigation state of the host shell: the left desktop pane, middle chat, right development
- *  pane, a work-session progress page over them, and the native App preview that can be visible
- *  or detached behind the chat WebView. Native events and UI actions are the only transitions. */
+/** Pure navigation state of three persistent columns. The desktop owns the native App child,
+ *  development owns its work-session child, and changing columns never destroys either child. */
 export type ShellPane = 'chat' | 'desktop' | 'tasks'
+/** Native renderer state. Hidden means retained inside the off-screen desktop column. */
 export type PreviewStatus = 'closed' | 'visible' | 'hidden'
-export type PreviewDragDirection = 'desktop' | 'chat'
-
-/** Native preview drag paints its destination pane underneath while the finger holds it. */
-export interface PreviewDrag {
-  direction: PreviewDragDirection
-  originPane: ShellPane
-}
 
 export interface ShellState {
   pane: ShellPane
-  /** App whose work-session page covers the pane; closing it returns to `pane`. */
+  /** Work session inside the development column; retained while another column is current. */
   progressAppId?: string
+  /** App inside the desktop column; only the desktop column can make it visible. */
   preview: PreviewStatus
-  previewDrag?: PreviewDrag
+  /** A touch started in the native App is moving the whole chat WebView. */
+  previewDragging: boolean
 }
 
 export type ShellEvent =
@@ -25,20 +20,15 @@ export type ShellEvent =
   | { type: 'close-drawer' }
   | { type: 'open-progress'; appId: string }
   | { type: 'close-progress' }
-  /** The App preview is attached and covers the chat WebView. */
   | { type: 'preview-visible' }
-  /** The App preview stays alive detached behind the revealed chat pane. */
   | { type: 'preview-hidden' }
-  /** The App preview was destroyed; `reveal` names a pane the native close also revealed. */
   | { type: 'preview-closed'; reveal?: 'chat' | 'desktop' }
-  /** Resuming a hidden preview failed; no App renderer remains. */
   | { type: 'preview-lost' }
-  /** The visible App began following a horizontal drag toward one adjacent pane. */
-  | { type: 'preview-drag-start'; direction: PreviewDragDirection }
-  /** The drag snapped back to the visible App. */
+  | { type: 'preview-drag-start' }
   | { type: 'preview-drag-cancel' }
+  | { type: 'preview-drag-end' }
 
-export type ShellCommand = { type: 'resume-preview' }
+export type ShellCommand = { type: 'resume-preview' } | { type: 'hide-preview' }
 
 export interface ShellTransition {
   state: ShellState
@@ -48,47 +38,28 @@ export interface ShellTransition {
 export const INITIAL_SHELL: ShellState = {
   pane: 'chat',
   preview: 'closed',
+  previewDragging: false,
 }
 
 const unchanged = (state: ShellState): ShellTransition => ({ state, commands: [] })
 
-const withoutProgress = (state: ShellState): ShellState => ({
-  pane: state.pane,
-  preview: state.preview,
-})
-
-const withoutOverlays = (state: ShellState): ShellState => ({
-  pane: state.pane,
-  preview: state.preview,
-})
-
-/** The drawer visible for the current state; progress pages cover the panes so no drawer shows. */
+/** The side column visible for the current state, including while it shows its child page. */
 export function drawerSideOf(state: ShellState): 'left' | 'right' | undefined {
-  if (state.progressAppId !== undefined) return undefined
   if (state.pane === 'desktop') return 'left'
   if (state.pane === 'tasks') return 'right'
   return undefined
 }
 
-/** A rightward swipe on the chat returns to the App detached behind it instead of opening the desktop. */
-export const resumesHiddenApp = (state: ShellState): boolean =>
-  state.pane === 'chat' && state.progressAppId === undefined && state.preview === 'hidden'
-
 export type EdgeGestureAction =
   | { kind: 'open'; side: 'left' | 'right' }
   | { kind: 'close'; side: 'left' | 'right' }
-  | { kind: 'resume' }
   | { kind: 'none' }
 
-/** System edge back gestures map to the same horizontal pane gesture as a finger swipe:
- *  a left-edge inward (rightward) drag moves toward the desktop, a right-edge inward
- *  (leftward) drag moves toward the chat or development drawer. */
+/** System edge Back mirrors the same column drag as an in-content swipe. A visible native App
+ *  owns its edge gestures and forwards only the allowed desktop-to-chat direction itself. */
 export function edgeGestureOf(state: ShellState, edge: 'left' | 'right'): EdgeGestureAction {
-  if (state.progressAppId !== undefined || state.preview === 'visible') return { kind: 'none' }
-  if (state.pane === 'chat') {
-    if (edge === 'left') return resumesHiddenApp(state) ? { kind: 'resume' } : { kind: 'open', side: 'left' }
-    return { kind: 'open', side: 'right' }
-  }
+  if (state.preview === 'visible' && state.pane === 'desktop') return { kind: 'none' }
+  if (state.pane === 'chat') return { kind: 'open', side: edge === 'left' ? 'left' : 'right' }
   if (state.pane === 'desktop') return edge === 'right' ? { kind: 'close', side: 'left' } : { kind: 'none' }
   return edge === 'left' ? { kind: 'close', side: 'right' } : { kind: 'none' }
 }
@@ -96,69 +67,64 @@ export function edgeGestureOf(state: ShellState, edge: 'left' | 'right'): EdgeGe
 export function transitionShell(state: ShellState, event: ShellEvent): ShellTransition {
   switch (event.type) {
     case 'open-desktop': {
-      if (state.progressAppId !== undefined || state.preview === 'visible' || state.pane !== 'chat') return unchanged(state)
-      if (resumesHiddenApp(state)) return { state, commands: [{ type: 'resume-preview' }] }
-      return { state: { ...state, pane: 'desktop' }, commands: [] }
+      if (state.pane !== 'chat') return unchanged(state)
+      const resume = state.preview === 'hidden'
+      return {
+        state: { ...state, pane: 'desktop', preview: resume ? 'visible' : state.preview, previewDragging: false },
+        commands: resume ? [{ type: 'resume-preview' }] : [],
+      }
     }
     case 'open-tasks': {
-      // Drawers are siblings: a gesture from the chat opens one, a reverse drag closes it.
-      if (state.pane !== 'chat' || state.progressAppId !== undefined || state.preview === 'visible') return unchanged(state)
-      return { state: { ...state, pane: 'tasks' }, commands: [] }
+      if (state.pane !== 'chat') return unchanged(state)
+      return { state: { ...state, pane: 'tasks', previewDragging: false }, commands: [] }
     }
     case 'close-drawer': {
-      if (state.pane === 'chat' || state.progressAppId !== undefined) return unchanged(state)
-      return { state: { ...state, pane: 'chat' }, commands: [] }
+      if (state.pane === 'chat') return unchanged(state)
+      const hide = state.pane === 'desktop' && state.preview === 'visible'
+      return {
+        state: { ...state, pane: 'chat', preview: hide ? 'hidden' : state.preview, previewDragging: false },
+        commands: hide ? [{ type: 'hide-preview' }] : [],
+      }
     }
     case 'open-progress': {
-      if (state.preview === 'visible' || state.progressAppId === event.appId) return unchanged(state)
-      return { state: { ...state, progressAppId: event.appId }, commands: [] }
+      if (state.pane === 'tasks' && state.progressAppId === event.appId) return unchanged(state)
+      const hide = state.pane === 'desktop' && state.preview === 'visible'
+      return {
+        state: {
+          ...state,
+          pane: 'tasks',
+          progressAppId: event.appId,
+          preview: hide ? 'hidden' : state.preview,
+          previewDragging: false,
+        },
+        commands: hide ? [{ type: 'hide-preview' }] : [],
+      }
     }
     case 'close-progress': {
       if (state.progressAppId === undefined) return unchanged(state)
-      return { state: withoutProgress(state), commands: [] }
+      return { state: { ...state, progressAppId: undefined }, commands: [] }
     }
-    case 'preview-visible': {
-      if (state.preview === 'visible' && state.progressAppId === undefined && !state.previewDrag) return unchanged(state)
-      return {
-        state: { ...withoutOverlays(state), preview: 'visible' },
-        commands: [],
-      }
-    }
-    case 'preview-hidden': {
-      return {
-        state: { ...withoutOverlays(state), pane: 'chat', preview: 'hidden' },
-        commands: [],
-      }
-    }
+    case 'preview-visible':
+      return { state: { ...state, pane: 'desktop', preview: 'visible', previewDragging: false }, commands: [] }
+    case 'preview-hidden':
+      return { state: { ...state, pane: 'chat', preview: 'hidden', previewDragging: false }, commands: [] }
     case 'preview-closed': {
-      const closed: ShellState = { ...withoutOverlays(state), preview: 'closed' }
-      if (event.reveal === 'desktop') return { state: { ...closed, pane: 'desktop' }, commands: [] }
-      if (event.reveal === 'chat') return { state: { ...closed, pane: 'chat' }, commands: [] }
+      const closed: ShellState = { ...state, preview: 'closed', previewDragging: false }
+      if (event.reveal) return { state: { ...closed, pane: event.reveal }, commands: [] }
       return { state: closed, commands: [] }
     }
-    case 'preview-lost': {
-      if (state.preview === 'closed' && !state.previewDrag) return unchanged(state)
-      return { state: { ...state, preview: 'closed', previewDrag: undefined }, commands: [] }
-    }
-    case 'preview-drag-start': {
-      if (state.preview !== 'visible' || state.progressAppId !== undefined) return unchanged(state)
-      const originPane = state.previewDrag?.originPane ?? state.pane
-      const pane: ShellPane = event.direction === 'desktop' ? 'desktop' : 'chat'
-      if (state.pane === pane && state.previewDrag?.direction === event.direction) return unchanged(state)
-      return {
-        state: { ...state, pane, previewDrag: { direction: event.direction, originPane } },
-        commands: [],
-      }
-    }
-    case 'preview-drag-cancel': {
-      if (!state.previewDrag) return unchanged(state)
-      if (state.preview !== 'visible') {
-        return { state: { ...state, previewDrag: undefined }, commands: [] }
-      }
-      return {
-        state: { ...state, pane: state.previewDrag.originPane, previewDrag: undefined },
-        commands: [],
-      }
-    }
+    case 'preview-lost':
+      return { state: { ...state, preview: 'closed', previewDragging: false }, commands: [] }
+    case 'preview-drag-start':
+      if (state.pane !== 'desktop' || state.preview !== 'visible') return unchanged(state)
+      // Chat must be inside the WebView's own clip before native translation can reveal it.
+      return { state: { ...state, pane: 'chat', previewDragging: true }, commands: [] }
+    case 'preview-drag-cancel':
+      if (!state.previewDragging) return unchanged(state)
+      // Keep the no-transition flag until native has reset its offsets and the host is synchronized.
+      return { state: { ...state, pane: 'desktop', previewDragging: true }, commands: [] }
+    case 'preview-drag-end':
+      if (!state.previewDragging) return unchanged(state)
+      return { state: { ...state, previewDragging: false }, commands: [] }
   }
 }

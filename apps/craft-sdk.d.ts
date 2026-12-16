@@ -1,4 +1,10 @@
 /** Host module every App may import; the project compiler resolves it from window.CraftRuntime. */
+interface Window {
+  CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string }
+  /** System Header/hardware Back: true consumes an internal navigation, false exits the root. */
+  craftSystemBack?: () => boolean
+}
+
 declare module '@craft/sdk' {
   export const storage: {
     /** Resolves the stored JSON value, or `fallback` when absent or unreadable. */

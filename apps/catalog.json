@@ -17,6 +17,14 @@
       },
       "releases": [
         {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
+        {
           "version": "1.0.0",
           "date": "2026-11-25",
           "note": {
@@ -41,6 +49,14 @@
         "en": "Simple entries, clear cash flow"
       },
       "releases": [
+        {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
         {
           "version": "1.0.0",
           "date": "2026-11-25",
@@ -67,6 +83,14 @@
       },
       "releases": [
         {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
+        {
           "version": "1.0.0",
           "date": "2026-11-25",
           "note": {
@@ -91,6 +115,14 @@
         "en": "Keep the views and stories"
       },
       "releases": [
+        {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
         {
           "version": "1.0.0",
           "date": "2026-11-25",
@@ -117,6 +149,14 @@
       },
       "releases": [
         {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
+        {
           "version": "1.0.0",
           "date": "2026-11-25",
           "note": {
@@ -141,6 +181,14 @@
         "en": "One cup at a time"
       },
       "releases": [
+        {
+          "version": "1.1.0",
+          "date": "2026-12-17",
+          "note": {
+            "zh": "统一使用系统导航栏",
+            "en": "Uses the shared system header"
+          }
+        },
         {
           "version": "1.0.0",
           "date": "2026-11-25",

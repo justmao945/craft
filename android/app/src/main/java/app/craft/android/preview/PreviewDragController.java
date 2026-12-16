@@ -10,48 +10,38 @@ import android.view.animation.PathInterpolator;
 
 import java.util.ArrayList;
 
-/**
- * Interactive horizontal drag for the visible App preview. The preview follows the finger over
- * the pane it is heading toward; release snaps back or commit-slides off screen using the same
- * half-width / fling rule as the WebView shell drawers. Vertical touches remain with the App.
- */
+/** The App is the desktop column's child, so its only horizontal navigation is leftward to chat.
+ *  Vertical and rightward touches stay with the App. The App leaves leftward while the host reveals
+ *  the real chat column from the right, then commits the same shell state as a chat-originated drag. */
 public final class PreviewDragController {
     public interface Host {
         int previewDragWidth();
         void cancelPreviewTouch(MotionEvent event);
-        void startPreviewDragUnderlay(String direction, Runnable ready);
+        void startPreviewDragUnderlay(Runnable ready);
         void cancelPreviewDragUnderlay();
         void applyPreviewDragOffset(float translationX);
-        void commitPreviewDragToDesktop();
-        void commitPreviewDragToChat(boolean destroy);
+        void resetPreviewDragPosition();
+        void commitPreviewDragToChat();
     }
 
-    /** Same release tuning as useDrawerGesture: 0.5 dp/ms over the last 100 ms. */
     private static final float FLING_DP_PER_MS = 0.5f;
     private static final float VELOCITY_WINDOW_MS = 100f;
-    /** Matches the WebView drawer transition (.32s cubic-bezier(.2,.85,.2,1)). */
     private static final long SETTLE_MS = 320L;
 
     private static final class Drag {
         final int pointerId;
-        /** +1 drags right toward the desktop; -1 drags left toward the chat. */
-        final int direction;
         final float width;
-        /** True when driven by the system Back gesture rather than direct touch events. */
-        boolean external;
-        /** A confirmation/plugin close destroys the App even though the gesture goes to chat. */
-        boolean destroyOnChatCommit;
+        final boolean external;
         float pendingX;
         boolean underlayReady;
 
-        Drag(int pointerId, int direction, float width) {
+        Drag(int pointerId, float width, boolean external) {
             this.pointerId = pointerId;
-            this.direction = direction;
             this.width = width;
+            this.external = external;
         }
     }
 
-    private final Context context;
     private final Host host;
     private final int touchSlop;
     private final float density;
@@ -64,21 +54,12 @@ public final class PreviewDragController {
     private ValueAnimator settleAnimator;
 
     public PreviewDragController(Context context, Host host) {
-        this.context = context;
         this.host = host;
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.density = context.getResources().getDisplayMetrics().density;
     }
 
-    /** True while a drag or its settle animation owns the preview. */
-    public boolean isActive() {
-        return activeDrag != null || settling;
-    }
-
-    /**
-     * Returns true when the controller consumed the event. False lets the preview WebView handle
-     * taps, vertical scrolling and pre-lock movement.
-     */
+    /** Returns true only while the shared column drag owns the event. */
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (settling) return true;
         if (activeDrag != null) {
@@ -101,20 +82,14 @@ public final class PreviewDragController {
         }
     }
 
-    /** Starts a drag driven by system Back progress (edge swipes mirror middle drags). */
-    public boolean beginExternalDrag(int direction) {
-        return beginExternalDrag(direction, false);
-    }
-
-    private boolean beginExternalDrag(int direction, boolean destroyOnChatCommit) {
+    /** Starts the desktop-to-chat drag from a right-edge system Back gesture. */
+    public boolean beginExternalDrag() {
         if (activeDrag != null || settling) return false;
         int width = host.previewDragWidth();
         if (width <= 0) return false;
-        final Drag drag = new Drag(MotionEvent.INVALID_POINTER_ID, direction, width);
-        drag.external = true;
-        drag.destroyOnChatCommit = destroyOnChatCommit;
+        final Drag drag = new Drag(MotionEvent.INVALID_POINTER_ID, width, true);
         activeDrag = drag;
-        host.startPreviewDragUnderlay(drag.direction > 0 ? "desktop" : "chat", () -> {
+        host.startPreviewDragUnderlay(() -> {
             if (activeDrag == drag) {
                 drag.underlayReady = true;
                 host.applyPreviewDragOffset(drag.pendingX);
@@ -123,29 +98,11 @@ public final class PreviewDragController {
         return true;
     }
 
-    /** Plays the standard pane transition from the settled App in `direction`, then commits. */
-    public boolean animateExternalCommit(int direction, boolean destroyOnChatCommit) {
-        if (activeDrag != null || settling) return false;
-        int width = host.previewDragWidth();
-        if (width <= 0) return false;
-        final Drag drag = new Drag(MotionEvent.INVALID_POINTER_ID, direction, width);
-        drag.external = true;
-        drag.destroyOnChatCommit = destroyOnChatCommit;
-        activeDrag = drag;
-        host.startPreviewDragUnderlay(direction > 0 ? "desktop" : "chat", () -> {
-            if (activeDrag != drag) return;
-            drag.underlayReady = true;
-            drag.pendingX = 0f;
-            settle(true);
-        });
-        return true;
-    }
-
     public void updateExternalDrag(float progress) {
         Drag drag = activeDrag;
         if (drag == null || !drag.external) return;
-        float clampedProgress = Math.max(0f, Math.min(1f, progress));
-        drag.pendingX = clamp(drag.direction * clampedProgress * drag.width, drag);
+        float clamped = Math.max(0f, Math.min(1f, progress));
+        drag.pendingX = -clamped * drag.width;
         if (drag.underlayReady) host.applyPreviewDragOffset(drag.pendingX);
     }
 
@@ -155,8 +112,9 @@ public final class PreviewDragController {
         settle(commit);
     }
 
-    /** Cancels any gesture/animation and restores the preview offset (used by close/hide lifecycles). */
+    /** Cancels native motion and clears the matching shell drag state. */
     public void cancelAndReset() {
+        boolean active = activeDrag != null || settling;
         if (settleAnimator != null) {
             ValueAnimator animator = settleAnimator;
             settleAnimator = null;
@@ -165,7 +123,8 @@ public final class PreviewDragController {
         activeDrag = null;
         settling = false;
         clearCandidate();
-        host.applyPreviewDragOffset(0f);
+        if (active) host.cancelPreviewDragUnderlay();
+        else host.resetPreviewDragPosition();
     }
 
     private void startCandidate(MotionEvent event) {
@@ -193,16 +152,21 @@ public final class PreviewDragController {
             return false;
         }
         if (Math.abs(dx) < touchSlop || Math.abs(dx) <= Math.abs(dy)) return false;
+        // Desktop is the leftmost column; a rightward drag belongs to the App itself.
+        if (dx > 0f) {
+            clearCandidate();
+            return false;
+        }
         int width = host.previewDragWidth();
         if (width <= 0) {
             clearCandidate();
             return false;
         }
-        final Drag drag = new Drag(gesturePointerId, dx > 0 ? 1 : -1, width);
-        drag.pendingX = clamp(dx, drag);
+        final Drag drag = new Drag(gesturePointerId, width, false);
+        drag.pendingX = Math.max(-width, dx);
         activeDrag = drag;
         host.cancelPreviewTouch(event);
-        host.startPreviewDragUnderlay(drag.direction > 0 ? "desktop" : "chat", () -> {
+        host.startPreviewDragUnderlay(() -> {
             if (activeDrag == drag) {
                 drag.underlayReady = true;
                 host.applyPreviewDragOffset(drag.pendingX);
@@ -225,15 +189,12 @@ public final class PreviewDragController {
         }
         float x = event.getX(index);
         addSample(x, event.getEventTime());
-        activeDrag.pendingX = clamp(x - gestureStartX, activeDrag);
+        activeDrag.pendingX = Math.max(-activeDrag.width, Math.min(0f, x - gestureStartX));
         if (activeDrag.underlayReady) host.applyPreviewDragOffset(activeDrag.pendingX);
         if (action != MotionEvent.ACTION_UP) return;
         float velocity = velocityDpPerMs();
-        boolean commit = activeDrag.direction > 0
-                ? (velocity >= FLING_DP_PER_MS
-                        || (velocity > -FLING_DP_PER_MS && activeDrag.pendingX > activeDrag.width / 2f))
-                : (velocity <= -FLING_DP_PER_MS
-                        || (velocity < FLING_DP_PER_MS && -activeDrag.pendingX > activeDrag.width / 2f));
+        boolean commit = velocity <= -FLING_DP_PER_MS
+                || (velocity < FLING_DP_PER_MS && -activeDrag.pendingX > activeDrag.width / 2f);
         settle(commit);
     }
 
@@ -243,9 +204,8 @@ public final class PreviewDragController {
         activeDrag = null;
         clearCandidate();
         float from = drag.underlayReady ? drag.pendingX : 0f;
-        float to = commit ? (drag.direction > 0 ? drag.width : -drag.width) : 0f;
+        float to = commit ? -drag.width : 0f;
         if (!commit && Math.abs(from) < 0.5f) {
-            host.applyPreviewDragOffset(0f);
             host.cancelPreviewDragUnderlay();
             return;
         }
@@ -267,22 +227,12 @@ public final class PreviewDragController {
                 if (cancelled) return;
                 settleAnimator = null;
                 settling = false;
-                if (commit) {
-                    if (drag.direction > 0) host.commitPreviewDragToDesktop();
-                    else host.commitPreviewDragToChat(drag.destroyOnChatCommit);
-                } else {
-                    host.applyPreviewDragOffset(0f);
-                    host.cancelPreviewDragUnderlay();
-                }
+                if (commit) host.commitPreviewDragToChat();
+                else host.cancelPreviewDragUnderlay();
             }
         });
         settleAnimator = animator;
         animator.start();
-    }
-
-    private float clamp(float dx, Drag drag) {
-        if (drag.direction > 0) return Math.max(0f, Math.min(drag.width, dx));
-        return Math.min(0f, Math.max(-drag.width, dx));
     }
 
     private void addSample(float x, long time) {

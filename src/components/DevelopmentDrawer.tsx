@@ -1,5 +1,5 @@
 import { ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { currentTask } from '../app/appPresentation'
 import type { AppState } from '../app/appPresentation'
 import type { AppGlyphIcon } from './AppGlyph'
@@ -20,15 +20,17 @@ export interface DevelopmentRow {
 }
 
 /** Development projects live separately from installed apps. The whole pane is just their live list. */
-export function DevelopmentDrawer({ drawerRef, inert, rows, onOpen, t }: {
+export function DevelopmentDrawer({ drawerRef, inert, rows, onOpen, session, t }: {
   drawerRef: RefObject<HTMLElement | null>
   inert: boolean
   rows: DevelopmentRow[]
   onOpen: (id: string) => void
+  /** Child page owned by this column; it remains mounted when another column is current. */
+  session?: ReactNode
   t: Translator
 }) {
-  return <aside ref={drawerRef} className="drawer tasks-drawer" role="dialog" aria-modal="true" aria-label={t('tasks.title')} inert={inert}>
-    <div className="task-list">
+  return <aside ref={drawerRef} className={`drawer tasks-drawer${session ? ' has-session' : ''}`} aria-label={t('tasks.title')} inert={inert}>
+    {session ?? <div className="task-list">
       {rows.map(({ id, icon: Icon, tone, name, status, working, todos }) => {
         const done = todos.filter((item) => item.status === 'completed').length
         const current = currentTask(todos)
@@ -53,6 +55,6 @@ export function DevelopmentDrawer({ drawerRef, inert, rows, onOpen, t }: {
         <ListTodo size={25} strokeWidth={1.6} />
         <strong>{t('tasks.empty')}</strong>
       </div>}
-    </div>
+    </div>}
   </aside>
 }

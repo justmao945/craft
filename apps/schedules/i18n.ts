@@ -3,7 +3,6 @@ export const isZh = (navigator.language ?? 'en').toLowerCase().startsWith('zh')
 export const locale = isZh ? 'zh-CN' : 'en'
 
 const dict = {
-  title: ['定时任务', 'Scheduled tasks'],
   loading: ['正在读取任务…', 'Loading tasks…'],
   refresh: ['刷新', 'Refresh'],
   refreshing: ['正在刷新…', 'Refreshing…'],

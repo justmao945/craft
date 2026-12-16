@@ -36,7 +36,6 @@ const ICONS: Record<string, LucideIcon> = {
 
 const zh = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
 const text = {
-  title: zh ? '应用商店' : 'App Store',
   search: zh ? '搜索应用' : 'Search apps',
   open: zh ? '打开' : 'Open',
   install: zh ? '安装' : 'Install',
@@ -84,9 +83,6 @@ function StoreApp() {
   }
 
   return <div className="store-root">
-    <header className="store-header">
-      <h1>{text.title}</h1>
-    </header>
     <div className="store-list">
       <div className="store-card">
         {filtered.map((work) => {

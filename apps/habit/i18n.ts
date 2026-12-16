@@ -5,7 +5,6 @@ export type Lang = 'zh' | 'en'
 export const detectLanguage = (): Lang => (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en')
 
 const dict = {
-  title: { zh: '习惯打卡', en: 'Habit tracker' },
   today: { zh: '今天 {done}/{total}', en: '{done} of {total} today' },
   progress: { zh: '今日完成情况', en: 'Today’s progress' },
   streak: { zh: '连续 {n} 天', en: '{n}-day streak' },

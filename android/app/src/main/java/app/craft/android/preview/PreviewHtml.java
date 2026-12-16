@@ -51,6 +51,7 @@ final class PreviewHtml {
         try {
             ctx.put("appId", renderer.appId == null ? "" : renderer.appId);
             ctx.put("environment", renderer.environment == null ? "draft" : renderer.environment);
+            if (renderer.scheduleId != null) ctx.put("scheduleId", renderer.scheduleId);
         } catch (Exception ignored) {
             // appId/environment are plain strings; put cannot fail
         }

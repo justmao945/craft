@@ -34,7 +34,7 @@ export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
 
 /** Usage-based compaction trigger (omp-style): fire at TRIGGER percent of the model window. */
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
-const DEFAULT_COMPACTION_PERCENT = 30
+const DEFAULT_COMPACTION_PERCENT = 50
 /** Where a file tool reads and writes: an App's sources, or the assistant's general workspace. */
 interface FileTarget {
   /** The App whose sources are meant; absent for the general workspace. */

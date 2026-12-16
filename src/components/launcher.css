@@ -1,24 +1,25 @@
-/* Three equal panes: the app desktop on the left, chat in the middle, development work on the right.
-   Each pane may carry its own wallpaper, or all share one fixed wallpaper behind them. */
-.app-shell { --pane-w: min(100%, 720px); }
+/* One horizontal track owns three persistent columns. Children never become full-window overlays:
+   the desktop hosts its native App surface, and development hosts its selected work session. */
+.app-shell { --pane-w: 100%; }
 .app-shell::before { content: ''; position: absolute; inset: 0; background: var(--bg); }
 .app-shell[data-wallpaper='unified']::before { background-image: var(--wallpaper-desktop); background-size: cover; background-position: center; }
-.craft-screen { position: relative; z-index: 1; background-image: linear-gradient(var(--pane-veil), var(--pane-veil)); box-shadow: var(--edge-shadow); transition: transform .32s cubic-bezier(.2, .85, .2, 1); will-change: transform; }
-.app-shell[data-left-drawer=open] .craft-screen { transform: translateX(var(--pane-w)); }
-/* A native App drag paints its underlay pane without playing the drawer's own transition. */
-.app-shell[data-preview-drag] .craft-screen, .app-shell[data-preview-drag] .drawer { transition: none; }
-.app-shell[data-right-drawer=open] .craft-screen { transform: translateX(calc(0px - var(--pane-w))); }
-.app-shell[data-left-drawer=dragging] .craft-screen { transform: translateX(var(--left-drag, 0px)); transition: none; }
-.app-shell[data-right-drawer=dragging] .craft-screen { transform: translateX(calc(0px - var(--right-drag, 0px))); transition: none; }
-.drawer { position: absolute; z-index: 0; top: 0; bottom: 0; display: flex; width: var(--pane-w); flex-direction: column; padding: calc(var(--system-inset-top) + 12px) 12px calc(var(--system-inset-bottom) + 10px); transition: transform .32s cubic-bezier(.2, .85, .2, 1); will-change: transform; }
-.app-drawer { left: 0; background-image: var(--desktop-veil); padding: calc(var(--system-inset-top) + 22px) 10px calc(var(--system-inset-bottom) + 14px); transform: translateX(-100%); }
-.tasks-drawer { right: 0; background-image: var(--desktop-veil); padding: calc(var(--system-inset-top) + 22px) 16px calc(var(--system-inset-bottom) + 14px); transform: translateX(100%); }
+.shell-track { position: absolute; inset: 0; transform: translateX(0); transition: transform .32s cubic-bezier(.2, .85, .2, 1); will-change: transform; }
+.app-shell[data-pane='desktop'] .shell-track { transform: translateX(var(--pane-w)); }
+.app-shell[data-pane='tasks'] .shell-track { transform: translateX(calc(0px - var(--pane-w))); }
+.app-shell[data-left-drawer='dragging'] .shell-track { transform: translateX(var(--left-drag, 0px)); transition: none; }
+.app-shell[data-right-drawer='dragging'] .shell-track { transform: translateX(calc(0px - var(--right-drag, 0px))); transition: none; }
+/* A native-originated drag translates the whole WebView instead of starting a competing CSS tween. */
+.app-shell[data-preview-drag] .shell-track { transition: none; }
+.shell-track > .craft-screen { position: absolute; z-index: 1; inset: 0; box-sizing: border-box; width: var(--pane-w); height: 100%; min-height: 0; flex: none; padding-top: var(--system-inset-top); background-image: linear-gradient(var(--pane-veil), var(--pane-veil)); box-shadow: var(--edge-shadow); }
+.drawer { position: absolute; top: 0; bottom: 0; display: flex; width: var(--pane-w); flex-direction: column; padding: calc(var(--system-inset-top) + 12px) 12px calc(var(--system-inset-bottom) + 10px); }
+.app-drawer { left: calc(0px - var(--pane-w)); background-image: var(--desktop-veil); padding: calc(var(--system-inset-top) + 22px) 10px calc(var(--system-inset-bottom) + 14px); }
+.tasks-drawer { left: var(--pane-w); background-image: var(--desktop-veil); padding: calc(var(--system-inset-top) + 22px) 16px calc(var(--system-inset-bottom) + 14px); }
 .app-shell[data-wallpaper='independent'] .craft-screen { background-image: linear-gradient(var(--pane-veil), var(--pane-veil)), var(--wallpaper-chat); background-size: auto, cover; background-position: center; }
 .app-shell[data-wallpaper='independent'] .app-drawer { background-image: var(--desktop-veil), var(--wallpaper-desktop); background-size: auto, cover; background-position: center; }
 .app-shell[data-wallpaper='independent'] .tasks-drawer { background-image: var(--desktop-veil), var(--wallpaper-tasks); background-size: auto, cover; background-position: center; }
-.app-shell[data-left-drawer=open] .app-drawer, .app-shell[data-right-drawer=open] .tasks-drawer { transform: translateX(0); }
-.app-shell[data-left-drawer=dragging] .app-drawer { transform: translateX(calc(var(--left-drag, 0px) - 100%)); transition: none; }
-.app-shell[data-right-drawer=dragging] .tasks-drawer { transform: translateX(calc(100% - var(--right-drag, 0px))); transition: none; }
+.desktop-app-host { position: absolute; inset: 0; pointer-events: none; }
+.tasks-drawer.has-session { background: var(--bg); padding: 0; }
+.tasks-drawer .session-page { width: 100%; min-height: 0; flex: 1; }
 .drawer-search { display: flex; height: 40px; flex: 0 0 auto; align-items: center; gap: 9px; margin-top: 10px; border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--surface) 82%, transparent); padding: 0 14px; color: var(--muted); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 80%, transparent), var(--shadow); backdrop-filter: blur(18px); }
 .drawer-search:focus-within { border-color: var(--focus); }
 .drawer-search input { min-width: 0; height: 100%; flex: 1; border: 0; background: transparent; color: var(--ink); font-size: 13px; }
@@ -188,6 +189,6 @@ button.drawer-list-state { color: var(--accent-ink); }
   .folder-popover { background: rgba(16, 20, 32, .16); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .craft-screen, .drawer, .task-progress-track i, .app-tile, .app-icon-wrap { transition: none; }
+  .shell-track, .task-progress-track i, .app-tile, .app-icon-wrap { transition: none; }
   .desktop-grid, .drawer-search, .folder-name, .folder-members .app-tile, .folder-scrim, .folder-popover, .app-context-menu { animation: none; }
 }

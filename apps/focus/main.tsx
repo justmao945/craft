@@ -24,13 +24,6 @@ const MODES: Mode[] = ['focus', 'break']
 const CIRCUMFERENCE = 2 * Math.PI * 45
 
 const ICONS = {
-  timer: (
-    <>
-      <path d="M10 2h4" />
-      <circle cx="12" cy="14" r="8" />
-      <path d="m12 14 3-3" />
-    </>
-  ),
   play: <path d="M8 5.5v13l10-6.5z" />,
   pause: <path d="M9 5v14M15 5v14" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
@@ -256,20 +249,12 @@ function App() {
 
   return (
     <div className={loaded ? 'app' : 'app is-loading'}>
-      <header className="header">
-        <span className="mark">
-          <Icon name="timer" />
-        </span>
-        <div>
-          <h1>{t(lang, 'title')}</h1>
-          <p className="today" data-testid="focus-today">
-            {t(lang, 'today', {
-              sessions: t(lang, today.sessions === 1 ? 'sessionOne' : 'sessionMany', { n: today.sessions }),
-              minutes: minutesText(today.minutes),
-            })}
-          </p>
-        </div>
-      </header>
+      <p className="today" data-testid="focus-today">
+        {t(lang, 'today', {
+          sessions: t(lang, today.sessions === 1 ? 'sessionOne' : 'sessionMany', { n: today.sessions }),
+          minutes: minutesText(today.minutes),
+        })}
+      </p>
 
       <section className="card timer-card">
         <div className="seg" role="group" aria-label={t(lang, 'modeLabel')}>

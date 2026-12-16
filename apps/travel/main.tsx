@@ -6,6 +6,12 @@ import { byDay, coverHue, daysBetween, isDay, loadEntries, loadTrips, newId, sav
 import type { Entry, EntryInput, Trip, TripInput, TripStatus } from './model'
 import './styles.css'
 
+declare global {
+  interface Window {
+    craftSystemBack?: () => boolean
+  }
+}
+
 /* ---------- icons: 20px, stroke 1.8, round caps ---------- */
 
 function Icon({ children }: { children: ReactNode }) {
@@ -145,7 +151,6 @@ function TripList({ trips, counts, freshId, onNew, onOpen }: {
   return (
     <>
       <header className="topbar">
-        <h1 className="page-title">{t.appName}</h1>
         <button type="button" className="btn btn-primary btn-pill" data-testid="travel-new" onClick={onNew} disabled={trips === null}>
           <Icon>
             <path d="M12 5v14M5 12h14" />
@@ -429,10 +434,9 @@ function Composer({ onAdd }: { onAdd: (input: EntryInput) => void }) {
   )
 }
 
-function TripDetail({ trip, entries, onBack, onAdd, onDelete }: {
+function TripDetail({ trip, entries, onAdd, onDelete }: {
   trip: Trip
   entries: Entry[]
-  onBack: () => void
   onAdd: (input: EntryInput) => string
   onDelete: (id: string) => void
 }) {
@@ -444,15 +448,7 @@ function TripDetail({ trip, entries, onBack, onAdd, onDelete }: {
 
   return (
     <>
-      <header className="topbar">
-        <button type="button" className="icon-btn" data-testid="travel-back" aria-label={t.back} onClick={onBack}>
-          <Icon>
-            <path d="m15 5-7 7 7 7" />
-          </Icon>
-        </button>
-        <span className="topbar-title">{t.appName}</span>
-      </header>
-      <main className="content">
+      <main className="content detail">
         <section className="card hero">
           <Cover trip={trip} status={tripStatus(trip, today())} large />
           <div className="hero-body">
@@ -537,6 +533,16 @@ function App() {
     window.scrollTo(0, openId ? 0 : scrollBeforeOpen.current)
   }, [openId])
 
+  useEffect(() => {
+    window.craftSystemBack = () => {
+      if (creating) setCreating(false)
+      else if (openId) setOpenId(null)
+      else return false
+      return true
+    }
+    return () => { delete window.craftSystemBack }
+  }, [creating, openId])
+
   const openTrip = trips?.find((trip) => trip.id === openId)
   const counts = new Map<string, number>()
   for (const entry of entries) counts.set(entry.tripId, (counts.get(entry.tripId) ?? 0) + 1)
@@ -570,7 +576,6 @@ function App() {
           <TripDetail
             trip={openTrip}
             entries={entries.filter((entry) => entry.tripId === openTrip.id)}
-            onBack={() => setOpenId(null)}
             onAdd={(input) => addEntry(openTrip.id, input)}
             onDelete={removeEntry}
           />

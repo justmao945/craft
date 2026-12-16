@@ -31,10 +31,11 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
   Nothing a App does can create, change or cancel a task.
 - React 19 + TypeScript. `tsc` enforces `noUnusedLocals` and `noUnusedParameters`.
 - Host page: `<div id="root"></div>`, base CSS `html,body{margin:0;min-height:100%}` and
-  `#root{min-height:100vh}`. The page is drawn edge-to-edge under transparent system bars on
-  Android, so the app container applies safe-area padding itself, e.g.
-  `padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))`,
-  and any sticky bottom bar adds `env(safe-area-inset-bottom)`. Viewport meta is
+  `#root{min-height:100vh}`. Every App runs inside the host's system container: a native Header owns
+  the centered App title, Back and Exit to desktop, and the content is already clear of system bars.
+  Never add an App-level title bar, Back/Home control or safe-area padding. Internal views register
+  `window.craftSystemBack = () => boolean`: handle the inner Back and return true, or return false
+  at the App root; clean it up on unmount. Viewport meta is
   `width=device-width, initial-scale=1, viewport-fit=cover`.
 
 ## Behaviour rules
@@ -61,7 +62,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 - Font: `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Roboto, sans-serif`
 - Radii: 16px cards, 12px inputs/buttons, 999px pills. Card = surface + 1px border + shadow
   `0 2px 8px rgba(0,0,0,.04)` (light) / none (dark).
-- Type: 28px page title (weight 600), 16px section titles (600), 14–15px body, 12px secondary,
+- Type: no App-level page title (the system Header owns it), 16px section titles (600), 14–15px body, 12px secondary,
   `font-variant-numeric: tabular-nums` on numbers.
 - Spacing: 4px grid, 16px page gutter, 14–16px card padding, 10–12px gaps.
 - One accent per work (given in the task) for primary buttons, highlights and progress.

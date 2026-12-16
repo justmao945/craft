@@ -377,15 +377,6 @@ export class Conversations {
   /** How the app hears what an agent did; connected once the app is mounted. */
   private host: ConversationHost | undefined
 
-  /** The step to show while work runs out of sight: the assistant's first, then any session's. */
-    get liveStatus(): string {
-    const general = this.items.get(GENERAL_KEY)
-    if (general?.busy && general.status) return general.status
-    for (const item of this.items.values()) if (item.busy && item.status) return item.status
-    return ''
-  }
-
-
   connect(host: ConversationHost): void {
     this.host = host
   }

@@ -304,6 +304,17 @@ public class CraftPreviewPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void hidePreview(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            MainActivity activity = MainActivity.peek();
+            if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                activity.hideVisiblePreview();
+            }
+            call.resolve(new JSObject().put("ok", true));
+        });
+    }
+
+    @PluginMethod
     public void closeBackgroundPreview(PluginCall call) {
         getBridge().executeOnMainThread(() -> {
             destroyBackground();

@@ -90,6 +90,10 @@
   letter-spacing: -0.01em;
 }
 
+.app .add-title {
+  margin: 0 0 12px;
+}
+
 .subtle {
   color: var(--ink-2);
   font-size: 12px;
@@ -205,22 +209,17 @@
   transform: scale(0.96);
 }
 
-/* Headers */
+/* Top actions */
 .top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-bottom: 16px;
 }
 
-.top.sub {
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
-  gap: 8px;
-}
-
-.counter {
+.app .counter {
+  margin: 0 0 10px;
   font-size: 15px;
   font-weight: 600;
   text-align: center;
@@ -268,7 +267,6 @@
 
 .bar.slim {
   height: 4px;
-  margin-top: -8px;
   background: var(--line);
 }
 

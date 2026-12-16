@@ -24,7 +24,6 @@ declare global {
 
 const zh = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
 const LABELS = {
-  settings: zh ? '设置' : 'Settings',
   wallpaper: zh ? '壁纸' : 'Wallpaper',
   model: zh ? '模型' : 'Model',
   service: zh ? '模型服务' : 'Model service',
@@ -44,7 +43,6 @@ const LABELS = {
   desktop: zh ? '桌面' : 'Desktop',
   chat: zh ? '聊天' : 'Chat',
   tasks: zh ? '开发' : 'Development',
-  back: zh ? '返回' : 'Back',
   effortNone: zh ? '关闭' : 'Off',
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
@@ -75,7 +73,7 @@ function loadSettings(): SettingsData {
   return {
     apiKey: '',
     reasoningEffort: 'high',
-    compactionPercent: 30,
+    compactionPercent: 50,
     wallpaper: { unified: true, desktop: 'starlight', chat: 'starlight', tasks: 'starlight' },
     wallpapers: [],
   }
@@ -96,20 +94,6 @@ function Glyph({ children }: { children: ReactNode }) {
 
 function Chevron() {
   return <svg className="set-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-}
-
-function Back({ onClick }: { onClick: () => void }) {
-  return <button className="set-back" aria-label={LABELS.back} onClick={onClick}>
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-  </button>
-}
-
-function Header({ title, onBack }: { title: string; onBack?: () => void }) {
-  return <header className="set-header">
-    {onBack ? <Back onClick={onBack} /> : <span className="set-spacer" />}
-    <h1>{title}</h1>
-    <span className="set-spacer" />
-  </header>
 }
 
 function SettingsApp() {
@@ -177,8 +161,8 @@ function SettingsApp() {
     const windowTokens = 1_000_000
     const triggerTokens = Math.round(windowTokens * (Number(threshold) || data.compactionPercent) / 100)
     return <div className="set-root">
-      <Header title={LABELS.model} onBack={() => setPage('home')} />
       <div className="set-scroll">
+        <h1 className="set-title">{LABELS.model}</h1>
         <section className="set-group">
           <p className="set-group-title">{LABELS.service}</p>
           <div className="set-card set-fields">
@@ -231,8 +215,8 @@ function SettingsApp() {
   if (page === 'wallpaper') {
     const config = data.wallpaper
     return <div className="set-root">
-      <Header title={LABELS.wallpaper} onBack={() => setPage('home')} />
       <div className="set-scroll">
+        <h1 className="set-title">{LABELS.wallpaper}</h1>
         <div className="set-card set-panes">
           <div className="set-pane-grid">
             {PANES.map((item) => <button key={item} className={`set-pane${config.unified || pane === item ? ' selected' : ''}`}
@@ -268,7 +252,6 @@ function SettingsApp() {
   const wallpaperNameNow = wallpaperName(data.wallpaper.unified ? data.wallpaper.desktop : data.wallpaper[pane])
   const modelReady = !!data.apiKey
   return <div className="set-root">
-    <Header title={LABELS.settings} />
     <div className="set-scroll">
       <div className="set-card set-menu">
         <button className="set-row" onClick={() => setPage('wallpaper')}>

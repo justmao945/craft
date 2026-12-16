@@ -287,14 +287,13 @@ function App() {
 
   return (
     <div className="app">
-      <header className="top">
-        <h1>{t('title')}</h1>
-        {!isThisMonth && (
+      {!isThisMonth && (
+        <header className="top">
           <button type="button" className="link-btn" data-testid="ledger-this-month" onClick={() => setMonth(thisMonth)}>
             {t('thisMonth')}
           </button>
-        )}
-      </header>
+        </header>
+      )}
       <div className="month" role="group" aria-label={t('monthLabel')}>
         <button type="button" className="icon-btn" data-testid="ledger-prev-month" aria-label={t('prevMonth')} disabled={month.year <= 2000} onClick={() => setMonth(shiftMonth(month, -1))}>
           <Icon d={GLYPHS.left} />

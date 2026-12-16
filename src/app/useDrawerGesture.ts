@@ -19,29 +19,21 @@ interface Drag {
   origin: number
   width: number
   dragging: boolean | null
-  /** A rightward swipe owned by a hidden App resumes it without moving a drawer. */
-  direct?: boolean
   samples: { x: number; t: number }[]
-}
-
-export interface DirectRightAction {
-  enabled: () => boolean
-  run: () => void
 }
 
 const direction = (side: DrawerSide): number => side === 'left' ? 1 : -1
 
-/** Two mirrored drawers and the chat form one plane. A rightward drag opens the app drawer,
- *  a leftward drag opens development tasks; when either is open, the reverse drag closes it.
- *  The open drawer is controlled by the shell state machine; only the live drag offset is
- *  written directly to CSS, so a frame never waits for React. */
-export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClose, directRight }: {
+/** Three persistent columns form one plane. A rightward drag opens the desktop, a leftward drag
+ *  opens development; the reverse drag returns to chat. Child pages never change this rule.
+ *  The shell state machine owns the settled column; direct CSS writes keep the drag synchronous. */
+export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClose, onDrag }: {
   open?: DrawerSide
   enabled?: boolean
   onReveal: () => void
   onOpen: (side: DrawerSide) => void
   onClose: () => void
-  directRight?: DirectRightAction
+  onDrag?: () => void
 }) {
   const [dragging, setDragging] = useState<DrawerSide>()
   const shellRef = useRef<HTMLDivElement>(null)
@@ -53,11 +45,11 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
   const reveal = useRef(onReveal)
   const openDrawer = useRef(onOpen)
   const closeDrawer = useRef(onClose)
-  const directRightRef = useRef(directRight)
+  const dragFrame = useRef(onDrag)
   const swallowClick = useRef(false)
   useEffect(() => { reveal.current = onReveal }, [onReveal])
   useEffect(() => { openDrawer.current = onOpen; closeDrawer.current = onClose }, [onOpen, onClose])
-  useEffect(() => { directRightRef.current = directRight }, [directRight])
+  useEffect(() => { dragFrame.current = onDrag }, [onDrag])
   useEffect(() => { openRef.current = open }, [open])
   useEffect(() => { enabledRef.current = enabled }, [enabled])
 
@@ -101,10 +93,6 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
         const dx = item.clientX - origin.startX
-        if (origin.direct) {
-          origin.samples.push({ x: item.clientX, t: event.timeStamp })
-          return
-        }
         if (origin.dragging === null) {
           const dy = item.clientY - origin.startY
           if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
@@ -118,14 +106,6 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
             origin.dragging = false
             return
           }
-          if (!origin.side && side === 'left' && directRightRef.current?.enabled()) {
-            origin.side = side
-            origin.width = width
-            origin.dragging = false
-            origin.direct = true
-            origin.samples.push({ x: item.clientX, t: event.timeStamp })
-            return
-          }
           origin.side = side
           origin.width = width
           origin.dragging = true
@@ -137,6 +117,7 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
         const side = origin.side
         shellRef.current?.style.setProperty(side === 'left' ? '--left-drag' : '--right-drag',
           `${offset(origin as Drag & { side: DrawerSide }, item.clientX)}px`)
+        dragFrame.current?.()
       },
       onTouchEnd(event: TouchEvent<HTMLDivElement>) {
         const origin = drag.current
@@ -144,14 +125,6 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
         setDragging(undefined)
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
-        if (origin.direct && origin.side) {
-          const current = offset(origin as Drag & { side: DrawerSide }, item.clientX)
-          const flung = velocity(origin as Drag & { side: DrawerSide })
-          if (flung > FLING || (flung >= -FLING && current > origin.width / 2)) {
-            directRightRef.current?.run()
-          }
-          return
-        }
         if (origin.dragging && origin.side) {
           const side = origin.side
           const current = offset(origin as Drag & { side: DrawerSide }, item.clientX)
@@ -167,10 +140,13 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
             closeDrawer.current()
           }
         }
+        // Covers reduced-motion and zero-distance settles, where no transition event exists.
+        requestAnimationFrame(() => dragFrame.current?.())
       },
       onTouchCancel() {
         drag.current = null
         setDragging(undefined)
+        requestAnimationFrame(() => dragFrame.current?.())
       },
       onClickCapture(event: MouseEvent<HTMLDivElement>) {
         if (!swallowClick.current) return

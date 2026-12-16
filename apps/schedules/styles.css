@@ -95,26 +95,16 @@ button:focus-visible {
 
 .page-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 14px;
+  min-height: 44px;
   padding: 4px 0 4px;
 }
 
-.page-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-h1 {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -.035em;
-}
-
 .meta {
-  margin: 7px 0 0;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   color: var(--secondary);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -200,6 +190,12 @@ h1 {
 
 .task-card.failed {
   border-color: var(--danger-line);
+}
+
+.task-card.targeted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
+  scroll-margin: 20px;
 }
 
 .task-top {
@@ -648,10 +644,6 @@ h1 {
   .page {
     padding-right: 14px;
     padding-left: 14px;
-  }
-
-  h1 {
-    font-size: 26px;
   }
 
   .task-card {

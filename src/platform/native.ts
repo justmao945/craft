@@ -130,11 +130,9 @@ export interface CraftStorePlugin {
 
 export interface CraftForegroundPlugin {
   /** Keeps the process and its model work running in the background while `active`: a foreground
-   *  service with its notification, released once nothing works any more. `text` is its first line;
-   *  `done` words the result notification posted when the work ends while the user is away. */
-  setActive(options: { active: boolean; text?: string; done?: string }): Promise<void>
-  /** A step the page reports while work runs: the notification shows it with a fresh time. */
-  update(options: { text?: string }): Promise<void>
+   *  service with a fixed Running notification, released once nothing works any more. `done` words
+   *  the result notification posted when the work ends while the user is away. */
+  setActive(options: { active: boolean; done?: string }): Promise<void>
   /** The user pressed Stop on the notification. */
   addListener(eventName: 'agentStop', listenerFunc: () => void): Promise<PluginListenerHandle>
 }
@@ -154,6 +152,7 @@ export interface CraftPreviewPlugin {
   openRelease(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   closePreview(options?: { reveal?: 'chat' | 'desktop' }): Promise<{ ok: boolean }>
   resumePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
+  hidePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
@@ -172,12 +171,8 @@ export const systemBars = registerPlugin<{ setLightIcons(options: { value: boole
 
 /** The page's hold on background execution; see CraftForegroundPlugin. */
 export const foreground = {
-  setActive(active: boolean, text: string, done?: string): Promise<void> {
-    return bridge.foreground.setActive({ active, text, done })
-  },
-  /** The live step of the working notification; ignored while no service runs. */
-  update(text: string): Promise<void> {
-    return bridge.foreground.update({ text })
+  setActive(active: boolean, done?: string): Promise<void> {
+    return bridge.foreground.setActive({ active, done })
   },
   /** The user pressed Stop on the notification: every agent stops. */
   onStop(handler: () => void): Promise<PluginListenerHandle> {
@@ -228,8 +223,8 @@ export const DEEPSEEK_API_ORIGIN = 'https://api.deepseek.com'
 export const DEEPSEEK_BASE_URL = `${DEEPSEEK_API_ORIGIN}/chat/completions`
 export const DEEPSEEK_MODEL = 'deepseek-flash'
 export const DEEPSEEK_CONTEXT_WINDOW = 1_000_000
-/** Default compaction trigger as a percent of the fixed window (300k tokens). */
-export const COMPACTION_PERCENT = 30
+/** Default compaction trigger as a percent of the fixed window (500k tokens). */
+export const COMPACTION_PERCENT = 50
 
 /** The saved trigger when it is in range, else the default. */
 function normalizeCompactionPercent(percent: number | undefined): number {
@@ -416,17 +411,18 @@ export const generalStore = {
 export const preview = {
   async openDraft(appId: string, title: string, background = false): Promise<void> {
     await bridge.preview.openDraft({ appId, title, background })
-    if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
   async openRelease(appId: string, title: string, background = false): Promise<void> {
     await bridge.preview.openRelease({ appId, title, background })
-    if (!background) window.dispatchEvent(new Event('craft:preview-open'))
   },
   async closePreview(reveal: 'chat' | 'desktop' = 'desktop'): Promise<void> {
     await bridge.preview.closePreview({ reveal })
   },
   async resumePreview(): Promise<void> {
     await bridge.preview.resumePreview({})
+  },
+  async hidePreview(): Promise<void> {
+    await bridge.preview.hidePreview({})
   },
   async closeBackground(): Promise<void> {
     await bridge.preview.closeBackgroundPreview({})

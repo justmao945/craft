@@ -23,9 +23,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * The page's hold on background execution: while an agent works the process must stay unfrozen
  * and the CPU awake, which AgentService provides. Work ending is followed by a short grace period
  * before the service stops, so rounds that follow each other keep it; when the user is away by
- * then, a result notification tells them so, worded by the page (a finished reply, or bare end).
- * The working notification follows the page's live steps. The notification's Stop action reaches
- * the page as the `agentStop` event.
+ *  then, a result notification tells them so, worded by the page (a finished reply, or bare end).
+ *  The working notification only says that work is running. Its Stop action reaches the page as
+ *  the `agentStop` event.
  */
 @CapacitorPlugin(name = "CraftForeground")
 public class CraftForegroundPlugin extends Plugin {
@@ -104,8 +104,7 @@ public class CraftForegroundPlugin extends Plugin {
         stoppedFromNotification = false;
         NotificationManagerCompat.from(getContext()).cancel(DONE_NOTIFICATION);
         try {
-            Intent intent = new Intent(getContext(), AgentService.class).putExtra(AgentService.EXTRA_TEXT, call.getString("text"));
-            ContextCompat.startForegroundService(getContext(), intent);
+            ContextCompat.startForegroundService(getContext(), new Intent(getContext(), AgentService.class));
         } catch (IllegalStateException e) {
             // Android 12 refuses a foreground service started while the app is in the background.
             // The run goes on without it; the page hears why.
@@ -115,13 +114,6 @@ public class CraftForegroundPlugin extends Plugin {
         started = true;
         doneText = null;
         askForNotifications();
-        call.resolve();
-    }
-
-    /** A step the page reports while work runs: the notification shows it with a fresh time. */
-    @PluginMethod
-    public void update(PluginCall call) {
-        AgentService.setStatus(call.getString("text"));
         call.resolve();
     }
 

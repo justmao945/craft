@@ -97,21 +97,13 @@ button:disabled {
   display: block;
 }
 
-/* Header */
+/* Month shortcut row */
 .top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   min-height: 44px;
-}
-
-.top h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
 }
 
 .link-btn {

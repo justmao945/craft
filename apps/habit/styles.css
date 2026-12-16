@@ -104,19 +104,12 @@ button:active:not(:disabled) {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Header: title, localized date, today's completion and its bar. */
+/* Top summary: localized date, today's completion and its bar. */
 .head {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding-top: 4px;
-}
-.head h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
 }
 .date {
   margin: 0;

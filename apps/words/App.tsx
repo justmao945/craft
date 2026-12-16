@@ -10,6 +10,12 @@ import { Study } from './Study'
 
 type View = 'deck' | 'study' | 'add'
 
+declare global {
+  interface Window {
+    craftSystemBack?: () => boolean
+  }
+}
+
 const PROGRESS_KEY = 'progress'
 const CUSTOM_KEY = 'customWords'
 
@@ -46,6 +52,16 @@ export default function App() {
   }, [view])
 
   useEffect(() => {
+    window.craftSystemBack = () => {
+      if (view === 'deck') return false
+      setSession(null)
+      setView('deck')
+      return true
+    }
+    return () => { delete window.craftSystemBack }
+  }, [view])
+
+  useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 2400)
     return () => clearTimeout(timer)
@@ -70,11 +86,6 @@ export default function App() {
     for (const { word } of cards) result[statusOf(countOf(progress, word))] += 1
     return result
   }, [cards, progress])
-
-  const goDeck = () => {
-    setSession(null)
-    setView('deck')
-  }
 
   const startStudy = () => {
     setSession(newSession(cards))
@@ -118,7 +129,6 @@ export default function App() {
   if (custom === null) {
     return (
       <div className="app">
-        <h1 className="title">{t('app.title')}</h1>
         <p className="loading">{t('app.loading')}</p>
       </div>
     )
@@ -136,8 +146,8 @@ export default function App() {
           onDelete={deleteWord}
         />
       )}
-      {view === 'study' && session && <Study session={session} onGrade={grade} onAgain={startStudy} onBack={goDeck} />}
-      {view === 'add' && <AddWord cards={cards} onSave={addWord} onCancel={goDeck} />}
+      {view === 'study' && session && <Study session={session} onGrade={grade} onAgain={startStudy} />}
+      {view === 'add' && <AddWord cards={cards} onSave={addWord} />}
       {notice && (
         <p className="toast" role="status">
           {notice}

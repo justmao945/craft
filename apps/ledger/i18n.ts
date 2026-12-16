@@ -5,7 +5,6 @@ export const locale = isZh ? 'zh-CN' : 'en'
 const dict = {
   summaryLabel: ['本月概览', 'This month overview'],
   monthLabel: ['月份', 'Month'],
-  title: ['轻记账', 'Ledger'],
   prevMonth: ['上个月', 'Previous month'],
   nextMonth: ['下个月', 'Next month'],
   thisMonth: ['回到本月', 'This month'],

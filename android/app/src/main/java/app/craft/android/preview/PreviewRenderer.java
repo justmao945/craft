@@ -62,6 +62,8 @@ public final class PreviewRenderer {
     private boolean destroyed;
     public String appId;
     public String environment;
+    /** Notification-selected schedule row; null for ordinary App launches. */
+    public String scheduleId;
 
     @SuppressLint("SetJavaScriptEnabled")
     public PreviewRenderer(Context context, WebView webView, CraftStore store,
@@ -211,6 +213,7 @@ public final class PreviewRenderer {
         rendererGoneCallback = null;
         appId = null;
         environment = null;
+        scheduleId = null;
         if (webView.getParent() instanceof ViewGroup) {
             ((ViewGroup) webView.getParent()).removeView(webView);
         }

@@ -24,7 +24,7 @@ final class SettingsCapability {
         JSONObject config = store.getAgentConfig();
         out.put("apiKey", config.optString("apiKey", ""));
         out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
-        out.put("compactionPercent", config.optInt("compactionPercent", 30));
+        out.put("compactionPercent", config.optInt("compactionPercent", 50));
         String raw = store.getAppSetting("wallpaper.v1");
         JSONArray wallpapers = new JSONArray();
         String[] files = store.context().getAssets().list("public/wallpapers");
@@ -61,7 +61,7 @@ final class SettingsCapability {
         String model = current.optString("model", "");
         String effort = input.optString("reasoningEffort", current.optString("reasoningEffort", "high"));
         long contextWindow = current.optLong("contextWindow", 1000000L);
-        double compaction = input.optDouble("compactionPercent", current.optDouble("compactionPercent", 30.0));
+        double compaction = input.optDouble("compactionPercent", current.optDouble("compactionPercent", 50.0));
         bridge.store().setAgentConfig(apiKey, baseUrl, model, effort, contextWindow, compaction);
         current.put("apiKey", apiKey);
         current.put("reasoningEffort", effort);

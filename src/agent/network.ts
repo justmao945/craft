@@ -13,6 +13,17 @@ export class NetworkError extends Error {
   }
 }
 
+/** Recognizes failures of an established model stream, including vivo Chromium's plain-Error
+ *  BodyStreamBuffer abort. Provider responses and malformed SSE deliberately return undefined. */
+export function asStreamNetworkError(error: unknown): NetworkError | undefined {
+  if (error instanceof NetworkError) return error
+  if (error instanceof TypeError) return new NetworkError(error.message)
+  if (error instanceof Error && error.message === 'BodyStreamBuffer was aborted') {
+    return new NetworkError(error.message)
+  }
+  return undefined
+}
+
 /** The waits before the second, third… attempt; the last failure surfaces once these are used up. */
 export const NETWORK_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 40_000]
 

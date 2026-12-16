@@ -5,7 +5,6 @@ export type Lang = 'zh' | 'en'
 export const detectLanguage = (): Lang => (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en')
 
 const zh = {
-  title: '喝水',
   today: '今日饮水',
   progressAria: '今日饮水进度',
   remaining: '还差 {ml} ml',
@@ -37,7 +36,6 @@ const zh = {
 export type Copy = typeof zh
 
 const en: Copy = {
-  title: 'Water',
   today: 'Today',
   progressAria: "Today's water progress",
   remaining: '{ml} ml to go',

@@ -4,7 +4,6 @@ export type Lang = 'zh' | 'en'
 export const lang: Lang = navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
 
 const zh = {
-  'app.title': '单词卡片',
   'app.loading': '加载中…',
   'deck.add': '添加',
   'deck.progress': '学习进度',
@@ -15,7 +14,6 @@ const zh = {
   'status.new': '未学',
   'status.learning': '学习中',
   'status.mastered': '已掌握',
-  'study.back': '返回词库',
   'study.counter': '第 {i} / {n} 张',
   'study.flip': '轻点卡片查看释义',
   'study.flipBack': '轻点卡片翻回正面',
@@ -26,9 +24,7 @@ const zh = {
   'summary.known': '认识',
   'summary.learned': '学会',
   'summary.again': '再来一轮',
-  'summary.deck': '返回词库',
   'add.title': '添加单词',
-  'add.back': '返回词库',
   'add.word': '单词',
   'add.wordHint': '例如 explore',
   'add.meaning': '释义',
@@ -47,7 +43,6 @@ const zh = {
 
 /** `typeof zh` keeps both languages on the same set of keys. */
 const en: typeof zh = {
-  'app.title': 'Word cards',
   'app.loading': 'Loading…',
   'deck.add': 'Add',
   'deck.progress': 'Your progress',
@@ -58,7 +53,6 @@ const en: typeof zh = {
   'status.new': 'New',
   'status.learning': 'Learning',
   'status.mastered': 'Mastered',
-  'study.back': 'Back to deck',
   'study.counter': 'Card {i} of {n}',
   'study.flip': 'Tap the card to see the meaning',
   'study.flipBack': 'Tap to flip back',
@@ -69,9 +63,7 @@ const en: typeof zh = {
   'summary.known': 'Known',
   'summary.learned': 'Learned',
   'summary.again': 'Study again',
-  'summary.deck': 'Back to deck',
   'add.title': 'Add word',
-  'add.back': 'Back to deck',
   'add.word': 'Word',
   'add.wordHint': 'e.g. explore',
   'add.meaning': 'Meaning',

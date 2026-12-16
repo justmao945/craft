@@ -5,7 +5,6 @@ export type Lang = 'zh' | 'en'
 export const detectLanguage = (): Lang => (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en')
 
 const dict = {
-  title: { zh: '专注', en: 'Focus' },
   modeLabel: { zh: '计时模式', en: 'Timer mode' },
   focus: { zh: '专注', en: 'Focus' },
   break: { zh: '休息', en: 'Break' },

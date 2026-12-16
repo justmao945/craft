@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Icon } from './Icon'
 import { t } from './i18n'
 import { LIMITS } from './model'
 import type { Card } from './model'
@@ -8,10 +7,9 @@ import type { Card } from './model'
 interface AddWordProps {
   cards: Card[]
   onSave: (word: string, meaning: string, example: string) => void
-  onCancel: () => void
 }
 
-export function AddWord({ cards, onSave, onCancel }: AddWordProps) {
+export function AddWord({ cards, onSave }: AddWordProps) {
   const [word, setWord] = useState('')
   const [meaning, setMeaning] = useState('')
   const [example, setExample] = useState('')
@@ -26,12 +24,7 @@ export function AddWord({ cards, onSave, onCancel }: AddWordProps) {
 
   return (
     <form onSubmit={submit}>
-      <header className="top sub">
-        <button type="button" className="icon-btn" data-testid="words-back" aria-label={t('add.back')} onClick={onCancel}>
-          <Icon name="back" />
-        </button>
-        <h1 className="title sm">{t('add.title')}</h1>
-      </header>
+      <h1 className="title sm add-title">{t('add.title')}</h1>
 
       <div className="card fields">
         <label>

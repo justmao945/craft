@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { schedules } from '@craft/sdk'
@@ -22,8 +22,12 @@ function StatusPill({ status }: { status: Status }) {
   return <span className={`status-pill ${status}`}><i aria-hidden="true" />{label}</span>
 }
 
-function TaskCard({ task, now }: { task: ScheduleTask; now: number }) {
-  const [expanded, setExpanded] = useState(false)
+function TaskCard({ task, now, targeted = false }: { task: ScheduleTask; now: number; targeted?: boolean }) {
+  const [expanded, setExpanded] = useState(targeted)
+  const cardRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (targeted) cardRef.current?.scrollIntoView({ block: 'center' })
+  }, [targeted])
   const [briefExpanded, setBriefExpanded] = useState(false)
   const longBrief = task.brief.length > BRIEF_CLAMP_LENGTH
   const result = task.lastResult.trim()
@@ -39,7 +43,7 @@ function TaskCard({ task, now }: { task: ScheduleTask; now: number }) {
       ? formatTime(task.lastRunAt, now, locale)
       : t('finished')
   const KindIcon = task.kind === 'agent' ? Sparkles : Bell
-  return <article className={`task-card ${status}`} data-testid={`schedules-card-${task.id}`}>
+  return <article ref={cardRef} className={`task-card ${status}${targeted ? ' targeted' : ''}`} data-testid={`schedules-card-${task.id}`}>
     <div className="task-top">
       <span className={`task-kind ${task.kind}`} aria-label={t(task.kind === 'reminder' ? 'kindReminder' : 'kindAgent')}>
         <KindIcon size={19} strokeWidth={1.8} aria-hidden="true" />
@@ -117,6 +121,7 @@ function Skeleton() {
 }
 
 function App() {
+  const targetId = window.CRAFT_CONTEXT?.scheduleId
   const [tasks, setTasks] = useState<ScheduleTask[] | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [error, setError] = useState('')
@@ -164,10 +169,7 @@ function App() {
 
   return <main className="page">
     <header className="page-head">
-      <div className="page-copy">
-        <h1>{t('title')}</h1>
-        <p className="meta">{summary}</p>
-      </div>
+      <p className="meta">{summary}</p>
       <button className="refresh" data-testid="schedules-refresh" aria-label={loading ? t('refreshing') : t('refresh')} disabled={loading} onClick={() => void load()}>
         <RefreshGlyph spinning={loading} />
       </button>
@@ -189,10 +191,10 @@ function App() {
         ? <Empty />
         : <>
           {groups.upcoming.length > 0 && <Section title={t('sectionUpcoming')} count={groups.upcoming.length}>
-            {groups.upcoming.map((task) => <TaskCard key={task.id} task={task} now={now} />)}
+            {groups.upcoming.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
           </Section>}
           {groups.history.length > 0 && <Section title={t('sectionHistory')} count={groups.history.length}>
-            {groups.history.map((task) => <TaskCard key={task.id} task={task} now={now} />)}
+            {groups.history.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
           </Section>}
         </>}
   </main>

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import { DEEPSEEK_API_ORIGIN } from '../platform/native'
 import type { AssistantMessage, ModelMessage } from './context'
-import { CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
+import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
 /**
  * The DeepSeek Chat Completions client: one streaming request per round, with the native one-shot
@@ -267,8 +267,9 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     return assistant
   } catch (error) {
     if (control.aborted()) throw new Error(STOP_MESSAGE)
-    // A stream that dies mid-flight rejects with a TypeError; parse and provider errors are not retried.
-    throw error instanceof TypeError ? new NetworkError(error.message) : error
+    const networkError = asStreamNetworkError(error)
+    if (networkError) throw networkError
+    throw error
   } finally {
     clearTimeout(stallTimer)
   }

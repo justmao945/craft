@@ -7,10 +7,9 @@ interface StudyProps {
   session: Session
   onGrade: (known: boolean) => void
   onAgain: () => void
-  onBack: () => void
 }
 
-export function Study({ session, onGrade, onAgain, onBack }: StudyProps) {
+export function Study({ session, onGrade, onAgain }: StudyProps) {
   if (session.queue.length === 0) {
     return (
       <main className="stage">
@@ -38,9 +37,6 @@ export function Study({ session, onGrade, onAgain, onBack }: StudyProps) {
             <Icon name="again" />
             {t('summary.again')}
           </button>
-          <button type="button" className="btn big block" data-testid="words-back" onClick={onBack}>
-            {t('summary.deck')}
-          </button>
         </section>
       </main>
     )
@@ -50,14 +46,9 @@ export function Study({ session, onGrade, onAgain, onBack }: StudyProps) {
   const position = session.total - session.queue.length + 1
   return (
     <>
-      <header className="top sub">
-        <button type="button" className="icon-btn" data-testid="words-back" aria-label={t('study.back')} onClick={onBack}>
-          <Icon name="back" />
-        </button>
-        <p className="counter num" data-testid="words-position">
-          {t('study.counter', { i: position, n: session.total })}
-        </p>
-      </header>
+      <p className="counter num" data-testid="words-position">
+        {t('study.counter', { i: position, n: session.total })}
+      </p>
       <div className="bar slim" aria-hidden="true">
         <i style={{ width: `${((position - 1) / session.total) * 100}%` }} />
       </div>

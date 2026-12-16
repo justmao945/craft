@@ -34,6 +34,7 @@ final class ScheduleNotifications {
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(task.title)
                 .setContentText(context.getString(R.string.agent_working))
+                .setContentIntent(openTask(context, task))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -46,9 +47,7 @@ final class ScheduleNotifications {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,
                 context.getString(R.string.schedule_channel), NotificationManager.IMPORTANCE_DEFAULT));
-        Intent open = MainActivity.notificationIntent(context);
-        PendingIntent pending = PendingIntent.getActivity(context, task.id.hashCode(), open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pending = openTask(context, task);
         String text = error == null || error.isEmpty() ? result : context.getString(R.string.schedule_failed) + "\n" + error;
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
@@ -62,6 +61,12 @@ final class ScheduleNotifications {
         } catch (SecurityException ignored) {
             // The result remains in craft.db when notification permission is denied.
         }
+    }
+
+    private static PendingIntent openTask(Context context, ScheduleStore.Task task) {
+        Intent open = MainActivity.scheduleNotificationIntent(context, task.id);
+        return PendingIntent.getActivity(context, task.id.hashCode(), open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     private static int notificationId(ScheduleStore.Task task) {
