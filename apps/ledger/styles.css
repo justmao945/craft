@@ -86,10 +86,9 @@ button:disabled {
   flex-direction: column;
   gap: 12px;
   max-width: 480px;
-  min-height: 100vh;
   margin: 0 auto;
   overflow-x: hidden;
-  padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+  padding: 12px 16px 24px;
 }
 
 .icon {
@@ -378,14 +377,19 @@ button:disabled {
   font-size: 12px;
 }
 
+.balance {
+  min-width: 0;
+}
+
 .balance strong {
   display: block;
+  max-width: 100%;
   margin-top: 2px;
   font-size: 26px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .balance strong.long {

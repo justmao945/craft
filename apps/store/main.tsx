@@ -105,7 +105,7 @@ function StoreApp() {
       </div>
     </div>
     <label className="store-search">
-      <input type="search" value={query} placeholder={text.search} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" value={query} placeholder={text.search} aria-label={text.search} onChange={(e) => setQuery(e.target.value)} />
     </label>
   </div>
 }

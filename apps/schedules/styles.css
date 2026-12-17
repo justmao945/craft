@@ -65,9 +65,16 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-body {
+html,
+body,
+#root {
+  height: 100%;
+  min-height: 0;
   margin: 0;
-  min-height: 100%;
+}
+
+body {
+  overflow: hidden;
   background: radial-gradient(120% 46% at 50% -8%, var(--bg-glow), transparent 70%), var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Roboto, sans-serif;
@@ -89,8 +96,15 @@ button:focus-visible {
 
 .page {
   max-width: 560px;
+  height: 100%;
   margin: 0 auto;
-  padding: 18px 18px calc(30px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 18px 18px 30px;
+}
+.page::-webkit-scrollbar {
+  display: none;
 }
 
 .page-head {

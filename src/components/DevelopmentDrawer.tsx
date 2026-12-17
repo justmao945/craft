@@ -1,4 +1,5 @@
 import { ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { currentTask } from '../app/appPresentation'
 import type { AppState } from '../app/appPresentation'
@@ -29,8 +30,31 @@ export function DevelopmentDrawer({ drawerRef, inert, rows, onOpen, session, t }
   session?: ReactNode
   t: Translator
 }) {
-  return <aside ref={drawerRef} className={`drawer tasks-drawer${session ? ' has-session' : ''}`} aria-label={t('tasks.title')} inert={inert}>
-    {session ?? <div className="task-list">
+  const hasSession = session != null
+  const [transition, setTransition] = useState<{ open: boolean; retained: ReactNode; closing: boolean }>({
+    open: hasSession, retained: session, closing: false,
+  })
+  // React's adjusted-state pattern keeps the previous child for its exit frame without a ref read
+  // or an extra painted frame. The mutable Conversation inside that child stays live.
+  if (transition.open !== hasSession) {
+    setTransition({ open: hasSession, retained: hasSession ? session : transition.retained, closing: !hasSession })
+  }
+  useEffect(() => {
+    if (!transition.closing) return
+    const timer = window.setTimeout(() => {
+      setTransition({ open: false, retained: undefined, closing: false })
+    }, 320)
+    return () => window.clearTimeout(timer)
+  }, [transition.closing])
+  const closing = !hasSession && transition.closing
+  const sessionNode = hasSession ? session : closing ? transition.retained : undefined
+  const running = rows.filter((row) => row.working).length
+  const list = <div className="tasks-home">
+    <header className="tasks-header">
+      <h1>{t('tasks.title')}</h1>
+      <p><i className={running ? 'live' : ''} />{running ? t('tasks.running', { count: running }) : t('tasks.quiet')}</p>
+    </header>
+    <div className="task-list">
       {rows.map(({ id, icon: Icon, tone, name, status, working, todos }) => {
         const done = todos.filter((item) => item.status === 'completed').length
         const current = currentTask(todos)
@@ -52,9 +76,16 @@ export function DevelopmentDrawer({ drawerRef, inert, rows, onOpen, session, t }
         </button>
       })}
       {rows.length === 0 && <div className="tasks-empty">
-        <ListTodo size={25} strokeWidth={1.6} />
+        <span><ListTodo size={26} strokeWidth={1.5} /></span>
         <strong>{t('tasks.empty')}</strong>
+        <p>{t('tasks.emptyHint')}</p>
       </div>}
-    </div>}
+    </div>
+  </div>
+  return <aside ref={drawerRef} className={`drawer tasks-drawer${sessionNode ? ' has-session' : ''}`} aria-label={t('tasks.title')} inert={inert}>
+    <div className="tasks-view">
+      {!hasSession && list}
+      {sessionNode && <div className={`task-session${closing ? ' closing' : ''}`}>{sessionNode}</div>}
+    </div>
   </aside>
 }

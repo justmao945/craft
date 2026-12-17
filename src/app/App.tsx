@@ -22,7 +22,7 @@ import { appearanceOf, byDate, appState, appStatus, runnable, workingLabel } fro
 import { refreshStoreWorks, workByStoreId } from '../catalog/store'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from '../shared/i18n'
 import type { Language, MessageKey } from '../shared/i18n'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appSettings, foreground, appStore, preview, systemBars } from '../platform/native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appManifest, appSettings, foreground, appStore, preview, systemBars } from '../platform/native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { listenForSystemActions } from './systemActions'
@@ -193,7 +193,7 @@ export default function App() {
   useEffect(() => {
     if (!tasksOpen) return
     for (const app of apps) {
-      if (app.hasWorkspace && appState(app) !== 'published') {
+      if (!app.system && appState(app) !== 'published') {
         void conversations.forApp(app).load().catch(showError)
       }
     }
@@ -252,10 +252,17 @@ export default function App() {
     }
     let target = app
     if (target && !target.hasWorkspace) {
-      const work = (await refreshStoreWorks()).find((candidate) => candidate.id === target?.storeId)
-      if (!work) throw new Error(`Missing bundled App Store work: ${target.storeId}`)
-      const bundle = await work.load()
-      target = await appStore.restoreStoreWorkspace(target.id, bundle.files, t('store.snapshotMessage'))
+      if (target.storeId) {
+        const work = (await refreshStoreWorks()).find((candidate) => candidate.id === target?.storeId)
+        if (!work) throw new Error(`Missing bundled App Store work: ${target.storeId}`)
+        const bundle = await work.load()
+        target = await appStore.restoreStoreWorkspace(target.id, bundle.files, t('store.snapshotMessage'))
+      } else {
+        // The registry, plan and model context can outlive an interrupted first workspace write.
+        // Recreate only its manifest; the development agent writes the remaining source files.
+        await appStore.writeFile(target.id, 'app.json', appManifest(target))
+        target = { ...target, hasWorkspace: true }
+      }
       await refreshApps()
     }
     const conversation = target ? conversations.forApp(target) : conversations.fresh()
@@ -332,7 +339,7 @@ export default function App() {
   const drawerApps = apps.filter((app) => !!app.releaseSnapshotId).sort(byDate)
   const developmentApps = apps.filter((app) => {
     const live = conversations.peek(app.id)
-    return app.hasWorkspace && (appState(app) !== 'published' || live?.busy || live?.queued)
+    return !app.system && (appState(app) !== 'published' || live?.busy || live?.queued)
   }).sort((a, b) => {
     const aLive = conversations.peek(a.id)
     const bLive = conversations.peek(b.id)

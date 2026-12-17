@@ -161,7 +161,7 @@ function SettingsApp() {
     const windowTokens = 1_000_000
     const triggerTokens = Math.round(windowTokens * (Number(threshold) || data.compactionPercent) / 100)
     return <div className="set-root">
-      <div className="set-scroll">
+      <div className="set-scroll" key={page}>
         <h1 className="set-title">{LABELS.model}</h1>
         <section className="set-group">
           <p className="set-group-title">{LABELS.service}</p>
@@ -215,7 +215,7 @@ function SettingsApp() {
   if (page === 'wallpaper') {
     const config = data.wallpaper
     return <div className="set-root">
-      <div className="set-scroll">
+      <div className="set-scroll" key={page}>
         <h1 className="set-title">{LABELS.wallpaper}</h1>
         <div className="set-card set-panes">
           <div className="set-pane-grid">
@@ -252,7 +252,7 @@ function SettingsApp() {
   const wallpaperNameNow = wallpaperName(data.wallpaper.unified ? data.wallpaper.desktop : data.wallpaper[pane])
   const modelReady = !!data.apiKey
   return <div className="set-root">
-    <div className="set-scroll">
+    <div className="set-scroll" key={page}>
       <div className="set-card set-menu">
         <button className="set-row" onClick={() => setPage('wallpaper')}>
           <Glyph><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.8" /><path d="m6 17 4-4 3 3 2-2 3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" /></svg></Glyph>

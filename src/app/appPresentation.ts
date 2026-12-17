@@ -98,7 +98,7 @@ export const runnable = (app: AppInfo): boolean => !!(app.releaseSnapshotId || a
 export function appTargets(app: AppInfo, live: Conversation | undefined): 'run' | 'progress' | undefined {
   if (live?.busy || live?.queued) return 'progress'
   if (appState(app) === 'published') return runnable(app) ? 'run' : undefined
-  return app.hasWorkspace || live ? 'progress' : undefined
+  return 'progress'
 }
 
 /** Newest first by the date that counts: a release by when it was published, an App in development by when it was created. */

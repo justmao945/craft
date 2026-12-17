@@ -372,6 +372,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     @Override
+    public boolean agentWorking() {
+        return CraftForegroundPlugin.isWorkActive();
+    }
+
+    @Override
     public void recreateChatBridge() {
         recreate();
     }

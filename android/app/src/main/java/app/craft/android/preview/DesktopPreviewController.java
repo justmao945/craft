@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -21,6 +22,7 @@ import android.widget.FrameLayout;
  *  drag moves the App left and reveals the real chat column from the right. */
 public final class DesktopPreviewController implements PreviewDragController.Host {
     private static final String BRIDGE_NAME = "CraftDesktopPreview";
+    private static final long SURFACE_ANIMATION_MS = 320L;
 
     private static final class HostBounds {
         final float left;
@@ -64,6 +66,9 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     private PreviewRenderer preview;
     /** True when the retained desktop child is off-screen and chat owns the foreground. */
     private boolean backgrounded;
+    /** A non-gesture close keeps its surface alive until the exit frame has finished. */
+    private boolean closing;
+    private int animationGeneration;
     /** App-only horizontal offset while a native drag is active; host CSS geometry stays separate. */
     private float nativeDragOffset;
     private boolean nativeDragActive;
@@ -87,7 +92,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     }
 
     public boolean isVisible() {
-        return preview != null && !backgrounded;
+        return preview != null && !backgrounded && !closing;
     }
 
     public void open(String appId, String environment, String title) {
@@ -123,17 +128,54 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         SystemBars.usePreviewAppearance(activity);
         layoutPreview();
         dispatch("window.dispatchEvent(new Event('craft:preview-open'))", null);
+        animateOpen(container);
+    }
+
+    /** The same quiet scale/fade as a development session, outside interactive column drags. */
+    private void animateOpen(FrameLayout opening) {
+        opening.setAlpha(0f);
+        opening.setScaleX(.96f);
+        opening.setScaleY(.96f);
+        opening.post(() -> {
+            if (pane != opening || closing) return;
+            opening.setPivotX(opening.getWidth() / 2f);
+            opening.setPivotY(opening.getHeight() / 2f);
+            opening.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(SURFACE_ANIMATION_MS)
+                    .setInterpolator(new PathInterpolator(.2f, .85f, .2f, 1f)).start();
+        });
     }
 
     /** Closes only the desktop child. A hidden close preserves the current unrelated column. */
     public void close(boolean toChat) {
-        PreviewRenderer closing = preview;
-        if (closing == null) return;
+        PreviewRenderer closingPreview = preview;
+        if (closingPreview == null || closing) return;
         boolean wasBackgrounded = backgrounded;
         dragController.cancelAndReset();
+        clearPreviewIntent();
+        FrameLayout closingPane = pane;
+        if (wasBackgrounded || activity.chatDestroyed() || closingPane == null) {
+            finishClose(toChat, wasBackgrounded);
+            return;
+        }
+        closing = true;
+        int generation = ++animationGeneration;
+        closingPane.setPivotX(closingPane.getWidth() / 2f);
+        closingPane.setPivotY(closingPane.getHeight() / 2f);
+        closingPane.animate().cancel();
+        closingPane.animate().alpha(0f).scaleX(.96f).scaleY(.96f)
+                .setDuration(SURFACE_ANIMATION_MS)
+                .setInterpolator(new PathInterpolator(.2f, .85f, .2f, 1f))
+                .withEndAction(() -> {
+                    if (generation == animationGeneration && preview == closingPreview) {
+                        finishClose(toChat, wasBackgrounded);
+                    }
+                }).start();
+    }
+
+    private void finishClose(boolean toChat, boolean wasBackgrounded) {
         destroyCurrent();
         backgrounded = false;
-        clearPreviewIntent();
         if (activity.chatDestroyed()) {
             activity.setRestoreDesktop(!toChat && !wasBackgrounded);
             if (!activity.isFinishing() && !activity.isDestroyed()) activity.recreateChatBridge();
@@ -157,7 +199,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     }
 
     private void hideToChat(boolean fromDrag) {
-        if (preview == null) return;
+        if (preview == null || closing) return;
         backgrounded = true;
         clearPreviewIntent();
         chatHealth.cancel();
@@ -185,7 +227,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
 
     /** Shows the existing renderer when the desktop becomes current again. */
     public boolean resume() {
-        if (preview == null || activity.chatDestroyed()) return false;
+        if (preview == null || closing || activity.chatDestroyed()) return false;
         backgrounded = false;
         chatHealth.cancel();
         preview.webView.onResume();
@@ -211,6 +253,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     public boolean handleBack() {
         PreviewRenderer current = preview;
         if (current == null || backgrounded) return false;
+        if (closing) return true;
         current.requestAppBack(handled -> {
             if (!"true".equals(handled) && preview == current && !backgrounded) close(false);
         });
@@ -278,6 +321,8 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     }
 
     private void destroyCurrent() {
+        animationGeneration++;
+        closing = false;
         PreviewRenderer current = preview;
         preview = null;
         if (current != null) {

@@ -26,6 +26,8 @@ public final class ChatHealthProbe {
 
         boolean previewVisible();
 
+        boolean agentWorking();
+
         void recreateChatBridge();
     }
 
@@ -134,6 +136,14 @@ public final class ChatHealthProbe {
         if (webView != host.chatWebView() || !resumed || host.chatDestroyed() || host.previewVisible()
                 || activity.isFinishing() || activity.isDestroyed()) return;
         handler.removeCallbacksAndMessages(null);
+        if (host.agentWorking()) {
+            // A frozen renderer, a busy JS turn or a resume-transition PixelCopy can all look dead.
+            // Recreating now would kill the very agent the foreground service is keeping alive.
+            // Renderer death has its own onRenderProcessGone path; retry after this run settles.
+            Log.i(TAG, "Deferring chat recovery while agent works: " + reason);
+            handler.postDelayed(this::schedule, PROBE_DELAY_MS * 2);
+            return;
+        }
         if (recoveryAttempted) {
             Log.w(TAG, "Recovery already attempted; skipped: " + reason);
             return;

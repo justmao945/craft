@@ -8,6 +8,7 @@ import type { ModelContextStore } from '../agent/contextStore'
 import { generalStore, preview } from '../platform/native'
 import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../shared/types'
 import { readTodo, writeTodo } from '../agent/plan'
+import { settleTodoItems } from '../agent/planState'
 
 export const GENERAL_KEY = '__general__'
 export const NEW_APP_KEY = '__new__'
@@ -147,7 +148,9 @@ export class Conversation {
   /** Only the assistant has persisted UI messages; App work reports live in the assistant chat. */
   load(): Promise<void> {
     this.history ??= (async () => {
-      this.todos = await readTodo(this.key)
+      const saved = await readTodo(this.key)
+      this.todos = settleTodoItems(saved)
+      if (this.todos !== saved) await writeTodo(this.key, this.todos)
       // Development plans are read asynchronously when the right drawer or session page opens;
       // without this emission a restored plan stayed invisible until another agent event.
       if (!this.isGeneral) {
@@ -209,6 +212,7 @@ export class Conversation {
 
   async send(prompt: string, image?: string): Promise<void> {
     if (this.busy) return
+    let failed = false
     this.busy = true
     this.stopRequested = false
     this.startedAt = Date.now()
@@ -223,6 +227,7 @@ export class Conversation {
       await runtime.run(prompt, image)
       this.owner.lastReplyReady = true
     } catch (error) {
+      failed = true
       this.owner.lastReplyReady = false
       this.liveText = ''
       this.append('assistant', error instanceof Error ? error.message : String(error), undefined, undefined, true)
@@ -231,14 +236,25 @@ export class Conversation {
       this.liveText = ''
       this.liveReasoning = ''
       this.status = ''
+      const settled = settleTodoItems(this.todos)
+      if (settled !== this.todos) {
+        this.todos = settled
+        try {
+          await writeTodo(this.key, settled)
+        } catch (error) {
+          console.error('Could not settle the saved task plan', error)
+        }
+      }
       this.emit()
-      if (!this.isGeneral && this.app) this.owner.workFinished(this.app)
+      // A deliberate Stop is not an asynchronous work report; real failures still reach the chat.
+      if (!this.isGeneral && this.app && (!failed || !this.stopRequested)) this.owner.workFinished(this.app)
     }
   }
 
   /** Ends the run at the next round and drops briefs still waiting in this mailbox. */
   stop(): void {
     this.outbox.length = 0
+    if (!this.busy) return
     this.stopRequested = true
     this.runtime?.abort()
   }

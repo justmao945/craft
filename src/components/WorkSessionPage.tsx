@@ -1,7 +1,7 @@
 import { Brain, ChevronDown, FileCode, FilePen, Files, Globe, Hammer, ListTodo, LoaderCircle, Play, Rocket, Smartphone, Square, Terminal, Users, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Conversation } from '../app/conversations'
-import { currentTask, appStatus, statusText } from '../app/appPresentation'
+import { appStatus, statusText } from '../app/appPresentation'
 import { isMessageKey } from '../shared/i18n'
 import type { Translator } from '../shared/i18n'
 import type { ChatMessage, AppInfo, WorkStep } from '../shared/types'
@@ -132,10 +132,8 @@ export function WorkSessionPage({ conversation, app, locale, waitingConfirmation
   ].sort((a, b) => a.at - b.at), [conversation.steps, conversation.messages])
 
   const { todos } = conversation
-  const plan = useMemo(() => {
-    const current = currentTask(todos)
-    return todos.length ? `${t('session.plan', { done: todos.filter((item) => item.status === 'completed').length, total: todos.length })}${current ? ` · ${current.content}` : ''}` : ''
-  }, [todos, t])
+  const done = todos.filter((item) => item.status === 'completed').length
+  const percent = todos.length ? Math.round(done / todos.length * 100) : 0
 
   // A publish call spans the question and the release: with a question showing in the chat, that is its wait.
   const last = conversation.steps.at(-1)
@@ -152,8 +150,10 @@ export function WorkSessionPage({ conversation, app, locale, waitingConfirmation
     : busy ? statusText(conversation.status, t) || t('session.running')
       : conversation.queued ? t('session.queued', { count: conversation.queued })
         : t('session.idle')
-  const time = busy ? t('session.elapsed', { time: clock(now - conversation.startedAt) })
-    : !conversation.queued && lastRun?.durationMs !== undefined ? t('session.took', { time: clock(lastRun.durationMs) }) : ''
+  const elapsed = busy ? clock(now - conversation.startedAt)
+    : !conversation.queued && lastRun?.durationMs !== undefined ? clock(lastRun.durationMs) : ''
+  const timeLabel = busy ? t('session.elapsed', { time: elapsed })
+    : elapsed ? t('session.took', { time: elapsed }) : ''
 
   useLayoutEffect(() => {
     const element = scrollRef.current
@@ -166,22 +166,25 @@ export function WorkSessionPage({ conversation, app, locale, waitingConfirmation
       trailing={busy
         ? <button className="round-icon" aria-label={t('chat.stop')} onClick={() => conversation.stop()}><Square size={14} fill="currentColor" /></button>
         : onRun && <button className="round-icon" aria-label={t('match.open')} onClick={onRun}><Play size={16} /></button>} />
-    <section className="session-state">
-      <span className="session-state-mark">{busy ? <LoaderCircle className="spin" size={16} /> : <i />}</span>
-      <span className="session-state-copy">
-        <strong>{state}</strong>
-        {plan && <small>{plan}</small>}
-      </span>
-      {time && <time>{time}</time>}
+    <section className={`session-state${busy ? ' live' : ''}`}>
+      <div className="session-state-line">
+        <span className="session-state-mark">{busy ? <LoaderCircle className="spin" size={16} /> : <i />}</span>
+        <span className="session-state-copy">
+          <strong>{state}</strong>
+          <small>{todos.length ? t('session.plan', { done, total: todos.length }) : status.detail}</small>
+        </span>
+        {elapsed && <time aria-label={timeLabel}>{elapsed}</time>}
+      </div>
+      {todos.length > 0 && <span className="session-state-progress"><i style={{ width: `${percent}%` }} /></span>}
     </section>
     <div ref={scrollRef} className="session-content" onScroll={(event) => {
       const element = event.currentTarget
       pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48
     }}>
-      {todos.length ? <PlanCard items={todos} t={t} /> : <p className="session-empty">{t('session.noPlan')}</p>}
-      <h2 className="session-section-title">{t('session.process')}</h2>
+      {todos.length ? <PlanCard items={todos} t={t} /> : <div className="session-empty"><ListTodo size={21} /><p>{t('session.noPlan')}</p></div>}
+      <h2 className="session-section-title"><span>{t('session.process')}</span>{entries.length > 0 && <small>{entries.length}</small>}</h2>
       {entries.length === 0 && !conversation.liveText
-        ? <p className="session-empty">{t('session.noSteps')}</p>
+        ? <div className="session-empty"><Terminal size={21} /><p>{t('session.noSteps')}</p></div>
         : <ol className="session-log">
           {entries.map((entry) => <Entry key={entry.key} entry={entry} t={t}
             live={busy && 'step' in entry && !entry.step.doneAt ? conversation.liveReasoning : undefined} />)}

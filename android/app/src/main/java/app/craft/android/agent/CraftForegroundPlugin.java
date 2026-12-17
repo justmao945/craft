@@ -33,6 +33,8 @@ public class CraftForegroundPlugin extends Plugin {
     private static final String STOP_EVENT = "agentStop";
     private static final int DONE_NOTIFICATION = 2;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 0x4352;
+    /** The WebView's live hold on background work, independent of Android service callbacks. */
+    private static volatile boolean workActive;
     /** The service stops this long after work ends, unless a new round starts within it. */
     private static final long GRACE_MS = 15_000;
 
@@ -54,6 +56,11 @@ public class CraftForegroundPlugin extends Plugin {
         String text = doneText != null ? doneText : getContext().getString(R.string.agent_done);
         AgentService.createChannels(getContext());
         NotificationManagerCompat.from(getContext()).notify(DONE_NOTIFICATION, AgentService.notification(getContext(), text, false));
+    }
+
+    /** Chat recovery must never destroy the WebView that owns an active AgentRuntime. */
+    public static boolean isWorkActive() {
+        return workActive;
     }
 
     @Override
@@ -78,6 +85,7 @@ public class CraftForegroundPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        workActive = false;
         handler.removeCallbacksAndMessages(null);
         AgentService.stopAction = null;
         getContext().stopService(new Intent(getContext(), AgentService.class));
@@ -88,6 +96,7 @@ public class CraftForegroundPlugin extends Plugin {
         boolean active = call.getBoolean("active", false);
         handler.removeCallbacks(release);
         if (!active) {
+            workActive = false;
             // A second "inactive" with no run behind it must not announce a stale completion.
             if (!started) {
                 call.resolve();
@@ -112,6 +121,7 @@ public class CraftForegroundPlugin extends Plugin {
             return;
         }
         started = true;
+        workActive = true;
         doneText = null;
         askForNotifications();
         call.resolve();
