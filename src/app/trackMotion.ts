@@ -61,13 +61,20 @@ class TrackMotion {
     track.style.transform = translate(x)
   }
 
-  /** `from` and `to` are track offsets in px; `toward` is the release speed in px per ms.
-   *  `onFrame` runs every display frame of the settle and once more where it ends, so a native
-   *  App can follow the track (a script animation raises no transition events). */
+  /** `from` and `to` are how far `side`'s column is pulled in, in px (0 to its width), so both
+   *  drawers share one convention; the track itself moves by that times the column's direction.
+   *  `toward` is the release speed in px per ms. `onFrame` runs every display frame of the settle
+   *  and once more where it ends, so a native App can follow the track (a script animation raises
+   *  no transition events). */
   settle(track: HTMLElement, from: number, to: number, side: DrawerSide, toward: number, onFrame?: () => void) {
     this.track = track
     track.style.transition = 'none'
     track.style.transform = ''
+    // Development is on the right: its offsets move the track left. Applying the direction here
+    // instead of at the callers is what keeps a release from animating towards the other drawer.
+    const sign = direction(side)
+    const fromX = from * sign
+    const toX = to * sign
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || to === from) {
       this.end(track)
       onFrame?.()
@@ -75,7 +82,7 @@ class TrackMotion {
     }
     const { duration, easing } = settleCurve(Math.abs(to - from), toward)
     const settling: Settling = {
-      animation: track.animate([{ transform: translate(from) }, { transform: translate(to) }], { duration, easing }),
+      animation: track.animate([{ transform: translate(fromX) }, { transform: translate(toX) }], { duration, easing }),
       frame: 0,
     }
     this.settling = settling

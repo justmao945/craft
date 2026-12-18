@@ -41,6 +41,13 @@ public final class SystemBars {
     public static void applyEdgeToEdge(Activity activity) {
         Window window = activity.getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
+        // A recreated activity insets its content root by the status and nav bars anyway
+        // (FitWindowsLinearLayout padding, re-applied on every insets dispatch); these legacy
+        // layout flags are what actually keep the chat full-height after a surface recovery.
+        @SuppressWarnings("deprecation")
+        int layout = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        window.getDecorView().setSystemUiVisibility(window.getDecorView().getSystemUiVisibility() | layout);
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

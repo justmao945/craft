@@ -30,10 +30,15 @@ public final class DesktopPreviewController implements Host {
 
     /** Direct geometry bridge installed only on the trusted chat WebView. */
     public static final class HostBridge {
-        private final DesktopPreviewController controller;
+        /** Mutable: a retained page keeps the injected object, so a handoff only swaps its target. */
+        private DesktopPreviewController controller;
 
         HostBridge(DesktopPreviewController controller) {
             this.controller = controller;
+        }
+
+        void attach(DesktopPreviewController target) {
+            controller = target;
         }
 
         @JavascriptInterface
@@ -80,8 +85,10 @@ public final class DesktopPreviewController implements Host {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PreviewDragController dragController;
     private final PreviewLayout layout;
+    private final HostBridge hostBridge;
     private AppContainerView pane;
     private PreviewRenderer preview;
+    private String visibleTitle;
     /** True when the retained desktop child is off-screen and chat owns the foreground. */
     private boolean backgrounded;
     /** A non-gesture close keeps its surface alive until the exit frame has finished. */
@@ -92,14 +99,28 @@ public final class DesktopPreviewController implements Host {
     private Underlay underlay;
 
     public DesktopPreviewController(MainActivity activity, WebView chatWebView,
-                                    CraftStore store, ChatHealthProbe chatHealth) {
+                                    CraftStore store, ChatHealthProbe chatHealth, HostBridge reused) {
         this.activity = activity;
         this.chatWebView = chatWebView;
         this.store = store;
         this.chatHealth = chatHealth;
         this.dragController = new PreviewDragController(activity, this);
         this.layout = new PreviewLayout(activity, chatWebView, () -> pane);
-        chatWebView.addJavascriptInterface(new HostBridge(this), BRIDGE_NAME);
+        // removeJavascriptInterface does not detach the object from an already loaded page, so a
+        // retained chat keeps calling the old bridge. Reusing it keeps the host geometry flowing.
+        hostBridge = reused != null ? reused : new HostBridge(this);
+        hostBridge.attach(this);
+        chatWebView.addJavascriptInterface(hostBridge, BRIDGE_NAME);
+    }
+
+    public HostBridge hostBridge() {
+        return hostBridge;
+    }
+
+    /** The visible App's identity, so a surface handoff can re-open it in the new window. */
+    public String[] visibleApp() {
+        if (preview == null || !isVisible()) return null;
+        return new String[]{preview.appId, preview.environment, visibleTitle};
     }
 
     public PreviewRenderer renderer() {
@@ -121,6 +142,7 @@ public final class DesktopPreviewController implements Host {
         destroyCurrent();
         chatHealth.cancel();
         String appTitle = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
+        visibleTitle = appTitle;
         if (!(chatWebView.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) chatWebView.getParent();
         parent.setClipChildren(true);
@@ -349,9 +371,14 @@ public final class DesktopPreviewController implements Host {
     }
 
     public void destroy() {
+        destroy(false);
+    }
+
+    /** @param handoff the page and its injected bridge move to a new window: leave both alone. */
+    public void destroy(boolean handoff) {
         dragController.cancelAndReset();
         destroyCurrent();
-        chatWebView.removeJavascriptInterface(BRIDGE_NAME);
+        if (!handoff) chatWebView.removeJavascriptInterface(BRIDGE_NAME);
     }
 
     private void revealChat() {

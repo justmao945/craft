@@ -40,6 +40,12 @@ public class CraftDevicePlugin extends Plugin {
     /** Registered before the activity starts: Android routes the dialog answer here directly. */
     @Override
     public void load() {
+        reattach();
+    }
+
+    /** A surface recovery keeps this plugin but replaces the activity, so the launcher must be
+     *  registered with the new activity's result registry (the old one is destroyed with it). */
+    public void reattach() {
         permissionLauncher = getActivity().registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(), result -> {
                     PluginCall call = pendingPermission;

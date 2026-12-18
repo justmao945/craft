@@ -32,6 +32,7 @@ import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.webkit.WebSettingsCompat;
+import com.getcapacitor.PluginHandle;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -71,8 +72,34 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private DesktopPreviewController desktopPreview;
     private int backGestureMode = BACK_GESTURE_NONE;
     private boolean restoreDesktop;
-    /** Presentation failures recovered in this process: first a new window surface, then a restart. */
-    private int blankRecoveries;
+    /** Presentation failures in this process, surviving recreation: a new window surface first,
+     *  then a process restart. Static because a recreated activity is a new instance; a healthy
+     *  presentation resets it. */
+    private static int blankRecoveries;
+    /** The live page and its bridge moving into the recreated activity, or null on a plain start. */
+    private static Handoff handoff;
+    private boolean handedOff;
+    /** This window's page now lives in another activity: never tear it down here. */
+    private boolean pageMovedOut;
+    private DesktopPreviewController.HostBridge handoffBridge;
+    private String[] handoffApp;
+
+    /** The one thing a surface recovery must not destroy: the running page and its agent work. */
+    private static final class Handoff {
+        final com.getcapacitor.Bridge bridge;
+        final WebView webView;
+        final DesktopPreviewController.HostBridge hostBridge;
+        /** The visible App at handoff time: ordinary opens never write the intent extras. */
+        final String[] app;
+
+        Handoff(com.getcapacitor.Bridge bridge, WebView webView,
+                DesktopPreviewController.HostBridge hostBridge, String[] app) {
+            this.bridge = bridge;
+            this.webView = webView;
+            this.hostBridge = hostBridge;
+            this.app = app;
+        }
+    }
     private final Runnable presentationCheck = () -> {
         if (chatDestroyed || chatWebView == null) return;
         // Before the React shell exists the boot splash legitimately owns a bare window.
@@ -217,18 +244,22 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                 }
             }, 2000);
         });
+        // Before super.onCreate: AppCompat builds the decor and its system-bar padding there, so
+        // setting it afterwards leaves a recreated activity inset by the status and nav bars.
+        SystemBars.applyEdgeToEdge(this);
         super.onCreate(savedInstanceState);
 
-        SystemBars.applyEdgeToEdge(this);
         currentRef = new WeakReference<>(this);
         chatWebView = getBridge().getWebView();
+        if (handedOff) rebindBridgeActivity();
         cover = new WindowCover(this);
         cover.setHiddenListener(() -> schedulePresentationCheck(200L));
         // A recreated bridge loads a new page: the window shows the chat's last frame until the
-        // restored shell, not the splash, has painted.
-        if (WindowCover.hasFrame()) cover.show(true, this::paintedPages, null);
+        // restored shell, not the splash, has painted. A handed-off page is already loaded.
+        if (WindowCover.hasFrame()) cover.show(!handedOff, this::paintedPages, null);
         desktopPreview = new DesktopPreviewController(
-                this, chatWebView, new CraftStore(getApplicationContext()), chatHealth);
+                this, chatWebView, new CraftStore(getApplicationContext()), chatHealth,
+                handedOff ? handoffBridge : null);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackStarted(BackEventCompat event) {
@@ -283,6 +314,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         if (intent != null && intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
                     intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE));
+        } else if (handedOff && handoffApp != null) {
+            openVisiblePreview(handoffApp[0], handoffApp[1], handoffApp[2]);
+        } else if (handedOff) {
+            // The old window's App renderer is gone; a retained one in the page must not linger.
+            chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:preview-close'))", null);
         }
     }
 
@@ -318,17 +354,12 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     /**
      * The window shows its boot colour although every page committed a frame. Recreating the
      * bridge alone keeps the dead window surface, so the whole activity is recreated: a new
-     * surface makes the driver rebuild its pipelines. A second failure restarts the process,
-     * which is the state a cold start is known to recover from. Work in progress is never killed
-     * for this; the check simply comes back once the run has settled.
+     * surface makes the driver rebuild its pipelines. The page and its bridge are handed over, so
+     * an agent run keeps working; only if the new window is blank too does the process restart,
+     * which is the state a cold start is known to recover from.
      */
     private void onBlankWindow() {
         if (chatDestroyed || isFinishing() || isDestroyed() || isChangingConfigurations()) return;
-        if (CraftForegroundPlugin.isWorkActive()) {
-            Log.i(TAG, "Window blank; recovery deferred while an agent works");
-            backgroundHandler.postDelayed(presentationCheck, 4_000L);
-            return;
-        }
         if (blankRecoveries > 0) {
             // Never loop a restart inside a freshly started process.
             if (SystemClock.elapsedRealtime() - android.os.Process.getStartUptimeMillis() < 30_000L) return;
@@ -341,14 +372,79 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
             return;
         }
         blankRecoveries++;
-        Log.w(TAG, "Window presents no UI; recreating the activity surface");
+        Log.w(TAG, "Window presents no UI; recreating the activity surface, keeping the page");
         if (desktopPreview != null && desktopPreview.isVisible() && desktopPreview.renderer() != null) {
             PreviewRenderer current = desktopPreview.renderer();
             getIntent().putExtra(EXTRA_APP_ID, current.appId);
             getIntent().putExtra(EXTRA_ENVIRONMENT, current.environment);
             getIntent().putExtra(EXTRA_TITLE, getTitle().toString());
         }
-        recreate();
+        recoverSurfaceKeepingPage();
+    }
+
+    /**
+     * A new window surface without losing the page: the WebView and its bridge move into the
+     * recreated activity, so
+     * an agent run, its timers and the conversation state keep running.
+     * The App renderer is the only thing rebuilt; a visible App reopens from the handed-off identity.
+     * This is what makes recovering a blank window safe while development work is in flight.
+     */
+    private void recoverSurfaceKeepingPage() {
+        if (recreating || chatDestroyed || chatWebView == null) return;
+        recreating = true;
+        chatHealth.cancel();
+        backgroundHandler.removeCallbacks(presentationCheck);
+        cover.capture(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            handoff = new Handoff(getBridge(), chatWebView,
+                    desktopPreview == null ? null : desktopPreview.hostBridge(),
+                    desktopPreview == null ? null : desktopPreview.visibleApp());
+            pageMovedOut = true;
+            if (chatWebView.getParent() instanceof ViewGroup parent) parent.removeView(chatWebView);
+            recreate();
+        });
+    }
+
+    /** A handoff reuses the bridge instead of building one: no page load, no new WebView. */
+    @Override
+    protected void load() {
+        Handoff pending = handoff;
+        handoff = null;
+        if (pending == null) {
+            super.load();
+            return;
+        }
+        handedOff = true;
+        handoffBridge = pending.hostBridge;
+        handoffApp = pending.app;
+        bridge = pending.bridge;
+        keepRunning = bridge.shouldKeepRunning();
+        // BridgeActivity already inflated a fresh, never-loaded WebView; swap in the live one.
+        View fresh = findViewById(com.getcapacitor.android.R.id.webview);
+        ViewGroup parent = (ViewGroup) fresh.getParent();
+        int index = parent.indexOfChild(fresh);
+        ViewGroup.LayoutParams params = fresh.getLayoutParams();
+        parent.removeView(fresh);
+        ((WebView) fresh).destroy();
+        parent.addView(pending.webView, index, params);
+        this.onNewIntent(getIntent());
+    }
+
+    /** The bridge still points at the destroyed activity; rebind it so permission dialogs, the
+     *  file chooser and startActivity keep working after a handoff. Capacitor has no setter. */
+    private void rebindBridgeActivity() {
+        try {
+            java.lang.reflect.Field context = com.getcapacitor.Bridge.class.getDeclaredField("context");
+            context.setAccessible(true);
+            context.set(bridge, this);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            Log.w(TAG, "Could not rebind the bridge to the new activity", failure);
+        }
+        PluginHandle handle = bridge.getPlugin("CraftDevice");
+        if (handle != null && handle.getInstance() instanceof CraftDevicePlugin device) device.reattach();
+        // The file chooser's ActivityResultLauncher belongs to the old activity's registry too;
+        // launching it there crashes with "unregistered ActivityResultLauncher".
+        chatWebView.setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(bridge));
     }
 
     public PreviewRenderer getVisiblePreview() {
@@ -507,11 +603,23 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     @Override
+    public void onDetachedFromWindow() {
+        // BridgeActivity destroys the WebView here; a handed-off page belongs to the new window.
+        if (pageMovedOut) bridge = null;
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     public void onDestroy() {
         chatHealth.onPause();
         backgroundHandler.removeCallbacksAndMessages(null);
-        if (desktopPreview != null) desktopPreview.destroy();
-        destroyChatWebView();
+        if (desktopPreview != null) desktopPreview.destroy(pageMovedOut);
+        if (pageMovedOut) {
+            // Also stops BridgeActivity.onDestroy/onDetachedFromWindow from tearing down the bridge.
+            bridge = null;
+        } else {
+            destroyChatWebView();
+        }
         if (currentRef != null && currentRef.get() == this) currentRef.clear();
         super.onDestroy();
     }
