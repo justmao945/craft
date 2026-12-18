@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
@@ -23,11 +24,17 @@ public final class AppContainerView extends FrameLayout {
 
     private final FrameLayout insetHost;
     private final FrameLayout contentHost;
+    private final FrameLayout header;
+    /** The App's own last frame, over header and content, until its page has committed a new one. */
+    private final ImageView cover;
+    private boolean drawn;
 
     public AppContainerView(Context context, String title, Runnable onBack, Runnable onExit) {
         super(context);
         int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
-        setBackgroundColor(ContextCompat.getColor(context, R.color.boot_bg));
+        // Nothing is drawn until the App has pixels: an opening or resuming App must never show
+        // an empty surface in the boot colour.
+        setBackgroundColor(android.graphics.Color.TRANSPARENT);
 
         // The full-screen root paints the system-bar regions. Only this inner host is inset, so
         // chat/desktop pixels can never show through above or below the App.
@@ -39,8 +46,9 @@ public final class AppContainerView extends FrameLayout {
         contentParams.topMargin = dp(HEADER_DP);
         insetHost.addView(contentHost, contentParams);
 
-        FrameLayout header = new FrameLayout(context);
+        header = new FrameLayout(context);
         insetHost.addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, dp(HEADER_DP), Gravity.TOP));
+        header.setVisibility(View.INVISIBLE);
 
         TextView titleView = new TextView(context);
         titleView.setText(title);
@@ -64,6 +72,11 @@ public final class AppContainerView extends FrameLayout {
         LayoutParams exitParams = new LayoutParams(dp(ACTION_DP), dp(ACTION_DP), Gravity.END | Gravity.CENTER_VERTICAL);
         exitParams.setMarginEnd(dp(4));
         header.addView(exit, exitParams);
+
+        cover = new ImageView(context);
+        cover.setScaleType(ImageView.ScaleType.FIT_XY);
+        cover.setVisibility(View.GONE);
+        addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
     /** Called after the root is attached; requesting insets before that is a no-op on some devices. */
@@ -73,6 +86,37 @@ public final class AppContainerView extends FrameLayout {
 
     public void setAppContent(View content) {
         contentHost.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    /** Whether the container paints its own colour and header. An undrawn container shows only
+     *  what the App page itself painted, so it can wait for that page's first frame unseen. */
+    public void setDrawn(boolean value) {
+        if (drawn == value) return;
+        drawn = value;
+        setBackgroundColor(value ? ContextCompat.getColor(getContext(), R.color.boot_bg)
+                : android.graphics.Color.TRANSPARENT);
+        header.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    public boolean isDrawn() {
+        return drawn;
+    }
+
+    /** Shows the App's previous frame exactly where the App will draw, so a resuming or reopened
+     *  App slides in complete instead of empty. */
+    public void showFrame(android.graphics.Bitmap frame) {
+        if (frame == null) return;
+        cover.setImageBitmap(frame);
+        cover.setVisibility(View.VISIBLE);
+    }
+
+    public void hideFrame() {
+        cover.setVisibility(View.GONE);
+        cover.setImageBitmap(null);
+    }
+
+    public boolean isFrameShown() {
+        return cover.getVisibility() == View.VISIBLE;
     }
 
     private ImageButton action(Context context, int icon, int label, int ink, Runnable onClick) {

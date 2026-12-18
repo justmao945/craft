@@ -147,6 +147,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .round-icon:active { background: var(--line-strong); }
 .storage-screen { align-items: center; justify-content: center; padding: 36px 28px; text-align: center; }
 .storage-screen > .craft-mark { margin-bottom: 22px; }
+/* Over the mounted shell while its side panes are rasterized; opaque, so nothing of them shows. */
+.boot-screen { position: fixed; z-index: 200; inset: 0; }
+
 .boot-stack { display: grid; justify-items: center; align-content: center; gap: 18px; }
 .boot-stack .craft-mark { width: 96px; height: 96px; border-radius: 30px; }
 .boot-stack .craft-mark svg { width: 48px; height: 48px; }

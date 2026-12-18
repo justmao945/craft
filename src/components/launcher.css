@@ -6,9 +6,9 @@
 .shell-track { position: absolute; inset: 0; transform: translateX(0); transition: transform .32s cubic-bezier(.2, .85, .2, 1); will-change: transform; }
 .app-shell[data-pane='desktop'] .shell-track { transform: translateX(var(--pane-w)); }
 .app-shell[data-pane='tasks'] .shell-track { transform: translateX(calc(0px - var(--pane-w))); }
-.app-shell[data-left-drawer='dragging'] .shell-track { transform: translateX(var(--left-drag, 0px)); transition: none; }
-.app-shell[data-right-drawer='dragging'] .shell-track { transform: translateX(calc(0px - var(--right-drag, 0px))); transition: none; }
-/* A native-originated drag translates the whole WebView instead of starting a competing CSS tween. */
+/* Drags and releases write the track's transform directly (trackMotion); this rule only moves it
+   between committed columns. A native-originated drag translates the whole WebView instead of
+   starting a competing CSS tween. */
 .app-shell[data-preview-drag] .shell-track { transition: none; }
 .shell-track > .craft-screen { position: absolute; z-index: 1; inset: 0; box-sizing: border-box; width: var(--pane-w); height: 100%; min-height: 0; flex: none; padding-top: var(--system-inset-top); background-image: linear-gradient(var(--pane-veil), var(--pane-veil)); box-shadow: var(--edge-shadow); }
 .drawer { position: absolute; top: 0; bottom: 0; display: flex; width: var(--pane-w); flex-direction: column; padding: calc(var(--system-inset-top) + 12px) 12px calc(var(--system-inset-bottom) + 10px); }

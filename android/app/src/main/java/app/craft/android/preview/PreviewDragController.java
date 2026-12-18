@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
+import android.animation.TimeInterpolator;
 import android.view.animation.PathInterpolator;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ public final class PreviewDragController {
     public interface Host {
         int previewDragWidth();
         void cancelPreviewTouch(MotionEvent event);
+        /** `ready` runs once the destination column can be shown; native motion waits for it. */
         void startPreviewDragUnderlay(Runnable ready);
         void cancelPreviewDragUnderlay();
         void applyPreviewDragOffset(float translationX);
@@ -26,7 +28,6 @@ public final class PreviewDragController {
 
     private static final float FLING_DP_PER_MS = 0.5f;
     private static final float VELOCITY_WINDOW_MS = 100f;
-    private static final long SETTLE_MS = 320L;
 
     private static final class Drag {
         final int pointerId;
@@ -192,15 +193,18 @@ public final class PreviewDragController {
         activeDrag.pendingX = Math.max(-activeDrag.width, Math.min(0f, x - gestureStartX));
         if (activeDrag.underlayReady) host.applyPreviewDragOffset(activeDrag.pendingX);
         if (action != MotionEvent.ACTION_UP) return;
-        float velocity = velocityDpPerMs();
-        boolean commit = velocity <= -FLING_DP_PER_MS
-                || (velocity < FLING_DP_PER_MS && -activeDrag.pendingX > activeDrag.width / 2f);
+        float velocity = velocityPxPerMs();
+        float released = velocity / density;
+        boolean commit = released <= -FLING_DP_PER_MS
+                || (released < FLING_DP_PER_MS && -activeDrag.pendingX > activeDrag.width / 2f);
         settle(commit);
     }
 
     private void settle(boolean commit) {
         final Drag drag = activeDrag;
         if (drag == null) return;
+        // The finger's own speed for a touch drag; a system Back gesture reports none.
+        float velocity = drag.external ? 0f : velocityPxPerMs();
         activeDrag = null;
         clearCandidate();
         float from = drag.underlayReady ? drag.pendingX : 0f;
@@ -209,10 +213,13 @@ public final class PreviewDragController {
             host.cancelPreviewDragUnderlay();
             return;
         }
+        // Positive when the last movement points at the target, so the curve starts at that speed.
+        float toward = velocity * Math.signum(to - from);
+        float distance = Math.abs(to - from);
         settling = true;
         final ValueAnimator animator = ValueAnimator.ofFloat(from, to);
-        animator.setDuration(SETTLE_MS);
-        animator.setInterpolator(new PathInterpolator(0.2f, 0.85f, 0.2f, 1f));
+        animator.setDuration(settleDuration(distance, toward));
+        animator.setInterpolator(settleInterpolator(distance, toward));
         animator.addUpdateListener(animation -> host.applyPreviewDragOffset((float) animation.getAnimatedValue()));
         animator.addListener(new AnimatorListenerAdapter() {
             private boolean cancelled;
@@ -235,6 +242,23 @@ public final class PreviewDragController {
         animator.start();
     }
 
+    // Mirrors settleCurve in src/app/settleCurve.ts, so the App and the CSS columns settle alike.
+    static long settleDuration(float distance, float toward) {
+        if (toward < 0.05f) return Math.round(clamp(160f + distance * 0.7f, 200f, 380f));
+        return Math.round(clamp(2.4f * distance / toward, 150f, 420f));
+    }
+
+    static TimeInterpolator settleInterpolator(float distance, float toward) {
+        if (toward < 0.05f) return new PathInterpolator(.2f, .85f, .2f, 1f);
+        float slope = toward * settleDuration(distance, toward) / Math.max(1f, distance);
+        float y = Math.min(1f, slope * 0.2f);
+        return new PathInterpolator(y < 1f ? 0.2f : 1f / slope, y, .2f, 1f);
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private void addSample(float x, long time) {
         while (!samples.isEmpty() && time - samples.get(0)[1] > VELOCITY_WINDOW_MS * 2f) {
             samples.remove(0);
@@ -243,7 +267,8 @@ public final class PreviewDragController {
         samples.add(new float[]{x, time});
     }
 
-    private float velocityDpPerMs() {
+    /** px per ms along the screen's x axis; positive is rightward. */
+    private float velocityPxPerMs() {
         if (samples.size() < 2) return 0f;
         float[] last = samples.get(samples.size() - 1);
         float[] first = samples.get(0);
@@ -254,7 +279,7 @@ public final class PreviewDragController {
             }
         }
         float dt = Math.max(1f, last[1] - first[1]);
-        return (last[0] - first[0]) / dt / density;
+        return (last[0] - first[0]) / dt;
     }
 
     private void clearCandidate() {

@@ -29,6 +29,7 @@ import { listenForSystemActions } from './systemActions'
 import { useDrawerGesture } from './useDrawerGesture'
 import { useEdgeBackGesture } from './useEdgeBackGesture'
 import { INITIAL_SHELL, drawerSideOf, transitionShell } from './shellMachine'
+import { trackMotion } from './trackMotion'
 import { syncDesktopPreviewHost } from './useDesktopPreviewHost'
 import type { ShellEvent, ShellState } from './shellMachine'
 import type { AgentConfig, AppInfo } from '../shared/types'
@@ -77,6 +78,8 @@ export default function App() {
     setShell(result.state)
     for (const command of result.commands) {
       if (command.type === 'resume-preview') {
+        // Native shows the App on the host rectangle the drag just revealed, not one from before.
+        syncDesktopPreviewHost(desktopPreviewHostRef.current)
         void preview.resumePreview().catch(() => applyShellRef.current({ type: 'preview-lost' }))
       } else {
         void preview.hidePreview().catch(showError)
@@ -93,7 +96,12 @@ export default function App() {
   const progressAppId = shell.progressAppId
 
   // Revealing either drawer drops the keyboard and the plus panel; the composer's text stays.
-  const { dragging: touchDragging, shellRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture({
+  // The native App follows its host rectangle only while an App is open or retained; a plain
+  // drawer drag costs no layout.
+  const syncPreviewHost = useCallback(() => {
+    if (shellStateRef.current.preview !== 'closed') syncDesktopPreviewHost(desktopPreviewHostRef.current)
+  }, [])
+  const { shellRef, trackRef, leftDrawerRef, rightDrawerRef, touchHandlers } = useDrawerGesture({
     open: drawerSide,
     onReveal: () => {
       composerRef.current?.blur()
@@ -102,17 +110,40 @@ export default function App() {
     },
     onOpen: (side) => applyShell({ type: side === 'left' ? 'open-desktop' : 'open-tasks' }),
     onClose: () => applyShell({ type: 'close-drawer' }),
-    onDrag: () => syncDesktopPreviewHost(desktopPreviewHostRef.current),
+    onDrag: syncPreviewHost,
   })
-  const edgeDragging = useEdgeBackGesture({
+  useEdgeBackGesture({
     shellRef,
+    trackRef,
     leftDrawerRef,
     rightDrawerRef,
     stateRef: shellStateRef,
     applyShell,
-    onDrag: () => syncDesktopPreviewHost(desktopPreviewHostRef.current),
+    onDrag: syncPreviewHost,
   })
-  const drawerDragging = touchDragging ?? edgeDragging
+  /** Toggling `inert` repaints every tile of a pane, so it follows a column change only once the
+   *  columns have stopped moving: no drag or settle begins with that raster work. */
+  const [settledPane, setSettledPane] = useState(shell.pane)
+  useEffect(() => {
+    const track = trackRef.current
+    if (!track) return
+    let live = true
+    const settled = () => {
+      if (!live || trackMotion.held) return
+      const animations = track.getAnimations()
+      if (animations.length === 0) setSettledPane(shellStateRef.current.pane)
+      else for (const animation of animations) void animation.finished.catch(() => {}).then(settled)
+    }
+    track.addEventListener('craft:track-settled', settled)
+    // A column can also change through a CSS transition (Back, the assistant opening an App),
+    // which exists only after the first style pass following the commit.
+    const frame = requestAnimationFrame(() => requestAnimationFrame(settled))
+    return () => {
+      live = false
+      cancelAnimationFrame(frame)
+      track.removeEventListener('craft:track-settled', settled)
+    }
+  }, [shell.pane, trackRef])
 
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
@@ -150,15 +181,29 @@ export default function App() {
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
   useEffect(() => {
-    const visible = () => flushSync(() => applyShell({ type: 'preview-visible' }))
-    const toChat = () => flushSync(() => applyShell({ type: 'preview-hidden' }))
+    // Both panes report their committed host rectangle: an App shown or retained by this commit
+    // must not be placed with the geometry of the column it just left.
+    const visible = () => {
+      flushSync(() => applyShell({ type: 'preview-visible' }))
+      syncDesktopPreviewHost(desktopPreviewHostRef.current)
+    }
+    const toChat = () => {
+      flushSync(() => applyShell({ type: 'preview-hidden' }))
+      syncDesktopPreviewHost(desktopPreviewHostRef.current)
+    }
     const closed = (event: Event) => {
       const reveal = (event as CustomEvent<{ reveal?: unknown } | undefined>).detail?.reveal
       flushSync(() => applyShell({ type: 'preview-closed', reveal: reveal === 'chat' || reveal === 'desktop' ? reveal : undefined }))
     }
-    // Native-originated drags still pass through the same state machine. Cancellation switches the
-    // CSS track back without animation and synchronizes the App host before native clears offsets.
-    const dragStart = () => flushSync(() => applyShell({ type: 'preview-drag-start' }))
+    // Native-originated drags still pass through the same state machine. The chat column was
+    // off-screen until now, so its tiles rasterize only from this commit: native motion, which
+    // reveals it, waits for two animation frames. Cancellation switches the CSS track back without
+    // animation and synchronizes the App host before native clears offsets.
+    const dragStart = () => {
+      trackMotion.stop()
+      flushSync(() => applyShell({ type: 'preview-drag-start' }))
+      requestAnimationFrame(() => requestAnimationFrame(() => window.CraftDesktopPreview?.dragReady()))
+    }
     const dragCancel = () => {
       flushSync(() => applyShell({ type: 'preview-drag-cancel' }))
       syncDesktopPreviewHost(desktopPreviewHostRef.current)
@@ -180,7 +225,7 @@ export default function App() {
       window.removeEventListener('craft:preview-drag-cancel', dragCancel)
       window.removeEventListener('craft:preview-drag-end', dragEnd)
     }
-  }, [applyShell])
+  }, [applyShell, trackRef])
   useEffect(() => {
     const paneWallpaper = previewVisible || progress ? undefined
       : drawerOpen ? wallpaper.desktop : tasksOpen ? wallpaper.tasks : undefined
@@ -400,8 +445,6 @@ export default function App() {
     : undefined
   return <div ref={shellRef} className="app-shell"
     data-pane={shell.pane}
-    data-left-drawer={drawerDragging === 'left' ? 'dragging' : 'closed'}
-    data-right-drawer={drawerDragging === 'right' ? 'dragging' : 'closed'}
     data-preview-drag={shell.previewDragging ? 'chat' : undefined}
     data-wallpaper={wallpaper.unified ? 'unified' : 'independent'}
     style={{
@@ -410,8 +453,8 @@ export default function App() {
       '--wallpaper-tasks': wallpaperImage(wallpaper.tasks),
     } as CSSProperties} {...touchHandlers}>
     <SquircleDefs />
-    {active && <div className="shell-track">
-    <main className="screen craft-screen" inert={shell.pane !== 'chat' || drawerDragging !== undefined}>
+    {active && <div ref={trackRef} className="shell-track">
+    <main className="screen craft-screen" inert={settledPane !== 'chat'}>
       <ConversationView active={active} apps={apps} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunApp={(app) => void runApp(app)} onSuggestion={startSuggestion}
@@ -427,7 +470,7 @@ export default function App() {
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>
     <Drawer drawerRef={leftDrawerRef} previewHostRef={desktopPreviewHostRef} previewOpen={previewVisible}
-      inert={!drawerOpen && drawerDragging !== 'left'} query={drawerQuery}
+      inert={settledPane !== 'desktop'} query={drawerQuery}
       openFolderId={drawerOpen ? openFolderId : undefined} onOpenFolder={setOpenFolderId}
       onUninstall={async (id) => {
         const app = apps.find((candidate) => candidate.id === id)
@@ -445,7 +488,7 @@ export default function App() {
       onQuery={setDrawerQuery}
       emptyLabel={t(needle ? 'drawer.noResults' : 'drawer.empty')}
       t={t} />
-    <DevelopmentDrawer drawerRef={rightDrawerRef} inert={!tasksOpen && drawerDragging !== 'right'}
+    <DevelopmentDrawer drawerRef={rightDrawerRef} inert={settledPane !== 'tasks'}
       rows={developmentApps.map((app) => {
         const { Icon, tone } = appearanceOf(app, apps)
         const live = conversations.peek(app.id)

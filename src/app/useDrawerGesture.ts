@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { MouseEvent, TouchEvent } from 'react'
+import { direction, trackMotion } from './trackMotion'
 
 export type DrawerSide = 'left' | 'right'
 
@@ -12,21 +13,26 @@ const VELOCITY_WINDOW = 100
 
 interface Drag {
   id: number
-  startX: number
   startY: number
-  /** The side is chosen from the opening state or the first horizontal movement. */
+  /** The drawer that was committed when the touch began; undefined when chat was current. */
+  open?: DrawerSide
+  /** The column being dragged: the open drawer's, or the first horizontal movement's. */
   side?: DrawerSide
-  origin: number
+  /** How far that column is pulled in where the drag took it over, from 0 to its width. */
+  offset: number
+  /** The finger position `offset` was taken at; the drag then follows the finger from there. */
+  baseX: number
   width: number
   dragging: boolean | null
   samples: { x: number; t: number }[]
 }
 
-const direction = (side: DrawerSide): number => side === 'left' ? 1 : -1
+type Held = Drag & { side: DrawerSide; width: number }
 
 /** Three persistent columns form one plane. A rightward drag opens the desktop, a leftward drag
  *  opens development; the reverse drag returns to chat. Child pages never change this rule.
- *  The shell state machine owns the settled column; direct CSS writes keep the drag synchronous. */
+ *  The shell state machine owns the settled column; the track's transform is written directly so
+ *  the drag follows the finger on the compositor. */
 export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClose, onDrag }: {
   open?: DrawerSide
   enabled?: boolean
@@ -35,8 +41,8 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
   onClose: () => void
   onDrag?: () => void
 }) {
-  const [dragging, setDragging] = useState<DrawerSide>()
   const shellRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
   const leftDrawerRef = useRef<HTMLElement>(null)
   const rightDrawerRef = useRef<HTMLElement>(null)
   const openRef = useRef(open)
@@ -55,16 +61,17 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
 
   const widthOf = (side: DrawerSide) =>
     (side === 'left' ? leftDrawerRef.current : rightDrawerRef.current)?.getBoundingClientRect().width ?? 0
-  const offset = (origin: Drag & { side: DrawerSide }, x: number) =>
-    Math.min(origin.width, Math.max(0, origin.origin + (x - origin.startX) * direction(origin.side)))
-  const velocity = (origin: Drag & { side: DrawerSide }) => {
+  const offset = (origin: Held, x: number) =>
+    Math.min(origin.width, Math.max(0, origin.offset + (x - origin.baseX) * direction(origin.side)))
+  const velocity = (origin: Held) => {
     const last = origin.samples[origin.samples.length - 1]
+    if (!last) return 0
     const first = origin.samples.find((sample) => last.t - sample.t <= VELOCITY_WINDOW) ?? origin.samples[0]
     return (last.x - first.x) * direction(origin.side) / Math.max(1, last.t - first.t)
   }
 
   return {
-    dragging, shellRef, leftDrawerRef, rightDrawerRef,
+    shellRef, trackRef, leftDrawerRef, rightDrawerRef,
     touchHandlers: {
       onTouchStart(event: TouchEvent<HTMLDivElement>) {
         if (!enabledRef.current) {
@@ -80,73 +87,84 @@ export function useDrawerGesture({ open, enabled = true, onReveal, onOpen, onClo
           return
         }
         const item = event.changedTouches[0]
-        const side = openRef.current
-        const width = side ? widthOf(side) : Math.max(widthOf('left'), widthOf('right'))
         swallowClick.current = false
-        drag.current = width && event.touches.length === 1
-          ? { id: item.identifier, startX: item.clientX, startY: item.clientY, side,
-              origin: side ? width : 0, width: side ? width : 0, dragging: null, samples: [] }
+        drag.current = event.touches.length === 1
+          ? { id: item.identifier, startY: item.clientY, open: openRef.current, offset: 0, baseX: item.clientX,
+              width: 0, dragging: null, samples: [] }
           : null
       },
       onTouchMove(event: TouchEvent<HTMLDivElement>) {
         const origin = drag.current
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
-        const dx = item.clientX - origin.startX
         if (origin.dragging === null) {
           const dy = item.clientY - origin.startY
-          if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
-          if (Math.abs(dx) <= Math.abs(dy)) {
+          if (Math.abs(dy) >= LOCK && Math.abs(dy) > Math.abs(item.clientX - origin.baseX)) {
             origin.dragging = false
             return
           }
-          const side = origin.side ?? (dx > 0 ? 'left' : 'right')
-          const width = origin.side ? origin.width : widthOf(side)
-          if (!width) {
+          if (Math.abs(item.clientX - origin.baseX) < LOCK || Math.abs(item.clientX - origin.baseX) <= Math.abs(dy)) return
+          // A track still settling is taken over where it is; one at rest starts from its column.
+          const track = trackRef.current
+          const held = track ? trackMotion.grab(track) : undefined
+          const side = held?.side ?? origin.open ?? (item.clientX > origin.baseX ? 'left' : 'right')
+          const width = widthOf(side)
+          if (!track || !width) {
             origin.dragging = false
+            if (track) track.style.transition = ''
             return
           }
           origin.side = side
           origin.width = width
+          origin.offset = held ? held.x * direction(side) : origin.open ? width : 0
+          origin.baseX = item.clientX
           origin.dragging = true
-          setDragging(side)
           reveal.current()
         }
         if (!origin.dragging || !origin.side) return
         origin.samples.push({ x: item.clientX, t: event.timeStamp })
-        const side = origin.side
-        shellRef.current?.style.setProperty(side === 'left' ? '--left-drag' : '--right-drag',
-          `${offset(origin as Drag & { side: DrawerSide }, item.clientX)}px`)
+        if (trackRef.current) trackMotion.drag(trackRef.current, offset(origin as Held, item.clientX) * direction(origin.side))
         dragFrame.current?.()
       },
       onTouchEnd(event: TouchEvent<HTMLDivElement>) {
         const origin = drag.current
         drag.current = null
-        setDragging(undefined)
         const item = origin && Array.from(event.changedTouches).find((touch) => touch.identifier === origin.id)
         if (!origin || !item) return
-        if (origin.dragging && origin.side) {
+        if (origin.dragging && origin.side && trackRef.current) {
           const side = origin.side
-          const current = offset(origin as Drag & { side: DrawerSide }, item.clientX)
-          const flung = velocity(origin as Drag & { side: DrawerSide })
-          if (flung > FLING || (flung >= -FLING && current > origin.width / 2)) openDrawer.current(side)
+          const track = trackRef.current
+          const held = origin as Held
+          const current = offset(held, item.clientX)
+          // The lift itself is the last sample: a finger that rested before it releases at rest.
+          held.samples.push({ x: item.clientX, t: event.timeStamp })
+          const speed = velocity(held)
+          const opens = speed > FLING || (speed >= -FLING && current > held.width / 2)
+          if (opens) openDrawer.current(side)
           else closeDrawer.current()
-        } else if (origin.dragging === null && origin.side) {
+          // The committed column's own transform is the destination; the animation only leads there.
+          trackMotion.settle(track, current, opens ? held.width : 0, side, opens ? speed : -speed, dragFrame.current)
+        } else if (origin.dragging === null && origin.open) {
           // A tap on the chat strip outside the open drawer closes it.
           const shellWidth = shellRef.current?.clientWidth ?? 0
-          const outside = origin.side === 'left' ? origin.startX > origin.width : origin.startX < shellWidth - origin.width
+          const outside = origin.open === 'left' ? item.clientX > widthOf('left') : item.clientX < shellWidth - widthOf('right')
           if (outside) {
             swallowClick.current = true
             closeDrawer.current()
           }
         }
-        // Covers reduced-motion and zero-distance settles, where no transition event exists.
-        requestAnimationFrame(() => dragFrame.current?.())
       },
       onTouchCancel() {
+        const origin = drag.current
         drag.current = null
-        setDragging(undefined)
-        requestAnimationFrame(() => dragFrame.current?.())
+        if (origin?.dragging && origin.side && trackRef.current) {
+          const side = origin.side
+          const last = origin.samples[origin.samples.length - 1]
+          const current = offset(origin as Held, last?.x ?? origin.baseX)
+          trackMotion.settle(trackRef.current, current, origin.open === side ? origin.width : 0, side, 0, dragFrame.current)
+        } else {
+          requestAnimationFrame(() => dragFrame.current?.())
+        }
       },
       onClickCapture(event: MouseEvent<HTMLDivElement>) {
         if (!swallowClick.current) return

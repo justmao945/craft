@@ -1,42 +1,32 @@
 package app.craft.android.preview;
 
 import app.craft.android.MainActivity;
+import app.craft.android.preview.PreviewDragController.Host;
 import app.craft.android.store.CraftStore;
 import app.craft.android.ui.ChatHealthProbe;
 import app.craft.android.ui.SystemBars;
 
 import android.content.Intent;
-import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 
 /** Owns the isolated native renderer hosted by the React desktop column. It has no independent
  *  navigation state: ordinary pane changes follow the host rectangle, while a native-originated
- *  drag moves the App left and reveals the real chat column from the right. */
-public final class DesktopPreviewController implements PreviewDragController.Host {
+ *  drag moves the App left and reveals the real chat column from the right. Nothing of the App is
+ *  shown before its page has pixels: an opening, resuming or dragging App keeps its last frame. */
+public final class DesktopPreviewController implements Host {
     private static final String BRIDGE_NAME = "CraftDesktopPreview";
     private static final long SURFACE_ANIMATION_MS = 320L;
-
-    private static final class HostBounds {
-        final float left;
-        final float top;
-        final float width;
-        final float height;
-
-        HostBounds(float left, float top, float width, float height) {
-            this.left = left;
-            this.top = top;
-            this.width = width;
-            this.height = height;
-        }
-    }
+    /** Native motion never waits longer than this for the chat column or for a snapshot copy. */
+    private static final long UNDERLAY_WAIT_MS = 160L;
 
     /** Direct geometry bridge installed only on the trusted chat WebView. */
     public static final class HostBridge {
@@ -48,7 +38,38 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
 
         @JavascriptInterface
         public void update(float left, float top, float width, float height) {
-            controller.updateHostBounds(left, top, width, height);
+            controller.layout.updateHost(left, top, width, height);
+        }
+
+        /** Two animation frames after drag-start: the chat column is rasterized where native
+         *  motion is about to reveal it. */
+        @JavascriptInterface
+        public void dragReady() {
+            controller.onChatColumnPainted();
+        }
+
+    }
+
+    /** What a native drag needs before it may move anything: the App's frame kept for a later
+     *  return, and the chat column rasterized. Either answer may also be a timeout. */
+    private static final class Underlay {
+        private static final int WAITING_FOR = 2;
+        private final Runnable ready;
+        private int waiting = WAITING_FOR;
+        private boolean fired;
+
+        Underlay(Runnable ready) {
+            this.ready = ready;
+        }
+
+        void answered() {
+            if (--waiting <= 0) fire();
+        }
+
+        void fire() {
+            if (fired) return;
+            fired = true;
+            ready.run();
         }
     }
 
@@ -58,20 +79,17 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     private final ChatHealthProbe chatHealth;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PreviewDragController dragController;
-    private final Object boundsLock = new Object();
-    private HostBounds pendingBounds;
-    private HostBounds hostBounds;
-    private boolean boundsUpdateScheduled;
-    private FrameLayout pane;
+    private final PreviewLayout layout;
+    private AppContainerView pane;
     private PreviewRenderer preview;
     /** True when the retained desktop child is off-screen and chat owns the foreground. */
     private boolean backgrounded;
     /** A non-gesture close keeps its surface alive until the exit frame has finished. */
     private boolean closing;
     private int animationGeneration;
-    /** App-only horizontal offset while a native drag is active; host CSS geometry stays separate. */
-    private float nativeDragOffset;
-    private boolean nativeDragActive;
+    /** Frames answered by a page that has since been replaced are ignored. */
+    private int paintGeneration;
+    private Underlay underlay;
 
     public DesktopPreviewController(MainActivity activity, WebView chatWebView,
                                     CraftStore store, ChatHealthProbe chatHealth) {
@@ -80,6 +98,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         this.store = store;
         this.chatHealth = chatHealth;
         this.dragController = new PreviewDragController(activity, this);
+        this.layout = new PreviewLayout(activity, chatWebView, () -> pane);
         chatWebView.addJavascriptInterface(new HostBridge(this), BRIDGE_NAME);
     }
 
@@ -98,6 +117,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     public void open(String appId, String environment, String title) {
         if (appId == null || appId.isEmpty()) return;
         dragController.cancelAndReset();
+        keepFrame();
         destroyCurrent();
         chatHealth.cancel();
         String appTitle = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
@@ -116,7 +136,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         pane = container;
 
         WebView webView = new WebView(activity);
-        webView.setBackgroundColor(Color.TRANSPARENT);
+        webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         container.setAppContent(webView);
         backgrounded = false;
         preview = new PreviewRenderer(activity, webView, store, this::onRendererGone);
@@ -126,13 +146,32 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         activity.setTitle(appTitle);
         preview.load(appId, environment);
         SystemBars.usePreviewAppearance(activity);
-        layoutPreview();
+        layout.layout();
+        // Seen before: its own last frame goes up now. First time: nothing shows until painted.
+        Bitmap frame = AppFrames.get(appId);
+        if (frame != null) {
+            container.showFrame(frame);
+            reveal(container);
+        }
+        awaitPainted(container);
         dispatch("window.dispatchEvent(new Event('craft:preview-open'))", null);
-        animateOpen(container);
+    }
+
+    /** Uncover as soon as this page has committed a frame; the frame shown until then goes. */
+    private void awaitPainted(AppContainerView container) {
+        PreviewRenderer current = preview;
+        int run = ++paintGeneration;
+        current.awaitPainted(() -> {
+            if (run != paintGeneration || pane != container) return;
+            boolean unseen = !container.isDrawn();
+            container.hideFrame();
+            if (unseen) reveal(container);
+        });
     }
 
     /** The same quiet scale/fade as a development session, outside interactive column drags. */
-    private void animateOpen(FrameLayout opening) {
+    private void reveal(AppContainerView opening) {
+        opening.setDrawn(true);
         opening.setAlpha(0f);
         opening.setScaleX(.96f);
         opening.setScaleY(.96f);
@@ -144,6 +183,14 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
                     .setDuration(SURFACE_ANIMATION_MS)
                     .setInterpolator(new PathInterpolator(.2f, .85f, .2f, 1f)).start();
         });
+    }
+
+    /** Keeps the visible App's last frame while it is still at rest on screen. */
+    private void keepFrame() {
+        PreviewRenderer current = preview;
+        if (current != null && pane != null && isVisible()) {
+            AppFrames.capture(activity, pane, current.appId, null);
+        }
     }
 
     /** Closes only the desktop child. A hidden close preserves the current unrelated column. */
@@ -158,6 +205,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
             finishClose(toChat, wasBackgrounded);
             return;
         }
+        keepFrame();
         closing = true;
         int generation = ++animationGeneration;
         closingPane.setPivotX(closingPane.getWidth() / 2f);
@@ -203,6 +251,8 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         backgrounded = true;
         clearPreviewIntent();
         chatHealth.cancel();
+        // A drag kept its frame when it started; anything else leaves from rest.
+        if (!fromDrag) keepFrame();
         if (activity.chatDestroyed()) {
             chatWebView.setTranslationX(0f);
             if (!activity.isFinishing() && !activity.isDestroyed()) activity.recreateChatBridge();
@@ -214,27 +264,36 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
             // React commits synchronously for this event. Only then replace the native drag
             // translation with the equivalent settled CSS column transform.
             dispatch(event, () -> {
-                resetPreviewDragPosition();
+                layout.reset();
                 // Host geometry arrives from the JavaBridge thread. Keep the already off-screen
                 // child hidden until that committed rectangle replaces the drag's origin bounds.
                 if (pane != null) pane.setVisibility(View.INVISIBLE);
+                layout.invalidateHost();
             });
         } else {
-            resetPreviewDragPosition();
+            // The page reports the host again as its column moves away (craft:preview-hidden),
+            // so the kept rectangle is never the one from before that move.
+            layout.reset();
             dispatch(event, null);
         }
     }
 
     /** Shows the existing renderer when the desktop becomes current again. */
     public boolean resume() {
-        if (preview == null || closing || activity.chatDestroyed()) return false;
+        PreviewRenderer current = preview;
+        AppContainerView container = pane;
+        if (current == null || container == null || closing || activity.chatDestroyed()) return false;
         backgrounded = false;
         chatHealth.cancel();
-        preview.webView.onResume();
-        preview.webView.requestLayout();
-        preview.webView.invalidate();
+        current.webView.onResume();
+        current.webView.requestLayout();
+        current.webView.invalidate();
         SystemBars.usePreviewAppearance(activity);
-        layoutPreview();
+        layout.layout();
+        // Its page committed no frame while hidden: its last one stays until it does.
+        container.showFrame(AppFrames.get(current.appId));
+        if (!container.isFrameShown()) container.setDrawn(false);
+        awaitPainted(container);
         dispatch("window.dispatchEvent(new Event('craft:preview-resume'))", null);
         return true;
     }
@@ -277,13 +336,16 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
     }
 
     public void onResume() {
-        layoutPreview();
+        layout.layout();
         if (isVisible()) SystemBars.usePreviewAppearance(activity);
     }
 
     public void onConfigurationChanged() {
         dragController.cancelAndReset();
-        layoutPreview();
+        // No kept frame matches the new window.
+        AppFrames.clear();
+        if (pane != null) pane.hideFrame();
+        layout.layout();
     }
 
     public void destroy() {
@@ -322,6 +384,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
 
     private void destroyCurrent() {
         animationGeneration++;
+        paintGeneration++;
         closing = false;
         PreviewRenderer current = preview;
         preview = null;
@@ -329,7 +392,7 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
             current.webView.animate().cancel();
             current.destroy();
         }
-        FrameLayout currentPane = pane;
+        AppContainerView currentPane = pane;
         pane = null;
         if (currentPane != null) {
             currentPane.animate().cancel();
@@ -358,55 +421,15 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
         });
     }
 
-    private void updateHostBounds(float left, float top, float width, float height) {
-        synchronized (boundsLock) {
-            pendingBounds = new HostBounds(left, top, width, height);
-            if (boundsUpdateScheduled) return;
-            boundsUpdateScheduled = true;
-        }
+    private void onChatColumnPainted() {
         main.post(() -> {
-            synchronized (boundsLock) {
-                hostBounds = pendingBounds;
-                boundsUpdateScheduled = false;
-            }
-            layoutPreview();
+            if (underlay != null) underlay.answered();
         });
-    }
-
-    /** Aligns the native container with the actual transformed React host rectangle. */
-    private void layoutPreview() {
-        FrameLayout current = pane;
-        HostBounds bounds = hostBounds;
-        if (current == null) return;
-        if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) {
-            current.setVisibility(View.INVISIBLE);
-            return;
-        }
-        float density = activity.getResources().getDisplayMetrics().density;
-        int width = Math.max(1, Math.round(bounds.width * density));
-        int height = Math.max(1, Math.round(bounds.height * density));
-        ViewGroup.LayoutParams params = current.getLayoutParams();
-        if (params.width != width || params.height != height) {
-            params.width = width;
-            params.height = height;
-            current.setLayoutParams(params);
-        }
-        float baseLeft = nativeDragActive ? 0f : bounds.left * density;
-        float baseTop = nativeDragActive ? 0f : bounds.top * density;
-        float x = chatWebView.getLeft() + baseLeft + nativeDragOffset;
-        float y = chatWebView.getTop() + baseTop;
-        current.setTranslationX(x - current.getLeft());
-        current.setTranslationY(y - current.getTop());
-        ViewGroup parent = (ViewGroup) current.getParent();
-        boolean intersects = parent != null && x + width > 0f && x < parent.getWidth()
-                && y + height > 0f && y < parent.getHeight();
-        current.setVisibility(intersects ? View.VISIBLE : View.INVISIBLE);
     }
 
     @Override
     public int previewDragWidth() {
-        if (pane != null && pane.getWidth() > 0) return pane.getWidth();
-        return activity.getResources().getDisplayMetrics().widthPixels;
+        return layout.dragWidth();
     }
 
     @Override
@@ -416,36 +439,38 @@ public final class DesktopPreviewController implements PreviewDragController.Hos
 
     @Override
     public void startPreviewDragUnderlay(Runnable ready) {
-        nativeDragActive = true;
-        nativeDragOffset = 0f;
-        dispatch("window.dispatchEvent(new Event('craft:preview-drag-start'))", ready);
+        layout.beginDrag();
+        PreviewRenderer current = preview;
+        final Underlay latch = new Underlay(ready);
+        underlay = latch;
+        // The App is still at rest: keep its frame for the moment the user comes back to it.
+        AppFrames.capture(activity, pane, current != null ? current.appId : null, latch::answered);
+        // React moves the chat column under the App first; its pixels are not rasterized until
+        // then, so native motion waits for the page's own signal.
+        dispatch("window.dispatchEvent(new Event('craft:preview-drag-start'))", null);
+        main.postDelayed(latch::fire, UNDERLAY_WAIT_MS);
     }
 
     @Override
     public void cancelPreviewDragUnderlay() {
+        underlay = null;
         // React first commits the desktop track with transitions disabled and synchronizes its host.
         // Only then clear native offsets; otherwise cancellation flashes chat or replays the motion.
         dispatch("window.dispatchEvent(new Event('craft:preview-drag-cancel'))", () -> {
-            resetPreviewDragPosition();
+            layout.reset();
             dispatch("window.dispatchEvent(new Event('craft:preview-drag-end'))", null);
         });
     }
 
     @Override
     public void applyPreviewDragOffset(float translationX) {
-        nativeDragOffset = translationX;
-        // The drag-start state puts chat at the WebView origin, inside its own clip. Native motion
-        // then reveals it from the right while the independently positioned App leaves leftward.
-        chatWebView.setTranslationX(previewDragWidth() + translationX);
-        layoutPreview();
+        layout.offset(translationX);
     }
 
     @Override
     public void resetPreviewDragPosition() {
-        nativeDragActive = false;
-        nativeDragOffset = 0f;
-        chatWebView.setTranslationX(0f);
-        layoutPreview();
+        underlay = null;
+        layout.reset();
     }
 
     @Override

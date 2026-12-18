@@ -11,6 +11,7 @@ import app.craft.android.store.CraftStore;
 import app.craft.android.ui.ChatHealthProbe;
 import app.craft.android.ui.CraftSystemBarsPlugin;
 import app.craft.android.ui.SystemBars;
+import app.craft.android.ui.WindowCover;
 
 import android.content.Context;
 import android.content.Intent;
@@ -18,6 +19,7 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
@@ -35,6 +37,8 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One Activity owns the trusted chat document. Its three-column shell and the desktop's native
@@ -58,11 +62,29 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private final Handler backgroundHandler = new Handler(Looper.getMainLooper());
     private final Runnable autoClosePreview = () -> closeVisiblePreview(false);
     private ChatHealthProbe chatHealth;
+    private WindowCover cover;
     private WebView chatWebView;
     private boolean chatDestroyed;
+    /** The window lost its surface; the WebView has to composite everything again on resume. */
+    private boolean stopped;
+    private boolean recreating;
     private DesktopPreviewController desktopPreview;
     private int backGestureMode = BACK_GESTURE_NONE;
     private boolean restoreDesktop;
+    /** Presentation failures recovered in this process: first a new window surface, then a restart. */
+    private int blankRecoveries;
+    private final Runnable presentationCheck = () -> {
+        if (chatDestroyed || chatWebView == null) return;
+        // Before the React shell exists the boot splash legitimately owns a bare window.
+        chatWebView.evaluateJavascript("(document.querySelector('.shell-track')?1:0)", value -> {
+            if (!"1".equals(value)) return;
+            // A presented UI ends the ladder: the next incident gets its own recreation first.
+            cover.verify(blank -> {
+                if (blank) onBlankWindow();
+                else blankRecoveries = 0;
+            });
+        });
+    };
 
     private void dispatchShellBackGesture(String phase, String edge, float progress) {
         if (chatDestroyed || chatWebView == null) return;
@@ -200,6 +222,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         SystemBars.applyEdgeToEdge(this);
         currentRef = new WeakReference<>(this);
         chatWebView = getBridge().getWebView();
+        cover = new WindowCover(this);
+        cover.setHiddenListener(() -> schedulePresentationCheck(200L));
+        // A recreated bridge loads a new page: the window shows the chat's last frame until the
+        // restored shell, not the splash, has painted.
+        if (WindowCover.hasFrame()) cover.show(true, this::paintedPages, null);
         desktopPreview = new DesktopPreviewController(
                 this, chatWebView, new CraftStore(getApplicationContext()), chatHealth);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -230,9 +257,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
                 if (chatDestroyed || view != chatWebView) return true;
                 Log.w(TAG, "Chat renderer gone; crashed=" + detail.didCrash());
                 super.onRenderProcessGone(view, detail);
-                chatHealth.cancel();
-                destroyChatWebView();
-                if (!isFinishing() && !isDestroyed()) recreate();
+                recreateKeepingFrame();
                 return true;
             }
 
@@ -279,6 +304,51 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     private void openVisiblePreview(String appId, String environment, String title) {
         if (desktopPreview != null) desktopPreview.open(appId, environment, title);
+    }
+
+    private void schedulePresentationCheck() {
+        schedulePresentationCheck(450L);
+    }
+
+    private void schedulePresentationCheck(long delayMs) {
+        backgroundHandler.removeCallbacks(presentationCheck);
+        backgroundHandler.postDelayed(presentationCheck, delayMs);
+    }
+
+    /**
+     * The window shows its boot colour although every page committed a frame. Recreating the
+     * bridge alone keeps the dead window surface, so the whole activity is recreated: a new
+     * surface makes the driver rebuild its pipelines. A second failure restarts the process,
+     * which is the state a cold start is known to recover from. Work in progress is never killed
+     * for this; the check simply comes back once the run has settled.
+     */
+    private void onBlankWindow() {
+        if (chatDestroyed || isFinishing() || isDestroyed() || isChangingConfigurations()) return;
+        if (CraftForegroundPlugin.isWorkActive()) {
+            Log.i(TAG, "Window blank; recovery deferred while an agent works");
+            backgroundHandler.postDelayed(presentationCheck, 4_000L);
+            return;
+        }
+        if (blankRecoveries > 0) {
+            // Never loop a restart inside a freshly started process.
+            if (SystemClock.elapsedRealtime() - android.os.Process.getStartUptimeMillis() < 30_000L) return;
+            Log.w(TAG, "Window still blank after recreation; restarting the process");
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launch == null) return;
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(launch);
+            android.os.Process.killProcess(android.os.Process.myPid());
+            return;
+        }
+        blankRecoveries++;
+        Log.w(TAG, "Window presents no UI; recreating the activity surface");
+        if (desktopPreview != null && desktopPreview.isVisible() && desktopPreview.renderer() != null) {
+            PreviewRenderer current = desktopPreview.renderer();
+            getIntent().putExtra(EXTRA_APP_ID, current.appId);
+            getIntent().putExtra(EXTRA_ENVIRONMENT, current.environment);
+            getIntent().putExtra(EXTRA_TITLE, getTitle().toString());
+        }
+        recreate();
     }
 
     public PreviewRenderer getVisiblePreview() {
@@ -330,6 +400,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public void onStop() {
+        stopped = true;
         super.onStop();
         if (desktopPreview != null && desktopPreview.isVisible() && !isFinishing()
                 && !isChangingConfigurations()) {
@@ -340,6 +411,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onPause() {
         chatHealth.onPause();
+        backgroundHandler.removeCallbacks(presentationCheck);
+        // The window still shows the page here; this frame covers its next resume.
+        cover.capture();
         super.onPause();
     }
 
@@ -348,8 +422,16 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         super.onResume();
         chatHealth.onResume();
         if (desktopPreview != null) desktopPreview.onResume();
-        if ((desktopPreview != null && desktopPreview.isVisible()) || chatDestroyed) return;
-        if (chatWebView == null) return;
+        boolean resuming = stopped;
+        stopped = false;
+        if (chatDestroyed || chatWebView == null) return;
+        // A resumed WebView composites nothing until its renderer has thawed and rasterized: the
+        // last frame stays over the window until the pages on screen have committed a new one.
+        if (resuming) cover.show(false, this::paintedPages, chatHealth::onNoFrame);
+        // Committed frames are not proof of presented ones: check the window itself on every
+        // resume, whether or not a cover was needed, also while an App owns the foreground.
+        schedulePresentationCheck();
+        if (desktopPreview != null && desktopPreview.isVisible()) return;
         SystemBars.refreshChatInsets(chatWebView);
         chatWebView.requestLayout();
         chatWebView.invalidate();
@@ -366,6 +448,16 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         return chatDestroyed;
     }
 
+    /** Pages whose first new frame the window cover waits for: the chat, and a visible App. */
+    private List<WebView> paintedPages() {
+        List<WebView> pages = new ArrayList<>(2);
+        if (chatWebView != null && !chatDestroyed) pages.add(chatWebView);
+        if (desktopPreview != null && desktopPreview.isVisible() && desktopPreview.renderer() != null) {
+            pages.add(desktopPreview.renderer().webView);
+        }
+        return pages;
+    }
+
     @Override
     public boolean previewVisible() {
         return desktopPreview != null && desktopPreview.isVisible();
@@ -378,7 +470,19 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public void recreateChatBridge() {
-        recreate();
+        recreateKeepingFrame();
+    }
+
+    /** The recreated bridge shows the chat's last frame first, so the window is copied while that
+     *  frame is still up and the dead page goes right after. One copy serves every caller. */
+    private void recreateKeepingFrame() {
+        if (recreating) return;
+        recreating = true;
+        chatHealth.cancel();
+        cover.capture(() -> {
+            destroyChatWebView();
+            if (!isFinishing() && !isDestroyed()) recreate();
+        });
     }
 
     @Override

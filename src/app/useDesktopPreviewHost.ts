@@ -3,6 +3,10 @@ import type { RefObject } from 'react'
 
 interface DesktopPreviewBridge {
   update(left: number, top: number, width: number, height: number): void
+  /** Two animation frames after `craft:preview-drag-start`: the chat column is rasterized. */
+  dragReady(): void
+  /** Both side panes were rasterized behind the window cover; the track is back on chat. */
+  warmDone(): void
 }
 
 declare global {
