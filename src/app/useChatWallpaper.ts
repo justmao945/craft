@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { appSettings } from '../platform/native'
-import { isChatWallpaper } from './chatWallpapers'
-import type { ChatWallpaper } from './chatWallpapers'
+import { isChatWallpaper } from '../shared/wallpapers'
+import type { ChatWallpaper } from '../shared/wallpapers'
 
 const WALLPAPER_KEY = 'chatWallpaper.v1'
 

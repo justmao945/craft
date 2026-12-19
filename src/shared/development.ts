@@ -1,0 +1,21 @@
+export interface DevelopmentTodo {
+  id: string
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export interface DevelopmentProject {
+  id: string
+  name: string
+  state: 'running' | 'queued' | 'idle'
+  queued: number
+  latestAction: string
+  /** Latest model prose only, already capped by the host; never reasoning or tool history. */
+  output: string
+  todos: DevelopmentTodo[]
+}
+
+export interface DevelopmentSnapshot {
+  generatedAt?: number
+  projects: DevelopmentProject[]
+}

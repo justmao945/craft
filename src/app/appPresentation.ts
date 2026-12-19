@@ -1,6 +1,6 @@
 import { AlarmClock, ListTodo, Settings } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from '../agent/AgentRuntime'
+import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from '../agent/contracts'
 import { COMPACTION_STATUS } from '../agent/context'
 import type { Conversation } from './conversations'
 import { isMessageKey } from '../shared/i18n'
@@ -27,7 +27,7 @@ export function appearanceOf(app: AppInfo, apps: AppInfo[]) {
 }
 
 /** A calendar day, without its year while that is the current one. */
-export const day = (locale: string, time: number): string =>
+const day = (locale: string, time: number): string =>
   new Date(time).toLocaleDateString(locale, new Date(time).getFullYear() === new Date().getFullYear()
     ? { month: 'short', day: 'numeric' }
     : { year: 'numeric', month: 'short', day: 'numeric' })
@@ -64,8 +64,9 @@ export function statusText(status: string, t: Translator): string {
 }
 
 /** The plan item being worked on: the one in progress, else the next pending one. */
-export const currentTask = (todos: TodoItem[]): TodoItem | undefined =>
-  todos.find((item) => item.status === 'in_progress') ?? todos.find((item) => item.status === 'pending')
+function currentTask(todos: TodoItem[]): TodoItem | undefined {
+  return todos.find((item) => item.status === 'in_progress') ?? todos.find((item) => item.status === 'pending')
+}
 
 /** What the list shows for a conversation whose agent is still working. */
 export function workingLabel(conversation: Conversation, t: Translator): { text: string; waiting: boolean } | undefined {

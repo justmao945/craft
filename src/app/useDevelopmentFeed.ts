@@ -2,23 +2,14 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { appState, byDate, statusText } from './appPresentation'
 import { developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
-import type { AppInfo, TodoItem } from '../shared/types'
+import type { AppInfo } from '../shared/types'
+import type { DevelopmentProject } from '../shared/development'
 import type { Translator } from '../shared/i18n'
 
 const OUTPUT_LINES = 8
 
-export interface DevelopmentProjectSnapshot {
-  id: string
-  name: string
-  state: 'running' | 'queued' | 'idle'
-  queued: number
-  latestAction: string
-  output: string
-  todos: TodoItem[]
-}
-
 /** Unfinished projects, plus published projects whose work session is still active. */
-export function developmentProjects(apps: AppInfo[], conversations: Conversations): AppInfo[] {
+function developmentProjects(apps: AppInfo[], conversations: Conversations): AppInfo[] {
   return apps.filter((app) => {
     const live = conversations.peek(app.id)
     return !app.system && (appState(app) !== 'published' || live?.busy || live?.queued)
@@ -47,7 +38,7 @@ function latestOutput(conversation: Conversation | undefined): string {
 function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) {
   return {
     generatedAt: Date.now(),
-    projects: developmentProjects(apps, conversations).map((app): DevelopmentProjectSnapshot => {
+    projects: developmentProjects(apps, conversations).map((app): DevelopmentProject => {
       const live = conversations.peek(app.id)
       const latestStep = live?.steps.at(-1)
       return {

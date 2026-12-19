@@ -1,5 +1,5 @@
 import { compileProject } from '../compiler/compiler'
-import { generalStore, appStore, preview } from '../platform/native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, generalStore, appStore, preview } from '../platform/native'
 import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { executeAppTool } from './appTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
@@ -22,18 +22,9 @@ import { generalTools, optionalNumber, optionalString, projectTools, stringArgum
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { endStep, startStep } from './steps'
 import type { ToolArguments } from './tools'
+import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './contracts'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
-
-/** Status-literal contract with App.tsx: 'Agent round N: reasoning', the subagent prefix and the
- * network retry, e.g. 'Network retry 1/5'. */
-export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
-export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
-export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
-
-/** Usage-based compaction trigger (omp-style): fire at TRIGGER percent of the model window. */
-const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000
-const DEFAULT_COMPACTION_PERCENT = 50
 /** Where a file tool reads and writes: an App's sources, or the assistant's general workspace. */
 interface FileTarget {
   /** The App whose sources are meant; absent for the general workspace. */
@@ -184,10 +175,10 @@ export class AgentRuntime {
    */
   private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>, turnUsage?: TokenUsage): Promise<AssistantMessage> {
     const usage: UsageState = { promptTokens: 0, completionTokens: 0, cacheHitTokens: 0, reported: false }
-    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEFAULT_CONTEXT_WINDOW_TOKENS
+    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
       ? config.compactionPercent
-      : DEFAULT_COMPACTION_PERCENT
+      : COMPACTION_PERCENT
     const triggerTokens = Math.floor(contextWindow * percent / 100)
     let pendingScreenshot: ContentPart | undefined
     let round = 0
@@ -198,7 +189,7 @@ export class AgentRuntime {
       onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
       onReasoning: (text) => this.hooks.onReasoning?.(text, this.subagentRunning),
     }
-    // The progress page follows the run through its rounds, remarks and tool calls.
+    // The Development App follows the run through its latest action and output.
     const record = (step: WorkStep) => this.hooks.onStep?.(step)
     const subagent = this.subagentRunning
     for (;;) {
@@ -231,7 +222,7 @@ export class AgentRuntime {
         const tool = startStep(record, { kind: 'tool', name: call.function.name, subagent })
         let output: unknown
         let screenshotResult = false
-        // A call whose arguments failed to parse leaves the progress page without them.
+        // A call whose arguments failed to parse leaves the Development App without details.
         let args: ToolArguments | undefined
         try {
           const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))

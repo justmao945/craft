@@ -1,5 +1,5 @@
 import { schedules } from '../platform/native'
-import type { ScheduleUnit } from '../platform/native'
+import type { ScheduleUnit } from '../shared/schedules'
 import { optionalNumber, optionalString, stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 

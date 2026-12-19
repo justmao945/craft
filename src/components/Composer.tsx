@@ -9,7 +9,7 @@ import { ActionGrid } from './workViews'
 import type { ActionEntry } from './workViews'
 
 /** A work the text being typed would open, offered above the composer before anything is sent. */
-export type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; run: () => void }
+type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; run: () => void }
 
 /** An App shortcut and one labelled, horizontally scrollable group in the plus panel. */
 export type PlusAppEntry = { key: string; icon: AppBadgeIcon; tone: string; name: string; run: () => void }

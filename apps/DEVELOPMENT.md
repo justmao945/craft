@@ -23,7 +23,7 @@ Apps use only `@craft/sdk` for platform functionality. Never touch `Capacitor`, 
 - `storage.get/set/remove`: available to every App. JSON values are isolated by App id and by
   Draft/Release environment. Use it for all durable App data; do not use localStorage or indexedDB.
 - `schedules.list`: read-only and restricted to the Scheduled tasks system App.
-- `settings`: restricted to the Settings system App; it manages model configuration and chat wallpaper.
+- `settings`: restricted to the Settings system App; it manages model configuration and wallpapers.
 - `development.snapshot`: restricted to the Development system App; it reads the host's current,
   simplified development feed. It is not an App-development API and must not be used in created Apps.
 
@@ -42,7 +42,8 @@ payloads or inventing native APIs.
   44 px, input font size at least 16 px, and no clipped or overflowing text in either language.
 - Load persisted state without flashing corrupt placeholder data. Validate stored values and provide
   a useful empty state. Every visible control must work; no stubs or demo buttons.
-- Keep styles in CSS custom properties with light/dark variants. Use inline SVG for icons.
+- Keep page theme colours in CSS custom properties with light/dark variants; decorative wallpaper
+  and icon gradients may use fixed palettes. Use inline SVG for icons.
 
 ## Required development loop
 

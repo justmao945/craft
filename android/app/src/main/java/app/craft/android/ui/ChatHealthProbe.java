@@ -11,8 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Proves that the resumed chat WebView still runs. A finished page load is not proof: a restored
  * WebView can finish about:blank, so an empty {@code #root} or a script that no longer answers
- * recreates the whole Capacitor bridge once. A healthy answer resets the guard, so later failures
- * can recover again.
+ * recreates the whole Capacitor bridge once.
  */
 public final class ChatHealthProbe {
     /** The activity-owned state the probe reads; all checks run against the current chat. */
@@ -45,14 +44,6 @@ public final class ChatHealthProbe {
         this.host = host;
     }
 
-    public boolean recoveryAttempted() {
-        return recoveryAttempted;
-    }
-
-    public void setRecoveryAttempted(boolean attempted) {
-        recoveryAttempted = attempted;
-    }
-
     public void onResume() {
         resumed = true;
     }
@@ -83,11 +74,6 @@ public final class ChatHealthProbe {
                 if (!answered.get()) recover(webView, "JS probe timed out");
             }, PROBE_TIMEOUT_MS);
         }, PROBE_DELAY_MS);
-    }
-
-    /** The script may answer, but the compositor committed no frame since the chat came back. */
-    public void onNoFrame() {
-        recover(host.chatWebView(), "no composited frame");
     }
 
     private void recover(WebView webView, String reason) {

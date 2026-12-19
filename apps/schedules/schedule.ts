@@ -1,23 +1,5 @@
+import type { ScheduleTask } from '@craft/sdk'
 import { t } from './i18n'
-
-/** What the host returns for the schedules App: the rows and its clock. */
-export interface ScheduleTask {
-  id: string
-  title: string
-  brief: string
-  kind: 'reminder' | 'agent'
-  runAt: number
-  nextRunAt: number
-  intervalMinutes: number
-  intervalValue: number
-  intervalUnit: string
-  enabled: boolean
-  status: 'scheduled' | 'completed' | 'failed'
-  createdAt: number
-  lastRunAt: number
-  lastResult: string
-  lastError: string
-}
 
 export const formatClock = (ts: number, locale: string): string =>
   new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ts))

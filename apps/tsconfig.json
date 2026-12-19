@@ -13,5 +13,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": [".", "craft-sdk.d.ts"],
-  "exclude": ["node_modules", "dist", "scripts"]
+  "exclude": ["node_modules", "dist"]
 }

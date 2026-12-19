@@ -19,25 +19,6 @@ public final class AssistantBridge {
     private AssistantBridge() {
     }
 
-    static void setAgentConfig(CraftStore store, PluginCall call) {
-        String apiKey = call.getString("apiKey");
-        if (apiKey == null || apiKey.isEmpty()) {
-            call.reject("apiKey is required");
-            return;
-        }
-        String baseUrl = call.getString("baseUrl");
-        String model = call.getString("model");
-        String reasoningEffort = call.getString("reasoningEffort");
-        Integer contextWindow = call.getInt("contextWindow");
-        Double compactionPercent = call.getDouble("compactionPercent");
-        try {
-            store.setAgentConfig(apiKey, baseUrl, model, reasoningEffort, contextWindow == null ? null : contextWindow.longValue(), compactionPercent);
-            call.resolve(new JSObject().put("ok", true));
-        } catch (Exception e) {
-            call.reject("Could not save agent config: " + e.getMessage(), e);
-        }
-    }
-
     static void getAgentConfig(CraftStore store, PluginCall call) {
         try {
             JSONObject config = store.getAgentConfig();

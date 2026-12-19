@@ -4,11 +4,10 @@ import type { Conversation } from './conversations'
 
 /** Keeps a reader at the latest message: new content, the keyboard and the growing composer scroll
  *  the history only while the reader is at its bottom; scrolling up detaches. */
-export function useConversationScroll({ active, input, composerRef, settingsOpen }: {
+export function useConversationScroll({ active, input, composerRef }: {
   active?: Conversation
   input: string
   composerRef: RefObject<HTMLTextAreaElement | null>
-  settingsOpen: boolean
 }) {
   const [atBottom, setAtBottom] = useState(true)
   const conversationRef = useRef<HTMLDivElement>(null)
@@ -40,13 +39,11 @@ export function useConversationScroll({ active, input, composerRef, settingsOpen
     if (conversationRef.current) conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     pinToBottom()
   }
-  // Settings unmounts the conversation screen; a reader at its bottom is taken back there when it
-  // returns.
   useLayoutEffect(() => {
     if (!active || !pinnedToBottom.current) return
     const element = conversationRef.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [active, active?.messages, active?.liveText, active?.status, settingsOpen])
+  }, [active, active?.messages, active?.liveText, active?.status])
   // The keyboard and the growing composer shrink the history: a reader at its bottom stays there.
   useEffect(() => {
     const element = conversationRef.current
@@ -56,7 +53,7 @@ export function useConversationScroll({ active, input, composerRef, settingsOpen
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [active, settingsOpen])
+  }, [active])
 
   return { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest }
 }

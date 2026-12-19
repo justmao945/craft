@@ -5,8 +5,7 @@
   "description": "Preinstalled Apps bundled and compiled with Craft",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
-    "check": "npm run typecheck"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

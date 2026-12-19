@@ -9,9 +9,6 @@
     <color name="navigation_bar">#101116</color>
     <!-- Preview page ink tones. -->
     <color name="preview_ink_2">#656976</color>
-    <color name="preview_ink_3">#9a9ca6</color>
-    <color name="preview_danger">#c34b50</color>
-    <color name="preview_danger_soft">#fbedee</color>
     <color name="app_float_stroke">#D8DBE6</color>
     <!-- Bottom-sheet identity card and per-App icon tones. -->
     <color name="app_sheet_bg">#FFFFFF</color>

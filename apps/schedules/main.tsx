@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { schedules } from '@craft/sdk'
-import { AlarmClock, AlertTriangle, Bell, CheckCircle2, ChevronDown, Clock, RefreshCw, Sparkles } from 'lucide-react'
-import { formatTime, repeatLabel, type ScheduleTask } from './schedule'
+import type { ScheduleTask } from '@craft/sdk'
+import { formatTime, repeatLabel } from './schedule'
 import { locale, t } from './i18n'
+import { AlarmClock, AlertTriangle, Bell, CheckCircle2, ChevronDown, Clock, RefreshCw, Sparkles } from './icons'
+import './base.css'
 import './styles.css'
+import './states.css'
 
 /** The result a card shows in full, or clamps until the reader asks for the rest. */
 const CLAMP_LENGTH = 260

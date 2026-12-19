@@ -15,16 +15,17 @@ craft-sdk.d.ts          the @craft/sdk API available to Apps
 DEVELOPMENT.md          mini-App guide automatically injected into development runs
 ```
 
-Settings, Development and Scheduled tasks use manifest-gated host capabilities through
-`@craft/sdk`. Preinstalled Apps have no workspace
-and cannot be uninstalled; Apps created by the coding agent still have workspaces, drafts and
-release snapshots under `Documents/Craft/apps/<id>/`.
+Preinstalled Apps consume host capabilities through `@craft/sdk`; Settings and Development are
+manifest-gated, while Scheduled tasks uses a read-only bridge restricted to its App id. Preinstalled
+Apps have no workspace and cannot be uninstalled; Apps created by the coding agent still have
+workspaces, drafts and release snapshots under `Documents/Craft/apps/<id>/`.
 
 ## Add a preinstalled App
 
-1. Create `<id>/` following `CONTRACT.md` (entry `main.tsx`, styles and local modules).
-2. Add `app.json` with a unique `id` matching the directory, localized `name`, `"system": true`,
-   `permissions` and `entry`.
+1. Create `<id>/` with an entry `main.tsx`, styles and any local modules, following the SDK and UI
+   conventions in `DEVELOPMENT.md`.
+2. Add `app.json` with a unique `id` matching the directory, localized `name`, optional localized
+   `description`, `"system": true`, `permissions` and `entry`.
 3. Run `npm ci && npm run typecheck` here, then `npm run build` at the repository root to type-check
    the host and precompile every preinstalled App.
 4. Verify the App from the chat's Apps and tools panel on the Android emulator.

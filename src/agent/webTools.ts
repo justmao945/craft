@@ -2,7 +2,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import { DEEPSEEK_API_ORIGIN } from '../platform/native'
 import type { AgentConfig } from '../shared/types'
-import { ModelErrorSchema } from './modelClient'
+import { ModelErrorSchema } from '../shared/modelError'
 import { CONNECT_TIMEOUT_MS, NetworkError, TOOL_READ_TIMEOUT_MS, withNetworkRetry } from './network'
 import type { NetworkRetryHooks } from './network'
 

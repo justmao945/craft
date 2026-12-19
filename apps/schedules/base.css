@@ -1,0 +1,183 @@
+/* Theme colours live only here: light on :root, dark overrides in the media query. */
+:root {
+  color-scheme: light dark;
+  --bg: #f8f9fc;
+  --surface: rgba(255, 255, 255, .92);
+  --field: #f0f1f6;
+  --text: #171923;
+  --secondary: #626373;
+  --tertiary: #8b8c9c;
+  --line: rgba(23, 25, 35, .08);
+  --accent: #6259d8;
+  --accent-strong: #5147c5;
+  --accent-soft: #eceafd;
+  --on-accent: #fff;
+  --agent: #2f6fd0;
+  --agent-soft: #e9f1fd;
+  --ok: #1f7a46;
+  --ok-soft: #e6f4ec;
+  --danger: #b0303a;
+  --danger-soft: #fbeaec;
+  --danger-line: rgba(176, 48, 58, .22);
+  --danger-wash: rgba(176, 48, 58, .1);
+  --shadow: 0 8px 28px rgba(23, 30, 60, .07);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, .9);
+  --kind-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18);
+  --skeleton: rgba(23, 25, 35, .06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #101116;
+    --surface: rgba(25, 25, 34, .92);
+    --field: #20202b;
+    --text: #f0f0f5;
+    --secondary: #a5a5b4;
+    --tertiary: #747483;
+    --line: rgba(255, 255, 255, .09);
+    --accent: #a99bf2;
+    --accent-strong: #c7bdff;
+    --accent-soft: #282142;
+    --on-accent: #17122b;
+    --agent: #8ec5ff;
+    --agent-soft: #1e2a3d;
+    --ok: #7fd9a2;
+    --ok-soft: #1d3326;
+    --danger: #ff9a9a;
+    --danger-soft: #3a2024;
+    --danger-line: rgba(255, 154, 154, .28);
+    --danger-wash: rgba(255, 154, 154, .12);
+    --shadow: none;
+    --highlight: inset 0 1px 0 rgba(255, 255, 255, .04);
+    --skeleton: rgba(255, 255, 255, .06);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page {
+  display: flex;
+  width: 100%;
+  max-width: 560px;
+  min-width: 0;
+  height: 100%;
+  margin: 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-nav { position: relative; z-index: 3; display: flex; height: 52px; flex: 0 0 auto; align-items: center; justify-content: center; background: var(--bg); padding: 10px 96px 0; }
+
+.page-scroll {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  padding: 0 18px 30px;
+}
+.page-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.page-body {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+.app-nav h1 { margin: 0; font-size: 16px; font-weight: 650; line-height: 32px; }
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 18px 0 4px;
+}
+
+.meta {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.refresh {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow), var(--highlight);
+  color: var(--accent-strong);
+  transition: transform .16s ease, background-color .16s ease;
+}
+
+.refresh:active:not(:disabled) {
+  transform: scale(.94);
+  background: var(--accent-soft);
+}
+
+.refresh:disabled {
+  opacity: .62;
+}
+
+.spin {
+  animation: spin .9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+

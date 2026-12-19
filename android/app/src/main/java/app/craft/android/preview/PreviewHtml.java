@@ -1,10 +1,7 @@
 package app.craft.android.preview;
 
 import app.craft.android.store.CraftStore;
-
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import app.craft.android.system.SystemAppManifest;
 
 import org.json.JSONObject;
 
@@ -83,27 +80,11 @@ final class PreviewHtml {
     }
 
     private static String readAsset(PreviewRenderer renderer, String path) {
-        InputStream is = null;
         try {
-            is = renderer.context.getAssets().open(path);
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = is.read(buffer)) != -1) {
-                bos.write(buffer, 0, read);
-            }
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            return SystemAppManifest.readAssetText(renderer.context, path);
         } catch (Exception e) {
             renderer.addLog("[preview] runtime script not found in android assets: " + path + " (run cap sync)");
             return "";
-        } finally {
-            if (is != null) {
-                try {
-                    is.close();
-                } catch (Exception ignored) {
-                    // ignore close failures
-                }
-            }
         }
     }
 

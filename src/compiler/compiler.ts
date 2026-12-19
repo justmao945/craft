@@ -38,7 +38,7 @@ export async function compileProject(files: Record<string, string>, entry = 'mai
   const { promise, resolve, reject } = Promise.withResolvers<CompileResult>()
   const timer = setTimeout(() => {
     pending.delete(id)
-    reject(new Error('TypeScript build timed out'))
+    reject(new Error('App build timed out'))
   }, 45_000)
   pending.set(id, { resolve, reject, timer })
   getWorker().postMessage({ id, files, entry })

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { DEEPSEEK_API_ORIGIN } from './native'
-import { ModelErrorSchema } from '../agent/modelClient'
+import { ModelErrorSchema } from '../shared/modelError'
 
 /**
  * Voice in and out on DeepSeek's speech APIs, one bearer-authenticated request each:
@@ -49,7 +49,7 @@ export async function fetchTranscript(audio: Blob, apiKey: string): Promise<stri
 /** One of the sample rates the service reads; small enough that two minutes stay far below 8 MiB. */
 const SAMPLE_RATE = 16_000
 /** The recorder stops itself just before the service's 120 s limit. */
-export const MAX_RECORDING_MS = 110_000
+const MAX_RECORDING_MS = 110_000
 /** A shorter clip is a slip of the finger and is not sent. */
 const MIN_RECORDING_MS = 500
 

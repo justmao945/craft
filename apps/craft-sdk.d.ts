@@ -27,7 +27,7 @@ declare module '@craft/sdk' {
     intervalMinutes: number
     /** User-facing recurrence, e.g. value 1 + unit days. */
     intervalValue: number
-    intervalUnit: string
+    intervalUnit: '' | 'hours' | 'days' | 'months'
     enabled: boolean
     status: 'scheduled' | 'completed' | 'failed'
     createdAt: number

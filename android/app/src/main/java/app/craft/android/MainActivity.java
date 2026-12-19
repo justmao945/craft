@@ -310,8 +310,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (desktopPreview != null) desktopPreview.onConfigurationChanged();
-        if (desktopPreview != null && desktopPreview.isVisible()) SystemBars.usePreviewAppearance(this);
-        else SystemBars.followTheme(this);
+        if (desktopPreview == null || !desktopPreview.isVisible()) SystemBars.followTheme(this);
     }
 
     @Override

@@ -13,20 +13,9 @@ function dispatch(): void {
 
 window.addEventListener('craft:back', dispatch)
 
-/** Number of active back layers; drawer edge drags subtract their own drawer layer. */
-export function backLayerCount(): number {
-  return layers.length
-}
-
-/** Runs the top back layer, or leaves the app when none is open. */
-export function runBack(): void {
-  dispatch()
-}
-
 /**
  * Runs `onBack` on the system back gesture while `enabled`. The layer enabled most recently is
- * handled first (an overlay above its page, a page above the tabs); `onBack` may change every
- * render without re-registering.
+ * handled first; `onBack` may change every render without re-registering.
  */
 export function useBackGesture(enabled: boolean, onBack: () => void): void {
   const handler = useRef(onBack)

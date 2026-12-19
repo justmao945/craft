@@ -1,6 +1,6 @@
-export const BUILTIN_CHAT_WALLPAPERS = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift'] as const
+const BUILTIN_CHAT_WALLPAPERS = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift'] as const
 export type BuiltInChatWallpaper = typeof BUILTIN_CHAT_WALLPAPERS[number]
-export const CHAT_WALLPAPER_IMAGE_URI = 'https://craft.local/__wallpaper__'
+const CHAT_WALLPAPER_IMAGE_URI = 'https://craft.local/__wallpaper__'
 
 export interface WallpaperImage {
   source: 'image'

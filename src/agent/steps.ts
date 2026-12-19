@@ -6,7 +6,7 @@ export type StepSink = (step: WorkStep) => void
 
 type StepStart = Omit<WorkStep, 'id' | 'at' | 'doneAt' | 'ok' | 'result' | 'reasoning'>
 
-/** A tool result kept for the progress page; whole files and page dumps are cut to this. */
+/** A tool result kept for the Development App feed; whole files and page dumps are cut to this. */
 const RESULT_LIMIT = 4000
 
 /** Announces a step that begins now; the returned record is completed with `endStep`. */

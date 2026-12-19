@@ -9,8 +9,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
-/** Hosts the isolated native renderer that shows an App as a standard full-screen page over the
- *  chat WebView: a system top bar with Back and the App's WebView below it. Back closes the page;
+/** Hosts the isolated native renderer that shows an App over the chat WebView, with the floating
+ *  More/Exit capsule, bottom identity sheet and first-frame loading layer. Back closes the page;
  *  the App gets the chance to consume it on an inner page first. */
 public final class DesktopPreviewController {
     private final MainActivity activity;

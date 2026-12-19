@@ -1,6 +1,5 @@
 package app.craft.android.preview;
 
-import app.craft.android.schedule.AppSchedules;
 import app.craft.android.store.CraftStore;
 import app.craft.android.system.SystemAppBridge;
 import app.craft.android.system.SystemAppManifest;
@@ -38,7 +37,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** One App page, either visible in MainActivity or kept off-screen for agent debugging. */
-public final class PreviewRenderer {
+public final class PreviewRenderer implements SystemAppBridge.Host {
     public interface StringCallback {
         void onResult(String value);
     }
@@ -57,8 +56,18 @@ public final class PreviewRenderer {
     public final WebView webView;
     private final Object logLock = new Object();
     private final ArrayList<String> logs = new ArrayList<>();
-    private final ArrayDeque<Runnable> readyOperations = new ArrayDeque<>();
+    private final ArrayDeque<ReadyOperation> readyOperations = new ArrayDeque<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private static final class ReadyOperation {
+        final Runnable ready;
+        final Runnable failed;
+
+        ReadyOperation(Runnable ready, Runnable failed) {
+            this.ready = ready;
+            this.failed = failed;
+        }
+    }
     private RendererGoneCallback rendererGoneCallback;
     private Runnable firstFrameCallback;
     private boolean pageReady;
@@ -111,7 +120,7 @@ public final class PreviewRenderer {
                 if (destroyed || rendererGone) return true;
                 rendererGone = true;
                 pageReady = false;
-                readyOperations.clear();
+                failReady();
                 // A WebView whose renderer died must never be reloaded. Its owner destroys this
                 // instance and, for a visible App, creates a new renderer in its place.
                 mainHandler.post(() -> {
@@ -192,13 +201,7 @@ public final class PreviewRenderer {
                 if (scaled != null && scaled != rendered) scaled.recycle();
                 rendered.recycle();
             }
-        });
-    }
-
-    /** Reloads the stored build as a fresh document. */
-    public void reload() {
-        if (destroyed || rendererGone) return;
-        load(appId, environment);
+        }, () -> callback.onResult(null));
     }
 
     /** Asks the loaded App to consume Back first; true keeps the App open on its inner page. */
@@ -219,7 +222,17 @@ public final class PreviewRenderer {
             public void onReceiveValue(String value) {
                 callback.onResult(value);
             }
-        }));
+        }), () -> callback.onResult(null));
+    }
+
+    @Override
+    public Context previewContext() {
+        return context;
+    }
+
+    @Override
+    public String previewAppId() {
+        return appId;
     }
 
     public List<String> getLogsSnapshot() {
@@ -232,8 +245,8 @@ public final class PreviewRenderer {
         if (destroyed) return;
         destroyed = true;
         pageReady = false;
+        failReady();
         mainHandler.removeCallbacksAndMessages(null);
-        readyOperations.clear();
         rendererGoneCallback = null;
         firstFrameCallback = null;
         appId = null;
@@ -245,6 +258,7 @@ public final class PreviewRenderer {
         webView.stopLoading();
         webView.clearHistory();
         webView.removeJavascriptInterface("CraftSchedule");
+        webView.removeJavascriptInterface("CraftSystem");
         webView.setWebChromeClient(null);
         webView.setWebViewClient(null);
         webView.destroy();
@@ -263,17 +277,22 @@ public final class PreviewRenderer {
         webView.layout(0, 0, width, height);
     }
 
-    private void whenReady(Runnable operation) {
-        if (destroyed || rendererGone) return;
-        if (pageReady) {
-            operation.run();
+    private void whenReady(Runnable ready, Runnable failed) {
+        if (destroyed || rendererGone) {
+            failed.run();
+        } else if (pageReady) {
+            ready.run();
         } else {
-            readyOperations.add(operation);
+            readyOperations.add(new ReadyOperation(ready, failed));
         }
     }
 
     private void flushReady() {
-        while (!readyOperations.isEmpty()) readyOperations.removeFirst().run();
+        while (!readyOperations.isEmpty()) readyOperations.removeFirst().ready.run();
+    }
+
+    private void failReady() {
+        while (!readyOperations.isEmpty()) readyOperations.removeFirst().failed.run();
     }
 
     /** Waits two animation frames after the document finishes so the App has painted before reveal. */

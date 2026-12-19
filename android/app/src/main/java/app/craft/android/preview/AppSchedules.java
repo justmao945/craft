@@ -1,6 +1,5 @@
-package app.craft.android.schedule;
+package app.craft.android.preview;
 
-import app.craft.android.preview.PreviewRenderer;
 import app.craft.android.store.CraftStore;
 
 import android.webkit.JavascriptInterface;
@@ -13,8 +12,7 @@ import org.json.JSONObject;
  * database. Writes stay with the assistant's tools.
  */
 public final class AppSchedules {
-    /** The only App allowed to read the user's scheduled tasks. */
-    static final String APP_ID = "schedules";
+    private static final String APP_ID = "schedules";
 
     private final PreviewRenderer renderer;
     private final CraftStore store;
@@ -26,11 +24,13 @@ public final class AppSchedules {
 
     @JavascriptInterface
     public String list() {
-        if (!APP_ID.equals(renderer.appId)) return "{\"error\":\"Schedules are not available for this App\"}";
+        if (!APP_ID.equals(renderer.previewAppId())) {
+            return "{\"error\":\"Schedules are not available for this App\"}";
+        }
         try {
             return new JSONObject()
                     .put("now", System.currentTimeMillis())
-                    .put("tasks", new ScheduleStore(store).list())
+                    .put("tasks", store.schedules.list())
                     .toString();
         } catch (Exception error) {
             String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();

@@ -21,7 +21,7 @@ import java.util.WeakHashMap;
 /**
  * The system bars follow the system theme through the theme's own items (see styles.xml): dark icons
  * over the page's light background, light icons over the dark one. Those items are read when the
- * window is created, and both activities keep running through a theme change, so this repeats the
+ * window is created, and the activity keeps running through a theme change, so this repeats the
  * resolved values for a window that is already up: the icon colour, the bar colours, and the window
  * background that shows behind the system bars.
  */

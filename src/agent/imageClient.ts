@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import type { ContentPart } from './context'
-import { ModelErrorSchema } from './modelClient'
+import { ModelErrorSchema } from '../shared/modelError'
 
 const FileObjectSchema = z.object({ id: z.string().regex(/^file-api-/) })
 const THIRTY_DAYS_SECONDS = 2_592_000

@@ -1,5 +1,5 @@
 import { device } from '../platform/device'
-import type { DeviceCalendarEvent, DeviceContact, DeviceLocation, DevicePermission } from '../platform/device'
+import type { DevicePermission } from '../platform/device'
 import { optionalNumber, optionalString, stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
@@ -108,5 +108,3 @@ export async function executeDeviceTool(args: ToolArguments): Promise<unknown> {
       throw new Error('Unknown device action')
   }
 }
-
-export type { DeviceCalendarEvent, DeviceContact, DeviceLocation }

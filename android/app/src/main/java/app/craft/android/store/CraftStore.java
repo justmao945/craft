@@ -232,11 +232,6 @@ public class CraftStore {
         return registry.createApp(name);
     }
 
-    /** Removes the registry entry and every artifact of the project. */
-    public synchronized void deleteApp(String appId) throws IOException {
-        registry.deleteApp(appId);
-    }
-
     public synchronized void uninstallApp(String appId) throws IOException {
         lifecycle.uninstallApp(appId);
     }
@@ -368,19 +363,11 @@ public class CraftStore {
         return artifacts.listSnapshots(appId);
     }
 
-    public JSONObject readSnapshotMeta(String appId, String snapshotId) throws IOException, JSONException {
-        return artifacts.readSnapshotMeta(appId, snapshotId);
-    }
-
     // --------------------------------------------------------------- builds
 
     public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft)
             throws IOException, JSONException {
         return artifacts.saveBuild(appId, snapshotId, js, css, draft);
-    }
-
-    Build getBuild(String appId, String buildId) throws IOException {
-        return artifacts.getBuild(appId, buildId);
     }
 
     /** draft/release build; rejects clearly when the pointer is missing. */

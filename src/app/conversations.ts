@@ -7,13 +7,13 @@ import { assistantContextStore, appContextStore } from '../agent/contextStore'
 import type { ModelContextStore } from '../agent/contextStore'
 import { generalStore, preview } from '../platform/native'
 import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../shared/types'
-import { readTodo, writeTodo } from '../agent/plan'
+import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, writeTodo } from '../agent/plan'
 import { settleTodoItems } from '../agent/planState'
 
-export const GENERAL_KEY = '__general__'
-export const NEW_APP_KEY = '__new__'
+export const GENERAL_KEY = GENERAL_PLAN_KEY
+const NEW_APP_KEY = NEW_APP_PLAN_KEY
 
-/** The development process serves the progress page only; a long session keeps its newest steps. */
+/** The Development App keeps only the newest development steps. */
 const STEP_LIMIT = 400
 
 export interface Confirmation {
@@ -51,7 +51,7 @@ export class Conversation {
   liveText = ''
   /** The development process of an App work session, oldest first: each round, remark and tool call. */
   steps: WorkStep[] = []
-  /** Reasoning streamed so far in the running model round; live in the progress page, never persisted. */
+  /** Reasoning streamed so far in the running model round; live in chat, never persisted. */
   liveReasoning = ''
   /** When the current or last run began, in epoch milliseconds. */
   startedAt = 0
@@ -151,8 +151,7 @@ export class Conversation {
       const saved = await readTodo(this.key)
       this.todos = settleTodoItems(saved)
       if (this.todos !== saved) await writeTodo(this.key, this.todos)
-      // Development plans are read asynchronously when the right drawer or session page opens;
-      // without this emission a restored plan stayed invisible until another agent event.
+      // Publish the restored plan immediately so the Development App updates on first load.
       if (!this.isGeneral) {
         this.emit()
         return
@@ -167,12 +166,6 @@ export class Conversation {
       throw error
     })
     return this.history
-  }
-
-  /** Discards the cached history and reads the plan (or general page) again. */
-  reload(): Promise<void> {
-    this.history = undefined
-    return this.load()
   }
 
   /** Prepend one older page; the view restores its scroll anchor after this resolves. */

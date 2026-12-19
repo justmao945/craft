@@ -17,11 +17,11 @@ function Working({ text, waiting }: { text: string; waiting: boolean }) {
 
 /** A status under a name: its state word, the date that belongs to it, and a dot in the state's
  *  colour. Without a state, as for the model, only the text. */
-export function StatusLine({ state, text, detail }: { state?: AppState; text: string; detail?: string }) {
+function StatusLine({ state, text, detail }: { state?: AppState; text: string; detail?: string }) {
   return <small className={`app-state${state ? ` state-${state}` : ''}`}>{state && <i />}{text}{detail && <span>· {detail}</span>}</small>
 }
 
-/** The persistent task plan with its progress; the chat and an App's progress page share it. */
+/** The persistent task plan with its progress, shared by the chat and development runs. */
 export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
   if (!items.length) return null
   return <section className="plan-card" aria-label={t('todo.title')}>

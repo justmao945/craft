@@ -190,7 +190,7 @@ public final class ScheduledTaskWorker extends Worker {
 
     private static boolean retryable(Exception error) {
         if (error instanceof ModelHttpException) return ((ModelHttpException) error).retryable;
-        return error instanceof IOException && !(error instanceof JSONException);
+        return error instanceof IOException;
     }
 
     private static final class ModelHttpException extends IOException {

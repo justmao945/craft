@@ -1,8 +1,8 @@
 import type { BuildOptions, Loader, OutputFile, Plugin } from 'esbuild'
 
 /**
- * App project compile core, shared by the in-app compiler worker (esbuild-wasm) and the
- * build-time bundler for App sources (esbuild). Pure: no platform imports.
+ * App project compile core used by the in-app compiler worker (esbuild-wasm). Pure: no platform
+ * imports; scripts/build-runtime.mjs mirrors the same virtual module map for preinstalled Apps.
  */
 
 /** Modules every App may import; resolved from the page-level runtime instead of bundled. */

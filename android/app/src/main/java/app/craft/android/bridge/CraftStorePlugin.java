@@ -159,11 +159,6 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void setAgentConfig(PluginCall call) {
-        AssistantBridge.setAgentConfig(store, call);
-    }
-
-    @PluginMethod
     public void getAgentConfig(PluginCall call) {
         AssistantBridge.getAgentConfig(store, call);
     }

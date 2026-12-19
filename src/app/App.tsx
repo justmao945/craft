@@ -89,7 +89,7 @@ export default function App() {
   }, [])
 
   const { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest } = useConversationScroll({
-    active, input, composerRef, settingsOpen: false,
+    active, input, composerRef,
   })
 
   // Overlays consume Back before the system leaves the chat.
@@ -193,7 +193,7 @@ export default function App() {
   const busy = active?.busy ?? false
   const composerPlaceholder = t('composer.generalPlaceholder')
   const isHome = !!active?.isGeneral
-  // Only releases are launchable; drafts and unfinished projects live on the development page.
+  // Only releases are launchable here; drafts and unfinished projects appear in the Development App.
   const installedApps = apps.filter((app) => !!app.releaseSnapshotId).sort(byDate)
   // What the text being typed would open: own Apps by name. Matched here, without the model;
   // the message goes out only when nothing fits.

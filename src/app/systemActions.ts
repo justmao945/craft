@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { AgentConfig } from '../shared/types'
-import { isChatWallpaper } from './chatWallpapers'
-import type { ChatWallpaper } from './chatWallpapers'
+import { isChatWallpaper } from '../shared/wallpapers'
+import type { ChatWallpaper } from '../shared/wallpapers'
 
 interface SystemActionHost {
   setConfig: Dispatch<SetStateAction<AgentConfig>>

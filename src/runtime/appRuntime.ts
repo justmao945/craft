@@ -1,7 +1,10 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import type { DevelopmentSnapshot } from '../shared/development'
 import { DEEPSEEK_BALANCE_URL, parseModelBalance, type ModelBalance } from '../shared/modelBalance'
+import type { ScheduleTask } from '../shared/schedules'
+import type { BuiltInChatWallpaper, ChatWallpaper } from '../shared/wallpapers'
 
 declare global {
   interface Window {
@@ -31,34 +34,11 @@ const storage = {
   },
 }
 
-/** One durable scheduled task as the app stores it, with its latest run's outcome. */
-export interface CraftScheduleTask {
-  id: string
-  title: string
-  brief: string
-  kind: 'reminder' | 'agent'
-  runAt: number
-  nextRunAt: number
-  intervalMinutes: number
-  intervalValue: number
-  intervalUnit: '' | 'hours' | 'days' | 'months'
-  enabled: boolean
-  status: 'scheduled' | 'completed' | 'failed'
-  createdAt: number
-  lastRunAt: number
-  lastResult: string
-  lastError: string
-}
-
 const systemInvoke = (action: string, payload = ''): string => {
   const bridge = window.CraftSystem
   if (!bridge) throw new Error('This system API is not available here')
   return bridge.invoke(action, payload)
 }
-
-type BuiltInWallpaper = 'default' | 'mist' | 'sunset' | 'forest' | 'aurora' | 'drift'
-type WallpaperImage = { source: 'image'; uri: 'https://craft.local/__wallpaper__' }
-type ChatWallpaper = BuiltInWallpaper | WallpaperImage
 
 const settings = {
   get() {
@@ -72,7 +52,7 @@ const settings = {
   saveConfig(config: { apiKey: string; reasoningEffort: 'none' | 'low' | 'high' | 'max'; compactionPercent: number }): void {
     systemInvoke('settings:saveConfig', JSON.stringify(config))
   },
-  setWallpaper(wallpaper: BuiltInWallpaper): void {
+  setWallpaper(wallpaper: BuiltInChatWallpaper): void {
     systemInvoke('settings:setWallpaper', JSON.stringify(wallpaper))
   },
   /** Opens the system image picker; the selected wallpaper arrives through craft:wallpaper-picked. */
@@ -93,27 +73,16 @@ const settings = {
 
 const development = {
   snapshot() {
-    return JSON.parse(systemInvoke('development:snapshot')) as {
-      generatedAt?: number
-      projects: Array<{
-        id: string
-        name: string
-        state: 'running' | 'queued' | 'idle'
-        queued: number
-        latestAction: string
-        output: string
-        todos: Array<{ id: string; content: string; status: 'pending' | 'in_progress' | 'completed' }>
-      }>
-    }
+    return JSON.parse(systemInvoke('development:snapshot')) as DevelopmentSnapshot
   },
 }
 
 const schedules = {
   /** The user's scheduled tasks and the app's clock; only the first-party schedules App receives them. */
-  async list(): Promise<{ now: number; tasks: CraftScheduleTask[] }> {
+  async list(): Promise<{ now: number; tasks: ScheduleTask[] }> {
     const bridge = window.CraftSchedule
     if (!bridge) throw new Error('Schedules are not available here')
-    const value = JSON.parse(bridge.list()) as { now?: number; tasks?: CraftScheduleTask[]; error?: string }
+    const value = JSON.parse(bridge.list()) as { now?: number; tasks?: ScheduleTask[]; error?: string }
     if (value.error) throw new Error(value.error)
     return { now: value.now ?? Date.now(), tasks: value.tasks ?? [] }
   },

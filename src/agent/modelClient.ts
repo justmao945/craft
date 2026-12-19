@@ -1,8 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
-import { parseModelBalance, type ModelBalance } from '../shared/modelBalance'
-import { DEEPSEEK_API_ORIGIN } from '../platform/native'
+import { ModelErrorSchema } from '../shared/modelError'
 import type { AssistantMessage, ModelMessage } from './context'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
@@ -40,8 +39,6 @@ const AssistantResponseSchema = z.object({
   })).min(1),
   usage: UsageSchema.optional(),
 })
-export const ModelErrorSchema = z.object({ error: z.object({ message: z.string() }) })
-
 /** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
 const StreamChunkSchema = z.object({
   choices: z.array(z.object({
@@ -144,20 +141,6 @@ function checkEndpoint(config: AgentConfig): void {
 async function modelError(status: number, payload: unknown): Promise<Error> {
   const apiError = ModelErrorSchema.safeParse(payload)
   return new Error(apiError.success ? apiError.data.error.message : `Model request failed (${status})`)
-}
-
-/**
- * Reads the DeepSeek account balance for `config`'s key. A native GET: one shot, no stream, and
- * no WebView CORS. Provider refusals carry the provider's own message.
- */
-export async function fetchBalance(config: AgentConfig): Promise<ModelBalance> {
-  const response = await CapacitorHttp.get({
-    url: `${DEEPSEEK_API_ORIGIN}/user/balance`,
-    headers: { Authorization: `Bearer ${config.apiKey}` },
-    connectTimeout: CONNECT_TIMEOUT_MS,
-  })
-  if (response.status < 200 || response.status >= 300) throw await modelError(response.status, response.data)
-  return parseModelBalance(response.data)
 }
 
 /**

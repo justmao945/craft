@@ -21,7 +21,6 @@ await build({
 const runtimeModules = {
   react: 'React',
   'react/jsx-runtime': 'jsxRuntime',
-  'react/jsx-dev-runtime': 'jsxRuntime',
   'react-dom/client': 'createRootModule',
   '@craft/sdk': 'sdk',
 }
@@ -52,7 +51,7 @@ for (const entry of await readdir('apps', { withFileTypes: true })) {
     plugins: [{
       name: 'craft-runtime',
       setup(b) {
-        b.onResolve({ filter: /^(react|react\/jsx-runtime|react\/jsx-dev-runtime|react-dom\/client|@craft\/sdk)$/ }, (args) => ({
+        b.onResolve({ filter: /^(react|react\/jsx-runtime|react-dom\/client|@craft\/sdk)$/ }, (args) => ({
           path: args.path,
           namespace: 'craft-runtime',
         }))

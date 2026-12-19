@@ -1,27 +1,7 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, ChatMessage, AppInfo, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
-
-export type ScheduleKind = 'reminder' | 'agent'
-export type ScheduleUnit = '' | 'hours' | 'days' | 'months'
-
-export interface ScheduledTask {
-  id: string
-  title: string
-  brief: string
-  kind: ScheduleKind
-  runAt: number
-  nextRunAt: number
-  intervalMinutes: number
-  intervalValue: number
-  intervalUnit: ScheduleUnit
-  enabled: boolean
-  status: 'scheduled' | 'completed' | 'failed'
-  createdAt: number
-  lastRunAt: number
-  lastResult: string
-  lastError: string
-}
+import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
 
 /** What decides whether a task fires on time and is seen. */
 export interface ScheduleHealth {
@@ -117,7 +97,6 @@ export interface CraftStorePlugin {
   removeGeneralMemory(options: { id: string }): Promise<{ ok: boolean }>
   getSession(): Promise<{ json: string }>
   saveSession(options: { json: string }): Promise<{ ok: boolean }>
-  setAgentConfig(options: AgentConfig): Promise<{ ok: boolean }>
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   getAgentConfig(): Promise<AgentConfig>
@@ -179,15 +158,15 @@ export const foreground = {
 /** Persistent Android schedules; exact alarms fire reminders directly and enqueue expedited agent
  *  work, while craft.db owns user-visible results (see ScheduleAlarms/CraftScheduler). */
 export const schedules = {
-  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: ScheduledTask; health: ScheduleHealth }> {
+  async create(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: ScheduleTask; health: ScheduleHealth }> {
     const created = await bridge.store.createScheduledTask(options)
-    return { task: JSON.parse(created.task) as ScheduledTask, health: JSON.parse(created.health) as ScheduleHealth }
+    return { task: JSON.parse(created.task) as ScheduleTask, health: JSON.parse(created.health) as ScheduleHealth }
   },
-  async list(): Promise<{ now: number; tasks: ScheduledTask[]; health: ScheduleHealth; recent: ScheduleRun[] }> {
+  async list(): Promise<{ now: number; tasks: ScheduleTask[]; health: ScheduleHealth; recent: ScheduleRun[] }> {
     const listed = await bridge.store.listScheduledTasks()
     return {
       now: Date.now(),
-      tasks: JSON.parse(listed.tasks) as ScheduledTask[],
+      tasks: JSON.parse(listed.tasks) as ScheduleTask[],
       health: JSON.parse(listed.health) as ScheduleHealth,
       recent: JSON.parse(listed.recent) as ScheduleRun[],
     }
@@ -343,9 +322,6 @@ export const appStore = {
     }
   },
 
-  async setAgentConfig(config: AgentConfig): Promise<void> {
-    await bridge.store.setAgentConfig({ ...config, compactionPercent: normalizeCompactionPercent(config.compactionPercent) })
-  },
 }
 
 /** Persistent general conversation and its fixed, project-independent workspace. */

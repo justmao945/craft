@@ -25,7 +25,7 @@ export function asStreamNetworkError(error: unknown): NetworkError | undefined {
 }
 
 /** The waits before the second, third… attempt; the last failure surfaces once these are used up. */
-export const NETWORK_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 40_000]
+const NETWORK_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 40_000]
 
 /** The provider streams reasoning and text as they are produced, so this long without a single
  *  byte means the connection is dead, not that the model is thinking. */

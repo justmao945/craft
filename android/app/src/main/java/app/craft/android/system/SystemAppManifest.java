@@ -10,19 +10,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
-/** The system-App manifest every system App ships in its own apps/<id>/app.json. */
+/** The generated system-App manifest in assets, built from each apps/<id>/app.json source manifest. */
 public final class SystemAppManifest {
     private SystemAppManifest() {
-    }
-
-    public static byte[] readAssetBytes(Context context, String assetPath) throws Exception {
-        try (InputStream in = context.getAssets().open(assetPath);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
-            return out.toByteArray();
-        }
     }
 
     public static String readAssetText(Context context, String assetPath) throws Exception {

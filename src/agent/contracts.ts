@@ -1,6 +1,11 @@
 import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../shared/types'
 import type { ModelMessage } from './context'
 
+/** Status-literal contract shared by the runtime and the chat presentation. */
+export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
+export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
+export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
+
 export interface AgentEvent {
   id: string
   models?: ModelMessage[]
