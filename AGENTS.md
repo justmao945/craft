@@ -109,7 +109,7 @@ vivo iQOO Neo11 (Android 17 / OriginOS 17), serial `10CFB110MX000R3`; USB debugg
 ```bash
 export PATH=$JAVA_HOME/bin:$PATH
 BUILD_TOOLS=$ANDROID_SDK_ROOT/build-tools/<version>
-$BUILD_TOOLS/zipalign -f 4 android/app/build/outputs/apk/release/app-release-unaligned.apk /tmp/app-release-aligned.apk
+$BUILD_TOOLS/zipalign -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app-release-aligned.apk
 $BUILD_TOOLS/apksigner sign --ks ~/.config/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
   --out android/app/build/outputs/apk/release/app-release-signed.apk /tmp/app-release-aligned.apk
 adb -s 10CFB110MX000R3 install -r android/app/build/outputs/apk/release/app-release-signed.apk
