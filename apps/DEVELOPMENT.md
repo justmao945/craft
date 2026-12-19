@@ -33,8 +33,10 @@ payloads or inventing native APIs.
 ## UI and behavior
 
 - Mobile only, 360–430 CSS px wide. Follow system light/dark theme and Chinese/English locale.
-- The host owns the native title bar, Back, Exit and system-bar insets. Do not add another App title
-  bar, Home button, or safe-area padding. For inner pages, `window.craftSystemBack` may return true
+- The host supplies only the floating More/Exit capsule and system-bar insets. Each App renders its
+  own title and navigation, keeps the top-right capsule area clear (reserve at least 96 CSS px at
+  the right and 52 CSS px for the title row), and avoids placing interactive controls underneath it.
+  For inner pages, `window.craftSystemBack` may return true
   after handling Back; return false at the App root and clean up the callback on unmount.
 - Use accessible labels and stable `data-testid` values for important controls. Tap targets at least
   44 px, input font size at least 16 px, and no clipped or overflowing text in either language.

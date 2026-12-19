@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import { DEEPSEEK_BALANCE_URL, parseModelBalance, type ModelBalance } from '../shared/modelBalance'
 
 declare global {
   interface Window {
@@ -55,20 +56,38 @@ const systemInvoke = (action: string, payload = ''): string => {
   return bridge.invoke(action, payload)
 }
 
+type BuiltInWallpaper = 'default' | 'mist' | 'sunset' | 'forest' | 'aurora' | 'drift'
+type WallpaperImage = { source: 'image'; uri: 'https://craft.local/__wallpaper__' }
+type ChatWallpaper = BuiltInWallpaper | WallpaperImage
+
 const settings = {
   get() {
     return JSON.parse(systemInvoke('settings:data')) as {
       apiKey: string
       reasoningEffort: 'none' | 'low' | 'high' | 'max'
       compactionPercent: number
-      wallpaper: 'default' | 'mist' | 'sunset' | 'forest'
+      wallpaper: ChatWallpaper
     }
   },
   saveConfig(config: { apiKey: string; reasoningEffort: 'none' | 'low' | 'high' | 'max'; compactionPercent: number }): void {
     systemInvoke('settings:saveConfig', JSON.stringify(config))
   },
-  setChatWallpaper(wallpaper: 'default' | 'mist' | 'sunset' | 'forest'): void {
+  setWallpaper(wallpaper: BuiltInWallpaper): void {
     systemInvoke('settings:setWallpaper', JSON.stringify(wallpaper))
+  },
+  /** Opens the system image picker; the selected wallpaper arrives through craft:wallpaper-picked. */
+  pickWallpaper(): void {
+    systemInvoke('settings:pickWallpaper')
+  },
+  async balance(): Promise<ModelBalance> {
+    const { apiKey } = settings.get()
+    if (!apiKey) throw new Error('Add an API key to see the balance')
+    const response = await fetch(DEEPSEEK_BALANCE_URL, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) throw new Error(`Balance request failed (${response.status})`)
+    return parseModelBalance(await response.json())
   },
 }
 

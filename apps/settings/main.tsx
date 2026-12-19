@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { settings } from '@craft/sdk'
-import type { ChatWallpaper, ModelSettings, SettingsData } from '@craft/sdk'
+import type { BuiltInChatWallpaper, ChatWallpaper, ModelBalance, ModelSettings, SettingsData } from '@craft/sdk'
 import './styles.css'
 
 const zh = navigator.language.toLowerCase().startsWith('zh')
 const LABELS = {
+  title: zh ? '设置' : 'Settings',
+  back: zh ? '返回' : 'Back',
   model: zh ? '模型' : 'Model',
   service: zh ? '模型服务' : 'Model service',
   apiKey: 'API Key',
@@ -22,18 +24,41 @@ const LABELS = {
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
   effortMax: zh ? '最高' : 'Max',
-  wallpaper: zh ? '聊天壁纸' : 'Chat wallpaper',
-  wallpaperHint: zh ? '仅应用于聊天页面' : 'Applies only to the chat page',
+  wallpaper: zh ? '壁纸' : 'Wallpaper',
+  wallpaperHint: zh ? '选择静态、动态或手机图片作为聊天背景' : 'Choose a still, animated or device image for the chat background',
   wallpaperDefault: zh ? '默认' : 'Default',
   wallpaperMist: zh ? '薄雾' : 'Mist',
   wallpaperSunset: zh ? '晚霞' : 'Sunset',
   wallpaperForest: zh ? '森林' : 'Forest',
+  wallpaperAurora: zh ? '极光' : 'Aurora',
+  wallpaperDrift: zh ? '流光' : 'Drift',
+  wallpaperImage: zh ? '手机图片' : 'Device image',
+  pickWallpaperError: zh ? '无法使用这张图片，请换一张' : 'Could not use that image. Try another one',
+  balance: zh ? '账户余额' : 'Account balance',
+  balanceLoading: zh ? '读取中…' : 'Loading…',
+  balanceEmpty: zh ? '保存 API Key 后显示' : 'Save an API key to see it',
+  balanceError: zh ? '获取失败，点击重试' : 'Could not load. Tap to retry',
+  balanceUnavailable: zh ? '当前不可用' : 'Currently unavailable',
+  balanceAvailable: zh ? '可使用' : 'Available',
+  refreshBalance: zh ? '刷新余额' : 'Refresh balance',
 }
 
-const WALLPAPERS: ChatWallpaper[] = ['default', 'mist', 'sunset', 'forest']
+const WALLPAPERS: BuiltInChatWallpaper[] = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift']
 const EFFORTS: ModelSettings['reasoningEffort'][] = ['none', 'low', 'high', 'max']
 const tokenLabel = (value: number) => value >= 1_000_000 ? `${Number((value / 1_000_000).toFixed(1))}M` : `${Math.round(value / 1000)}k`
-const wallpaperName = (id: ChatWallpaper) => LABELS[`wallpaper${id[0].toUpperCase()}${id.slice(1)}` as keyof typeof LABELS]
+const wallpaperName = (wallpaper: ChatWallpaper) => typeof wallpaper === 'string'
+  ? LABELS[`wallpaper${wallpaper[0].toUpperCase()}${wallpaper.slice(1)}` as keyof typeof LABELS]
+  : LABELS.wallpaperImage
+
+type BalanceState = { status: 'idle' | 'loading' | 'empty' | 'error' } | { status: 'ready'; value: ModelBalance }
+async function readBalance(): Promise<BalanceState> {
+  if (!settings.get().apiKey) return { status: 'empty' }
+  try {
+    return { status: 'ready', value: await settings.balance() }
+  } catch {
+    return { status: 'error' }
+  }
+}
 
 function loadSettings(): SettingsData {
   try {
@@ -51,11 +76,35 @@ function Chevron() {
   return <svg className="set-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
+function SettingsNav({ title, onBack }: { title: string; onBack?: () => void }) {
+  return <header className="set-nav">
+    {onBack && <button className="set-nav-back" aria-label={LABELS.back} onClick={onBack}>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>}
+    <h1 className="set-nav-title">{title}</h1>
+  </header>
+}
+
 function SettingsApp() {
   const [data, setData] = useState<SettingsData>(loadSettings)
   const [page, setPage] = useState<'home' | 'model' | 'wallpaper'>('home')
   const [saved, setSaved] = useState('')
   const [threshold, setThreshold] = useState(String(data.compactionPercent))
+  const [balance, setBalance] = useState<BalanceState>({ status: 'idle' })
+
+  useEffect(() => {
+    const onPicked = (event: Event) => {
+      const wallpaper = (event as CustomEvent<ChatWallpaper>).detail
+      if (wallpaper) setData((current) => ({ ...current, wallpaper }))
+    }
+    const onPickError = () => setSaved(LABELS.pickWallpaperError)
+    window.addEventListener('craft:wallpaper-picked', onPicked)
+    window.addEventListener('craft:wallpaper-pick-error', onPickError)
+    return () => {
+      window.removeEventListener('craft:wallpaper-picked', onPicked)
+      window.removeEventListener('craft:wallpaper-pick-error', onPickError)
+    }
+  }, [])
 
   useEffect(() => {
     if (!saved) return
@@ -72,6 +121,16 @@ function SettingsApp() {
     return () => { delete window.craftSystemBack }
   }, [page])
 
+  const refreshBalance = async () => {
+    setBalance({ status: 'loading' })
+    setBalance(await readBalance())
+  }
+
+  const openModel = () => {
+    setPage('model')
+    void refreshBalance()
+  }
+
   const commitModel = () => {
     const value = Math.min(100, Math.max(1, Math.round(Number(threshold) || data.compactionPercent)))
     try {
@@ -79,14 +138,15 @@ function SettingsApp() {
       setData((current) => ({ ...current, compactionPercent: value }))
       setThreshold(String(value))
       setSaved(LABELS.saved)
+      void refreshBalance()
     } catch {
       setSaved('')
     }
   }
 
-  const commitWallpaper = (wallpaper: ChatWallpaper) => {
+  const commitWallpaper = (wallpaper: BuiltInChatWallpaper) => {
     try {
-      settings.setChatWallpaper(wallpaper)
+      settings.setWallpaper(wallpaper)
       setData((current) => ({ ...current, wallpaper }))
     } catch {
       setSaved('')
@@ -97,8 +157,8 @@ function SettingsApp() {
     const windowTokens = 1_000_000
     const triggerTokens = Math.round(windowTokens * (Number(threshold) || data.compactionPercent) / 100)
     return <div className="set-root">
+      <SettingsNav title={LABELS.model} onBack={() => setPage('home')} />
       <div className="set-scroll" key={page}>
-        <h1 className="set-title">{LABELS.model}</h1>
         <section className="set-group">
           <p className="set-group-title">{LABELS.service}</p>
           <div className="set-card set-fields">
@@ -109,6 +169,19 @@ function SettingsApp() {
             </label>
             <p className="set-note">{LABELS.keyNote}</p>
             <div className="set-static-row"><span>DeepSeek</span><small>{LABELS.context}</small></div>
+            <div className="set-balance" data-testid="model-balance">
+              <div className="set-balance-copy">
+                <span>{LABELS.balance}</span>
+                {balance.status === 'loading' && <small>{LABELS.balanceLoading}</small>}
+                {balance.status === 'empty' && <small>{LABELS.balanceEmpty}</small>}
+                {balance.status === 'error' && <button onClick={() => void refreshBalance()}>{LABELS.balanceError}</button>}
+                {balance.status === 'ready' && <small>{balance.value.available ? LABELS.balanceAvailable : LABELS.balanceUnavailable}</small>}
+              </div>
+              {balance.status === 'ready' && <strong data-testid="model-balance-value">{balance.value.total}<small>{balance.value.currency}</small></strong>}
+              {balance.status !== 'empty' && balance.status !== 'error' && <button className="set-balance-refresh" aria-label={LABELS.refreshBalance} disabled={balance.status === 'loading'} onClick={() => void refreshBalance()}>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>}
+            </div>
           </div>
         </section>
         <section className="set-group">
@@ -136,11 +209,22 @@ function SettingsApp() {
   }
 
   if (page === 'wallpaper') {
+    const customWallpaper = typeof data.wallpaper === 'object' ? data.wallpaper : null
     return <div className="set-root">
+      <SettingsNav title={LABELS.wallpaper} onBack={() => setPage('home')} />
       <div className="set-scroll" key={page}>
-        <h1 className="set-title">{LABELS.wallpaper}</h1>
         <p className="set-page-hint">{LABELS.wallpaperHint}</p>
         <div className="set-wallpaper-grid" role="group" aria-label={LABELS.wallpaper}>
+          <button className={`set-wallpaper${customWallpaper ? ' selected' : ''}`} data-testid="wallpaper-custom"
+            aria-pressed={!!customWallpaper} onClick={() => settings.pickWallpaper()}>
+            <span className={`set-wallpaper-preview custom${customWallpaper ? ' image' : ''}`}
+              style={customWallpaper ? { backgroundImage: `url("${customWallpaper.uri}")` } : undefined}>
+              {customWallpaper
+                ? <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
+                : <svg className="set-wallpaper-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>}
+            </span>
+            <span>{LABELS.wallpaperImage}</span>
+          </button>
           {WALLPAPERS.map((wallpaper) => <button className={`set-wallpaper${data.wallpaper === wallpaper ? ' selected' : ''}`}
             key={wallpaper} aria-pressed={data.wallpaper === wallpaper} onClick={() => commitWallpaper(wallpaper)} data-testid={`wallpaper-${wallpaper}`}>
             <span className={`set-wallpaper-preview ${wallpaper}`}>
@@ -155,9 +239,10 @@ function SettingsApp() {
 
   const modelReady = !!data.apiKey
   return <div className="set-root">
+    <SettingsNav title={LABELS.title} />
     <div className="set-scroll" key={page}>
       <div className="set-card set-menu">
-        <button className="set-row" onClick={() => setPage('model')}>
+        <button className="set-row" onClick={openModel}>
           <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="16" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" /><circle cx="8" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" /></svg></Glyph>
           <span className="set-row-copy"><strong>{LABELS.model}</strong><small>DeepSeek · {modelReady ? (zh ? '已配置' : 'Configured') : (zh ? '未配置' : 'Not configured')}</small></span>
           <Chevron />

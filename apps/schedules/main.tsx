@@ -168,35 +168,40 @@ function App() {
   })
 
   return <main className="page">
-    <header className="page-head">
-      <p className="meta">{summary}</p>
-      <button className="refresh" data-testid="schedules-refresh" aria-label={loading ? t('refreshing') : t('refresh')} disabled={loading} onClick={() => void load()}>
-        <RefreshGlyph spinning={loading} />
-      </button>
-    </header>
+    <header className="app-nav"><h1>{t('title')}</h1></header>
+    <div className="page-scroll">
+      <div className="page-body">
+        <header className="page-head">
+          <p className="meta">{summary}</p>
+          <button className="refresh" data-testid="schedules-refresh" aria-label={loading ? t('refreshing') : t('refresh')} disabled={loading} onClick={() => void load()}>
+            <RefreshGlyph spinning={loading} />
+          </button>
+        </header>
 
-    {error && (tasks === null
-      ? <Notice title={t('errorTitle')}>
-        <p className="notice-error">{error}</p>
-        <button className="retry" data-testid="schedules-retry" onClick={() => void load()}>{t('retry')}</button>
-      </Notice>
-      : <section className="refresh-error" role="status">
-        <span>{t('errorTitle')}</span>
-        <button onClick={() => void load()}>{t('retry')}</button>
-      </section>)}
+        {error && (tasks === null
+          ? <Notice title={t('errorTitle')}>
+            <p className="notice-error">{error}</p>
+            <button className="retry" data-testid="schedules-retry" onClick={() => void load()}>{t('retry')}</button>
+          </Notice>
+          : <section className="refresh-error" role="status">
+            <span>{t('errorTitle')}</span>
+            <button onClick={() => void load()}>{t('retry')}</button>
+          </section>)}
 
-    {tasks === null && !error
-      ? <Skeleton />
-      : tasks !== null && tasks.length === 0
-        ? <Empty />
-        : <>
-          {groups.upcoming.length > 0 && <Section title={t('sectionUpcoming')} count={groups.upcoming.length}>
-            {groups.upcoming.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
-          </Section>}
-          {groups.history.length > 0 && <Section title={t('sectionHistory')} count={groups.history.length}>
-            {groups.history.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
-          </Section>}
-        </>}
+        {tasks === null && !error
+          ? <Skeleton />
+          : tasks !== null && tasks.length === 0
+            ? <Empty />
+            : <>
+              {groups.upcoming.length > 0 && <Section title={t('sectionUpcoming')} count={groups.upcoming.length}>
+                {groups.upcoming.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
+              </Section>}
+              {groups.history.length > 0 && <Section title={t('sectionHistory')} count={groups.history.length}>
+                {groups.history.map((task) => <TaskCard key={task.id} task={task} now={now} targeted={task.id === targetId} />)}
+              </Section>}
+            </>}
+      </div>
+    </div>
   </main>
 }
 

@@ -4,6 +4,7 @@ import app.craft.android.schedule.AppSchedules;
 import app.craft.android.store.CraftStore;
 import app.craft.android.system.SystemAppBridge;
 import app.craft.android.system.SystemAppManifest;
+import app.craft.android.system.WallpaperStore;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -19,6 +20,8 @@ import android.webkit.ConsoleMessage;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -57,6 +60,7 @@ public final class PreviewRenderer {
     private final ArrayDeque<Runnable> readyOperations = new ArrayDeque<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private RendererGoneCallback rendererGoneCallback;
+    private Runnable firstFrameCallback;
     private boolean pageReady;
     private boolean rendererGone;
     private boolean destroyed;
@@ -96,6 +100,13 @@ public final class PreviewRenderer {
         });
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (WallpaperStore.isWallpaperUrl(url)) return WallpaperStore.intercept(context, url);
+                return null;
+            }
+
+            @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (destroyed || rendererGone) return true;
                 rendererGone = true;
@@ -120,9 +131,15 @@ public final class PreviewRenderer {
                     layoutForScreenshot();
                     pageReady = true;
                     flushReady();
+                    signalFirstFrame();
                 });
             }
         });
+    }
+
+    /** Called once after the next page load commits its first drawable frame. */
+    public void setOnFirstFrame(Runnable callback) {
+        firstFrameCallback = callback;
     }
 
     /** Loads a stored build, or the error page when its pointer or files are missing. */
@@ -218,6 +235,7 @@ public final class PreviewRenderer {
         mainHandler.removeCallbacksAndMessages(null);
         readyOperations.clear();
         rendererGoneCallback = null;
+        firstFrameCallback = null;
         appId = null;
         environment = null;
         scheduleId = null;
@@ -256,6 +274,27 @@ public final class PreviewRenderer {
 
     private void flushReady() {
         while (!readyOperations.isEmpty()) readyOperations.removeFirst().run();
+    }
+
+    /** Waits two animation frames after the document finishes so the App has painted before reveal. */
+    private void signalFirstFrame() {
+        final Runnable callback = firstFrameCallback;
+        if (callback == null) return;
+        firstFrameCallback = null;
+        final boolean[] delivered = {false};
+        final Runnable deliver = () -> {
+            if (delivered[0] || destroyed) return;
+            delivered[0] = true;
+            callback.run();
+        };
+        final Runnable fallback = () -> mainHandler.post(deliver);
+        mainHandler.postDelayed(fallback, 500L);
+        final Runnable secondFrame = () -> {
+            mainHandler.removeCallbacks(fallback);
+            mainHandler.post(deliver);
+        };
+        webView.invalidate();
+        webView.postOnAnimation(() -> webView.postOnAnimation(secondFrame));
     }
 
     private static Bitmap scaleForScreenshot(Bitmap source) {

@@ -6,8 +6,6 @@ import app.craft.android.store.CraftStore;
 
 import android.webkit.JavascriptInterface;
 
-import org.json.JSONObject;
-
 /** Generic bridge for system Apps: checks the App's manifest permission, then dispatches to that
  *  App's own capability module. Ordinary Apps get no CraftSystem object at all. */
 public final class SystemAppBridge {
@@ -44,14 +42,6 @@ public final class SystemAppBridge {
     /** Sends a host action to the React shell; only this system App can trigger its own events. */
     void emit(String action, String payloadJson) {
         if (!(renderer.context instanceof MainActivity)) return;
-        MainActivity activity = (MainActivity) renderer.context;
-        String js = "window.dispatchEvent(new CustomEvent('craft:system-action',{detail:{action:"
-                + JSONObject.quote(action) + ",payload:"
-                + (payloadJson == null ? "null" : payloadJson) + "}}))";
-        activity.runOnUiThread(() -> {
-            if (activity.getBridge() != null && activity.getBridge().getWebView() != null) {
-                activity.getBridge().getWebView().evaluateJavascript(js, null);
-            }
-        });
+        ((MainActivity) renderer.context).emitSystemAction(action, payloadJson);
     }
 }

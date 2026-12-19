@@ -1,15 +1,15 @@
 package app.craft.android.system;
 
+import app.craft.android.MainActivity;
 import app.craft.android.store.CraftStore;
+
+import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
 /** Settings host capability, dispatched only for the Settings system App. */
 final class SettingsCapability {
-    private static final String WALLPAPER_KEY = "chatWallpaper.v1";
-
     private SettingsCapability() {
     }
 
@@ -17,6 +17,7 @@ final class SettingsCapability {
         if ("settings:data".equals(action)) return data(bridge.store());
         if ("settings:saveConfig".equals(action)) return saveConfig(bridge, new JSONObject(payload));
         if ("settings:setWallpaper".equals(action)) return setWallpaper(bridge, payload);
+        if ("settings:pickWallpaper".equals(action)) return pickWallpaper(bridge);
         throw new IllegalArgumentException("Unknown settings action: " + action);
     }
 
@@ -26,7 +27,7 @@ final class SettingsCapability {
         out.put("apiKey", config.optString("apiKey", ""));
         out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
         out.put("compactionPercent", config.optInt("compactionPercent", 50));
-        out.put("wallpaper", readWallpaper(store));
+        out.put("wallpaper", WallpaperStore.read(store));
         return out.toString();
     }
 
@@ -48,43 +49,28 @@ final class SettingsCapability {
     }
 
     private static String setWallpaper(SystemAppBridge bridge, String payload) throws Exception {
-        String wallpaper;
+        Object parsed;
         try {
-            wallpaper = parseJsonString(payload);
+            parsed = WallpaperStore.parseJson(payload);
         } catch (JSONException e) {
             throw new IllegalArgumentException("Invalid wallpaper payload");
         }
-        if (!validWallpaper(wallpaper)) {
-            throw new IllegalArgumentException("Invalid wallpaper: " + wallpaper);
+        String encoded;
+        try {
+            encoded = WallpaperStore.saveBuiltIn(bridge.store(), parsed);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid wallpaper");
         }
-        String encoded = JSONObject.quote(wallpaper);
-        bridge.store().setAppSetting(WALLPAPER_KEY, encoded);
         bridge.emit("settings:wallpaper", encoded);
         return "";
     }
 
-    private static String readWallpaper(CraftStore store) {
-        try {
-            String stored = store.getAppSetting(WALLPAPER_KEY);
-            if (stored == null) return "default";
-            String wallpaper = parseJsonString(stored);
-            return validWallpaper(wallpaper) ? wallpaper : "default";
-        } catch (Exception e) {
-            return "default";
+    private static String pickWallpaper(SystemAppBridge bridge) {
+        if (!(bridge.context() instanceof MainActivity)) {
+            Log.w("CraftChat", "Wallpaper pick failed: Photo picker is unavailable");
+            throw new IllegalStateException("Photo picker is unavailable");
         }
-    }
-
-    private static boolean validWallpaper(String value) {
-        return "default".equals(value) || "mist".equals(value)
-                || "sunset".equals(value) || "forest".equals(value);
-    }
-
-    private static String parseJsonString(String payload) throws JSONException {
-        JSONTokener tokener = new JSONTokener(payload);
-        Object value = tokener.nextValue();
-        if (!(value instanceof String) || tokener.nextClean() != 0) {
-            throw new JSONException("Expected a JSON string");
-        }
-        return (String) value;
+        ((MainActivity) bridge.context()).requestWallpaperPick();
+        return "";
     }
 }

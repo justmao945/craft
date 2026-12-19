@@ -8,20 +8,29 @@ import app.craft.android.preview.DesktopPreviewController;
 import app.craft.android.preview.PreviewRenderer;
 import app.craft.android.schedule.CraftScheduler;
 import app.craft.android.store.CraftStore;
+import app.craft.android.system.WallpaperStore;
 import app.craft.android.ui.ChatHealthProbe;
 import app.craft.android.ui.SystemBars;
 
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.webkit.WebSettingsCompat;
+
+import org.json.JSONObject;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -42,6 +51,8 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private WebView chatWebView;
     private boolean chatDestroyed;
     private DesktopPreviewController desktopPreview;
+    private CraftStore store;
+    private ActivityResultLauncher<PickVisualMediaRequest> wallpaperPicker;
 
     public static MainActivity peek() {
         return currentRef == null ? null : currentRef.get();
@@ -77,8 +88,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
         currentRef = new WeakReference<>(this);
         chatWebView = getBridge().getWebView();
-        desktopPreview = new DesktopPreviewController(
-                this, chatWebView, new CraftStore(getApplicationContext()), chatHealth);
+        store = new CraftStore(getApplicationContext());
+        wallpaperPicker = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
+            if (uri != null) savePickedWallpaper(uri);
+        });
+        desktopPreview = new DesktopPreviewController(this, chatWebView, store, chatHealth);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -88,6 +102,13 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         });
 
         getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (WallpaperStore.isWallpaperUrl(url)) return WallpaperStore.intercept(MainActivity.this, url);
+                return super.shouldInterceptRequest(view, request);
+            }
+
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (chatDestroyed || view != chatWebView) return true;
@@ -135,6 +156,73 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     private void openVisiblePreview(String appId, String environment, String title) {
         if (desktopPreview != null) desktopPreview.open(appId, environment, title);
+    }
+
+    /** Sends a host action to the React shell; only manifest-gated system Apps reach this. */
+    public void emitSystemAction(String action, String payloadJson) {
+        String js = "window.dispatchEvent(new CustomEvent('craft:system-action',{detail:{action:"
+                + JSONObject.quote(action) + ",payload:"
+                + (payloadJson == null ? "null" : payloadJson) + "}}))";
+        runOnUiThread(() -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    /** Called from the manifest-gated Settings bridge; opens the system photo picker. */
+    public void requestWallpaperPick() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || wallpaperPicker == null) {
+                failWallpaperPick("Photo picker is unavailable", null);
+                return;
+            }
+            try {
+                wallpaperPicker.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build());
+            } catch (Exception e) {
+                failWallpaperPick("Could not open photo picker", e);
+            }
+        });
+    }
+
+    private void savePickedWallpaper(Uri uri) {
+        Context appContext = getApplicationContext();
+        new Thread(() -> {
+            try {
+                WallpaperStore.saveSelectedImage(appContext, uri);
+                store.setAppSetting(WallpaperStore.SETTING_KEY, WallpaperStore.imageJson());
+            } catch (Exception e) {
+                runOnUiThread(() -> failWallpaperPick("Could not save the selected image", e));
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                String raw = WallpaperStore.imageJson();
+                emitSystemAction("settings:wallpaper", raw);
+                notifyVisibleSettings("window.dispatchEvent(new CustomEvent('craft:wallpaper-picked',{detail:"
+                        + raw + "}))");
+            });
+        }, "craft-wallpaper-save").start();
+    }
+
+    private void failWallpaperPick(String message, Exception error) {
+        if (error == null) {
+            Log.w(TAG, "Wallpaper pick failed: " + message);
+        } else {
+            Log.w(TAG, "Wallpaper pick failed: " + message, error);
+        }
+        if (isFinishing() || isDestroyed()) return;
+        notifyVisibleSettings("window.dispatchEvent(new CustomEvent('craft:wallpaper-pick-error',{detail:"
+                + JSONObject.quote(message) + "}))");
+    }
+
+    private void notifyVisibleSettings(String js) {
+        PreviewRenderer preview = getVisiblePreview();
+        if (preview != null && "settings".equals(preview.appId)) {
+            preview.evaluateJs(js, ignored -> { });
+        }
     }
 
     /** The page consumes Back: an overlay closes first, else the chat goes to the foreground. */

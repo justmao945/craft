@@ -4,7 +4,9 @@
     <string name="title_activity_main">Craft</string>
     <string name="app_nav_more">More</string>
     <string name="app_nav_close">Exit</string>
-    <string name="app_nav_reload">Reload</string>
+    <string name="app_menu_builtin">Craft built-in app</string>
+    <string name="app_menu_custom_detail">App created with Craft</string>
+    <string name="app_loading">Opening…</string>
     <!-- The foreground service that keeps an agent working in the background. -->
     <string name="agent_channel">Background work</string>
     <string name="agent_working">Running</string>

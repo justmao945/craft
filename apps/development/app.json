@@ -1,6 +1,7 @@
 {
   "id": "development",
   "name": { "zh": "开发台", "en": "Development" },
+  "description": { "zh": "查看开发任务和最新输出", "en": "Development tasks and latest progress" },
   "system": true,
   "permissions": ["development"],
   "entry": "main.tsx"

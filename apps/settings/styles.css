@@ -3,7 +3,7 @@
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", system-ui, sans-serif;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  --set-bg: #f4f5f8;
+  --set-bg: #f8f9fc;
   --set-ink: #171923;
   --set-muted: rgba(23, 25, 35, .56);
   --set-surface: #ffffff;
@@ -36,7 +36,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --set-bg: #0f1117;
+    --set-bg: #101116;
     --set-ink: #f6f7fb;
     --set-muted: rgba(235, 238, 248, .58);
     --set-surface: #1b1e28;
@@ -76,15 +76,22 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .set-root {
   position: relative;
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
   background: var(--set-bg);
   color: var(--set-ink);
 }
+.set-nav { position: relative; flex: 0 0 52px; background: var(--set-bg); }
+.set-nav-title { position: absolute; top: 10px; right: 96px; left: 96px; display: flex; height: 32px; align-items: center; justify-content: center; margin: 0; overflow: hidden; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.set-nav-back { position: absolute; top: 10px; left: 10px; display: grid; width: 44px; height: 32px; place-items: center; border: 0; background: transparent; color: var(--set-ink); padding: 0; }
+.set-nav-back svg { width: 24px; height: 24px; }
 .set-scroll {
   position: relative;
   z-index: 2;
-  height: 100%;
+  min-height: 0;
+  flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 14px 16px 40px;
@@ -93,15 +100,8 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .set-scroll::-webkit-scrollbar { display: none; }
 
-.set-title {
-  margin: 4px 4px 14px;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -.02em;
-  line-height: 1.2;
-}
 .set-group { margin-top: 22px; }
-.set-title + .set-group { margin-top: 0; }
+.set-group:first-child { margin-top: 0; }
 .set-group-title {
   margin: 0 0 8px 18px;
   color: var(--set-muted);
@@ -199,6 +199,16 @@ button { -webkit-tap-highlight-color: transparent; }
   font-weight: 600;
 }
 .set-static-row small { color: var(--set-muted); font-size: 11.5px; font-weight: 500; }
+.set-balance { display: flex; min-height: 66px; align-items: center; gap: 12px; border-radius: 14px; background: var(--set-soft); padding: 10px 10px 10px 14px; }
+.set-balance-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.set-balance-copy > span { color: var(--set-field-ink); font-size: 13px; font-weight: 600; }
+.set-balance-copy small { color: var(--set-muted); font-size: 11px; }
+.set-balance-copy button { min-height: 44px; margin: -10px 0; border: 0; background: transparent; padding: 0; color: var(--set-blue); font-size: 12px; text-align: left; }
+.set-balance > strong { color: var(--set-ink); font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.set-balance > strong small { margin-left: 4px; color: var(--set-muted); font-size: 11px; font-weight: 500; letter-spacing: 0; }
+.set-balance-refresh { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 12px; background: transparent; padding: 0; color: var(--set-blue); }
+.set-balance-refresh svg { width: 21px; height: 21px; }
+.set-balance-refresh:disabled { opacity: .45; }
 
 .set-generation { display: grid; gap: 16px; padding: 18px; }
 .set-setting { display: grid; gap: 5px; }
@@ -268,7 +278,7 @@ button { -webkit-tap-highlight-color: transparent; }
   animation: set-toast-in .2s ease both;
 }
 
-.set-page-hint { margin: -8px 0 18px; color: var(--set-muted); font-size: 12.5px; }
+.set-page-hint { margin: 0 0 18px; color: var(--set-muted); font-size: 12.5px; }
 .set-wallpaper-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
 .set-wallpaper { display: grid; gap: 8px; border: 0; background: transparent; padding: 0; color: var(--set-muted); font-size: 12.5px; font-weight: 600; text-align: center; }
 .set-wallpaper.selected { color: var(--set-ink); }
@@ -277,12 +287,21 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-wallpaper-preview.mist { background: linear-gradient(155deg, #edf4ff, #f8f4ff 52%, #edf8f4); }
 .set-wallpaper-preview.sunset { background: linear-gradient(155deg, #fff0e6, #f8edf8 50%, #edf0ff); }
 .set-wallpaper-preview.forest { background: linear-gradient(155deg, #eaf6ee, #f4f6e8 52%, #e8f2f5); }
+.set-wallpaper-preview.aurora { background: linear-gradient(130deg, #d9f2ff, #e8dcff 38%, #ffd9e8 68%, #d8f5e6); background-size: 240% 240%; animation: set-wallpaper-flow 9s ease-in-out infinite alternate; }
+.set-wallpaper-preview.drift { background: radial-gradient(circle at 18% 24%, rgba(117, 189, 255, .55), transparent 34%), radial-gradient(circle at 82% 70%, rgba(255, 168, 196, .40), transparent 38%), linear-gradient(145deg, #f5f7ff, #eef8f3); background-size: 150% 150%, 150% 150%, auto; animation: set-wallpaper-drift 10s ease-in-out infinite alternate; }
+.set-wallpaper-preview.custom { display: grid; place-items: center; background: var(--set-soft); }
+.set-wallpaper-preview.custom.image { background-position: center; background-size: cover; }
+.set-wallpaper-preview .set-wallpaper-add { position: absolute; inset: 0; width: 28px; height: 28px; margin: auto; border-radius: 0; background: transparent; padding: 0; stroke: var(--set-muted); stroke-width: 1.8; }
 .set-wallpaper-preview svg { position: absolute; right: 9px; bottom: 9px; width: 25px; height: 25px; border-radius: 50%; background: var(--set-ink); padding: 5px; fill: none; stroke: var(--set-bg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-color-scheme: dark) {
   .set-wallpaper-preview.mist { background: linear-gradient(155deg, #141b2b, #211b30 52%, #12231e); }
   .set-wallpaper-preview.sunset { background: linear-gradient(155deg, #2b191c, #241a2c 50%, #171c2d); }
   .set-wallpaper-preview.forest { background: linear-gradient(155deg, #12231c, #20251a 52%, #132126); }
+  .set-wallpaper-preview.aurora { background: linear-gradient(130deg, #101c33, #211a3c 38%, #391c32 68%, #102c27); background-size: 240% 240%; }
+  .set-wallpaper-preview.drift { background: radial-gradient(circle at 18% 24%, rgba(65, 112, 189, .38), transparent 34%), radial-gradient(circle at 82% 70%, rgba(172, 72, 112, .30), transparent 38%), linear-gradient(145deg, #121521, #101d1b); background-size: 150% 150%, 150% 150%, auto; }
 }
+@keyframes set-wallpaper-flow { from { background-position: 0% 20%; } to { background-position: 100% 80%; } }
+@keyframes set-wallpaper-drift { from { background-position: 0% 0%, 100% 100%, 0 0; } to { background-position: 55% 45%, 35% 35%, 0 0; } }
 
 .set-footnote {
   margin: 26px 0 0;

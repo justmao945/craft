@@ -13,4 +13,15 @@
     <color name="preview_danger">#c34b50</color>
     <color name="preview_danger_soft">#fbedee</color>
     <color name="app_float_stroke">#D8DBE6</color>
+    <!-- Bottom-sheet identity card and per-App icon tones. -->
+    <color name="app_sheet_bg">#FFFFFF</color>
+    <color name="app_sheet_handle">#D5D7DE</color>
+    <color name="app_tone_settings_bg">#EAECEF</color>
+    <color name="app_tone_settings_ink">#4A4D57</color>
+    <color name="app_tone_schedules_bg">#DFF1F3</color>
+    <color name="app_tone_schedules_ink">#257D87</color>
+    <color name="app_tone_development_bg">#EBEAFF</color>
+    <color name="app_tone_development_ink">#4741C4</color>
+    <color name="app_tone_default_bg">#EBEAFF</color>
+    <color name="app_tone_default_ink">#4741C4</color>
 </resources>

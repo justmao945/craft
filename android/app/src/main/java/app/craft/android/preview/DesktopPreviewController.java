@@ -44,10 +44,7 @@ public final class DesktopPreviewController {
         String appTitle = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
         if (!(chatWebView.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) chatWebView.getParent();
-        AppContainerView container = new AppContainerView(activity, appTitle, this::handleBack, () -> {
-            PreviewRenderer current = preview;
-            if (current != null) current.reload();
-        });
+        AppContainerView container = new AppContainerView(activity, appId, appTitle, this::handleBack);
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -57,13 +54,14 @@ public final class DesktopPreviewController {
         WebView webView = new WebView(activity);
         container.setAppContent(webView);
         preview = new PreviewRenderer(activity, webView, store, this::onRendererGone);
+        preview.setOnFirstFrame(container::showContent);
         if ("schedules".equals(appId)) {
             preview.scheduleId = activity.getIntent().getStringExtra(MainActivity.EXTRA_SCHEDULE_ID);
         }
         activity.setTitle(appTitle);
-        preview.load(appId, environment);
         SystemBars.usePreviewAppearance(activity);
         container.setVisibility(View.VISIBLE);
+        preview.load(appId, environment);
     }
 
     /** Closes the App page and returns to the chat document underneath. */
@@ -76,6 +74,8 @@ public final class DesktopPreviewController {
 
     /** Lets the App consume Back first; Back without an inner page closes the App. */
     public boolean handleBack() {
+        AppContainerView currentPane = pane;
+        if (currentPane != null && currentPane.handleBack()) return true;
         PreviewRenderer current = preview;
         if (current == null) return false;
         current.requestAppBack(handled -> {

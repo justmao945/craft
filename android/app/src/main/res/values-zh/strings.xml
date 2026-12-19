@@ -3,7 +3,9 @@
     <string name="title_activity_main">Craft</string>
     <string name="app_nav_more">更多</string>
     <string name="app_nav_close">退出</string>
-    <string name="app_nav_reload">重新加载</string>
+    <string name="app_menu_builtin">Craft 内置应用</string>
+    <string name="app_menu_custom_detail">由 Craft 创建的应用</string>
+    <string name="app_loading">正在打开…</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>
     <string name="agent_stop">停止</string>

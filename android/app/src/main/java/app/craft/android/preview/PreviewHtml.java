@@ -110,12 +110,13 @@ final class PreviewHtml {
     // --------------------------------------------------------- page assets
 
     private static final String BASE_CSS =
-            "html,body{margin:0;padding:0;min-height:100%;background:#f2f4ee;color:#19251f;"
+            "html,body{margin:0;padding:0;min-height:100%;background:#f8f9fc;color:#19251f;"
             + "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
             + "-webkit-tap-highlight-color:transparent;}"
             + "*{box-sizing:border-box;}"
             + "body{touch-action:manipulation;}"
-            + "#root{min-height:100vh;}";
+            + "#root{min-height:100vh;}"
+            + "@media (prefers-color-scheme:dark){html,body{background:#101116;color:#f1f2f6;}}";
 
     /** Forwards window errors and unhandled rejections into console.error for capture. */
     private static final String ERROR_HOOKS_JS =

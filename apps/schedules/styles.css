@@ -1,7 +1,7 @@
 /* Theme colours live only here: light on :root, dark overrides in the media query. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f5f8;
+  --bg: #f8f9fc;
   --bg-glow: rgba(107, 91, 210, .09);
   --surface: rgba(255, 255, 255, .92);
   --field: #f0f1f6;
@@ -29,7 +29,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #0f0f15;
+    --bg: #101116;
     --bg-glow: rgba(139, 126, 255, .12);
     --surface: rgba(25, 25, 34, .92);
     --field: #20202b;
@@ -62,24 +62,29 @@
 }
 
 html {
+  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
 }
 
 html,
 body,
 #root {
+  width: 100%;
+  max-width: 100%;
   height: 100%;
   min-height: 0;
   margin: 0;
+  overflow: hidden;
 }
 
 body {
-  overflow: hidden;
-  background: radial-gradient(120% 46% at 50% -8%, var(--bg-glow), transparent 70%), var(--bg);
+  overflow-x: clip;
+  background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Roboto, sans-serif;
   font-size: 15px;
   line-height: 1.5;
+  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -95,24 +100,46 @@ button:focus-visible {
 }
 
 .page {
+  display: flex;
+  width: 100%;
   max-width: 560px;
+  min-width: 0;
   height: 100%;
   margin: 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-nav { position: relative; z-index: 3; display: flex; height: 52px; flex: 0 0 auto; align-items: center; justify-content: center; background: var(--bg); padding: 10px 96px 0; }
+
+.page-scroll {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  padding: 18px 18px 30px;
+  touch-action: pan-y;
+  padding: 0 18px 30px;
 }
-.page::-webkit-scrollbar {
+.page-scroll::-webkit-scrollbar {
   display: none;
 }
 
+.page-body {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+.app-nav h1 { margin: 0; font-size: 16px; font-weight: 650; line-height: 32px; }
 .page-head {
   display: flex;
   align-items: center;
   gap: 14px;
   min-height: 44px;
-  padding: 4px 0 4px;
+  padding: 18px 0 4px;
 }
 
 .meta {
@@ -156,6 +183,7 @@ button:focus-visible {
 }
 
 .task-section {
+  min-width: 0;
   margin-top: 24px;
 }
 
@@ -189,11 +217,14 @@ button:focus-visible {
 
 .task-list {
   display: grid;
+  min-width: 0;
   gap: 12px;
 }
 
 .task-card {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   padding: 15px 16px 14px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -244,6 +275,7 @@ button:focus-visible {
 
 .task-title-row {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   gap: 8px;
 }
@@ -327,10 +359,12 @@ button:focus-visible {
 
 .task-timing {
   display: flex;
+  min-width: 0;
   min-height: 47px;
   align-items: center;
   gap: 9px;
   margin-top: 12px;
+  overflow: hidden;
   padding: 8px 11px;
   border-radius: 14px;
   background: var(--field);
@@ -364,6 +398,7 @@ button:focus-visible {
 }
 
 .timing-copy strong {
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: 13px;
   font-weight: 620;
@@ -372,13 +407,16 @@ button:focus-visible {
 }
 
 .task-repeat {
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--surface);
   color: var(--accent-strong);
   font-size: 10.5px;
   font-weight: 600;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -390,6 +428,7 @@ button:focus-visible {
 
 .result-head {
   display: flex;
+  min-width: 0;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
@@ -399,7 +438,15 @@ button:focus-visible {
   letter-spacing: .02em;
 }
 
+.result-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .result-head small {
+  min-width: 0;
   overflow: hidden;
   color: var(--tertiary);
   font-size: 10px;
@@ -655,7 +702,7 @@ button:focus-visible {
 }
 
 @media (max-width: 380px) {
-  .page {
+  .page-scroll {
     padding-right: 14px;
     padding-left: 14px;
   }

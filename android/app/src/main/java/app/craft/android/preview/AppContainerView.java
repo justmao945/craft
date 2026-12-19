@@ -1,65 +1,85 @@
 package app.craft.android.preview;
 
 import app.craft.android.R;
+import app.craft.android.system.SystemAppManifest;
 import app.craft.android.ui.SystemBars;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
-/** The full-screen App page: the App's WebView fills the area below the status bar, under a
- * WeChat mini-program style floating navigation: a centered title and a capsule at the top right
- * with the More menu (reload) and the Exit button. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** The host supplies only the two floating capsule controls. Each App renders its own title and
+ *  navigation; the capsule's More control opens a bottom sheet with the App's identity. */
 public final class AppContainerView extends FrameLayout {
     private static final int ROW_DP = 32;
     private static final int MARGIN_DP = 10;
     private static final int SEGMENT_DP = 42;
+    private static final int DISMISS_DP = 96;
 
+    private final String appId;
     private final FrameLayout insetHost;
     private final FrameLayout contentHost;
-    private final View menuDismiss;
+    private final LinearLayout loadingLayer;
+    private final FrameLayout menuLayer;
     private final LinearLayout menuPanel;
+    private final View menuHandle;
+    private final AppMark menuMark;
+    private final List<TextView> menuPrimaryText = new ArrayList<>();
+    private final List<TextView> menuSecondaryText = new ArrayList<>();
+    private boolean contentShown;
 
-    public AppContainerView(Context context, String title, Runnable onExit, Runnable onReload) {
+    public AppContainerView(Context context, String appId, String title, Runnable onExit) {
         super(context);
+        this.appId = appId == null ? "" : appId;
         int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
         setBackgroundColor(ContextCompat.getColor(context, R.color.boot_bg));
 
-        // Only this inner host is inset, so the page stays below the status bar and above the nav bar.
         insetHost = new FrameLayout(context);
         addView(insetHost, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         contentHost = new FrameLayout(context);
+        contentHost.setAlpha(0f);
         insetHost.addView(contentHost, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        menuDismiss = new View(context);
-        menuDismiss.setVisibility(GONE);
-        menuDismiss.setOnClickListener(view -> closeMenu());
-        insetHost.addView(menuDismiss, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        TextView titleView = new TextView(context);
-        titleView.setText(title);
-        titleView.setTextColor(ink);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        LayoutParams titleParams = new LayoutParams(LayoutParams.MATCH_PARENT, dp(ROW_DP));
-        titleParams.topMargin = dp(MARGIN_DP);
-        titleParams.setMarginStart(dp(96));
-        titleParams.setMarginEnd(dp(96));
-        insetHost.addView(titleView, titleParams);
+        loadingLayer = new LinearLayout(context);
+        loadingLayer.setOrientation(LinearLayout.VERTICAL);
+        loadingLayer.setGravity(Gravity.CENTER);
+        loadingLayer.setBackgroundColor(ContextCompat.getColor(context, R.color.boot_bg));
+        loadingLayer.setClickable(true);
+        loadingLayer.setContentDescription(context.getString(R.string.app_loading));
+        insetHost.addView(loadingLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        AppMark loadingMark = new AppMark(context, this.appId, title, 56, 16);
+        loadingLayer.addView(loadingMark.tile, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        ProgressBar loadingSpinner = new ProgressBar(context, null, android.R.attr.progressBarStyleSmall);
+        loadingSpinner.getIndeterminateDrawable().mutate().setTint(ContextCompat.getColor(context, toneInk(this.appId)));
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(22), dp(22));
+        spinnerParams.gravity = Gravity.CENTER_HORIZONTAL;
+        spinnerParams.topMargin = dp(16);
+        loadingLayer.addView(loadingSpinner, spinnerParams);
+        TextView loadingLabel = new TextView(context);
+        loadingLabel.setText(R.string.app_loading);
+        loadingLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        loadingLabel.setGravity(Gravity.CENTER);
+        loadingLabel.setPadding(0, dp(8), 0, 0);
+        menuSecondaryText.add(loadingLabel);
+        loadingLayer.addView(loadingLabel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout capsule = new LinearLayout(context);
         capsule.setOrientation(LinearLayout.HORIZONTAL);
@@ -72,14 +92,14 @@ public final class AppContainerView extends FrameLayout {
         insetHost.addView(capsule, capsuleParams);
 
         ImageButton more = capsuleButton(context, R.drawable.app_nav_more, R.string.app_nav_more, ink);
-        more.setOnClickListener(view -> toggleMenu());
+        more.setOnClickListener(view -> openMenu());
         capsule.addView(more, new LinearLayout.LayoutParams(dp(SEGMENT_DP), dp(ROW_DP - 2)));
 
-        View divider = new View(context);
-        divider.setBackgroundColor(ContextCompat.getColor(context, R.color.app_float_stroke));
-        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(1, dp(16));
-        dividerParams.gravity = Gravity.CENTER_VERTICAL;
-        capsule.addView(divider, dividerParams);
+        View capsuleDivider = new View(context);
+        capsuleDivider.setBackgroundColor(ContextCompat.getColor(context, R.color.app_float_stroke));
+        LinearLayout.LayoutParams capsuleDividerParams = new LinearLayout.LayoutParams(1, dp(16));
+        capsuleDividerParams.gravity = Gravity.CENTER_VERTICAL;
+        capsule.addView(capsuleDivider, capsuleDividerParams);
 
         ImageButton exit = capsuleButton(context, R.drawable.app_nav_close, R.string.app_nav_close, ink);
         exit.setOnClickListener(view -> {
@@ -88,48 +108,235 @@ public final class AppContainerView extends FrameLayout {
         });
         capsule.addView(exit, new LinearLayout.LayoutParams(dp(SEGMENT_DP), dp(ROW_DP - 2)));
 
+        menuLayer = new FrameLayout(context);
+        menuLayer.setVisibility(GONE);
+        menuLayer.setBackgroundColor(0x73000000);
+        menuLayer.setClickable(true);
+        menuLayer.setOnClickListener(view -> closeMenu());
+        addView(menuLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
         menuPanel = new LinearLayout(context);
         menuPanel.setOrientation(LinearLayout.VERTICAL);
-        menuPanel.setBackgroundResource(R.drawable.menu_bg);
-        menuPanel.setElevation(dp(6));
+        menuPanel.setBackgroundResource(R.drawable.menu_sheet_bg);
+        menuPanel.setElevation(dp(12));
+        menuPanel.setPadding(0, dp(8), 0, dp(18));
         menuPanel.setVisibility(GONE);
-        LayoutParams menuParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.TOP);
-        menuParams.topMargin = dp(MARGIN_DP + ROW_DP + 6);
-        menuParams.setMarginEnd(dp(MARGIN_DP));
-        insetHost.addView(menuPanel, menuParams);
+        menuPanel.setClickable(true);
+        LayoutParams menuParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        addView(menuPanel, menuParams);
+        menuPanel.setOnTouchListener(this::dragMenu);
 
-        TextView reload = new TextView(context);
-        reload.setText(R.string.app_nav_reload);
-        reload.setTextColor(ink);
-        reload.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        reload.setPadding(dp(14), dp(10), dp(14), dp(10));
-        reload.setClickable(true);
-        reload.setOnClickListener(view -> {
-            closeMenu();
-            onReload.run();
-        });
-        menuPanel.addView(reload, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        menuHandle = new View(context);
+        GradientDrawable handleBackground = new GradientDrawable();
+        handleBackground.setCornerRadius(dp(2));
+        menuHandle.setBackground(handleBackground);
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(32), dp(4));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.bottomMargin = dp(12);
+        menuPanel.addView(menuHandle, handleParams);
+
+        LinearLayout menuHeader = new LinearLayout(context);
+        menuHeader.setOrientation(LinearLayout.HORIZONTAL);
+        menuHeader.setGravity(Gravity.CENTER_VERTICAL);
+        menuHeader.setPadding(dp(16), 0, dp(16), dp(16));
+        menuPanel.addView(menuHeader, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        menuMark = new AppMark(context, this.appId, title, 46, 13);
+        menuMark.tile.setContentDescription(null);
+        menuHeader.addView(menuMark.tile, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        LinearLayout menuIdentity = new LinearLayout(context);
+        menuIdentity.setOrientation(LinearLayout.VERTICAL);
+        menuIdentity.setGravity(Gravity.START);
+        LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        identityParams.setMarginStart(dp(12));
+        menuHeader.addView(menuIdentity, identityParams);
+
+        TextView appName = new TextView(context);
+        appName.setText(title);
+        appName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        appName.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        appName.setGravity(Gravity.START);
+        appName.setMaxLines(2);
+        appName.setEllipsize(TextUtils.TruncateAt.END);
+        menuPrimaryText.add(appName);
+        menuIdentity.addView(appName, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        boolean builtIn = SystemAppManifest.isSystemApp(context, this.appId);
+        String description = SystemAppManifest.localizedDescription(context, this.appId);
+        String builtInLabel = context.getString(R.string.app_menu_builtin);
+        String detail = builtIn && !description.isEmpty()
+                ? builtInLabel + " · " + description
+                : !description.isEmpty() ? description : context.getString(R.string.app_menu_custom_detail);
+
+        TextView identity = new TextView(context);
+        identity.setText(detail);
+        identity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        identity.setGravity(Gravity.START);
+        identity.setMaxLines(2);
+        identity.setEllipsize(TextUtils.TruncateAt.END);
+        identity.setPadding(0, dp(3), 0, 0);
+        menuSecondaryText.add(identity);
+        menuIdentity.addView(identity, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        updateMenuTheme();
     }
 
     /** Called after the root is attached; requesting insets before that is a no-op on some devices. */
     public void applySystemInsets() {
         SystemBars.insetContent(insetHost);
+        SystemBars.insetContent(menuPanel);
     }
 
     public void setAppContent(View content) {
         contentHost.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
-    private void toggleMenu() {
-        boolean open = menuPanel.getVisibility() != VISIBLE;
-        menuPanel.setVisibility(open ? VISIBLE : GONE);
-        menuDismiss.setVisibility(open ? VISIBLE : GONE);
+    /** Fades from the loading mark to the App's first painted frame. */
+    public void showContent() {
+        if (contentShown) return;
+        contentShown = true;
+        contentHost.animate().cancel();
+        loadingLayer.animate().cancel();
+        contentHost.animate().alpha(1f).setDuration(180L).start();
+        loadingLayer.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
+            loadingLayer.setVisibility(GONE);
+            loadingLayer.setAlpha(1f);
+        }).start();
+    }
+
+    /** Back dismisses the sheet before the App or the host handles it. */
+    public boolean handleBack() {
+        if (menuLayer.getVisibility() != VISIBLE) return false;
+        closeMenu();
+        return true;
+    }
+
+    private boolean dragMenu(View view, MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            menuPanel.animate().cancel();
+            menuPanel.setTag(event.getRawY());
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            float startY = (Float) menuPanel.getTag();
+            menuPanel.setTranslationY(Math.max(0, event.getRawY() - startY));
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            float startY = (Float) menuPanel.getTag();
+            if (event.getRawY() - startY > dp(DISMISS_DP)) closeMenu();
+            else menuPanel.animate().translationY(0f).setDuration(180L).start();
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            menuPanel.animate().translationY(0f).setDuration(180L).start();
+            return true;
+        }
+        return false;
+    }
+
+    private void openMenu() {
+        updateMenuTheme();
+        menuLayer.animate().cancel();
+        menuPanel.animate().cancel();
+        menuLayer.setClickable(true);
+        menuLayer.setAlpha(0f);
+        menuLayer.setVisibility(VISIBLE);
+        menuLayer.animate().alpha(1f).setDuration(160L).start();
+        menuPanel.setTranslationY(dp(220));
+        menuPanel.setVisibility(VISIBLE);
+        menuPanel.animate().translationY(0f).setDuration(220L).start();
     }
 
     private void closeMenu() {
-        menuPanel.setVisibility(GONE);
-        menuDismiss.setVisibility(GONE);
+        menuLayer.animate().cancel();
+        menuPanel.animate().cancel();
+        menuLayer.setClickable(false);
+        menuLayer.animate().alpha(0f).setDuration(180L).start();
+        menuPanel.animate().translationY(dp(220)).setDuration(220L).withEndAction(() -> {
+            menuLayer.setVisibility(GONE);
+            menuPanel.setVisibility(GONE);
+            menuPanel.setTranslationY(0f);
+        }).start();
+    }
+
+    private void updateMenuTheme() {
+        Context context = getContext();
+        int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
+        ((GradientDrawable) menuPanel.getBackground()).setColor(ContextCompat.getColor(context, R.color.app_sheet_bg));
+        menuHandle.getBackground().setTint(ContextCompat.getColor(context, R.color.app_sheet_handle));
+        menuMark.applyTheme(context, appId);
+        for (TextView text : menuPrimaryText) text.setTextColor(ink);
+        for (TextView text : menuSecondaryText) text.setTextColor(ContextCompat.getColor(context, R.color.preview_ink_2));
+    }
+
+    /** One rounded App mark; built-in Apps get their own glyph, other Apps their initial. */
+    private static final class AppMark {
+        final FrameLayout tile;
+        final ImageView icon;
+        final TextView initial;
+        private final float cornerRadius;
+
+        AppMark(Context context, String appId, String title, int sizeDp, float cornerRadiusDp) {
+            float density = context.getResources().getDisplayMetrics().density;
+            cornerRadius = cornerRadiusDp * density;
+            tile = new FrameLayout(context);
+            icon = new ImageView(context);
+            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            icon.setContentDescription(null);
+            initial = new TextView(context);
+            initial.setGravity(Gravity.CENTER);
+            initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeDp >= 52 ? 22 : 18);
+            initial.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            String trimmed = title == null ? "" : title.trim();
+            initial.setText(trimmed.isEmpty() ? "?" : trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)));
+            int iconResource = builtInIcon(appId);
+            if (iconResource != 0) {
+                icon.setImageResource(iconResource);
+                int glyphSize = Math.round(sizeDp * 0.56f * density);
+                tile.addView(icon, new FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER));
+            } else {
+                tile.addView(initial, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+            applyTheme(context, appId);
+        }
+
+        void applyTheme(Context context, String appId) {
+            GradientDrawable background = new GradientDrawable();
+            background.setCornerRadius(cornerRadius);
+            background.setColor(ContextCompat.getColor(context, toneBackground(appId)));
+            tile.setBackground(background);
+            int ink = ContextCompat.getColor(context, toneInk(appId));
+            if (icon.getParent() != null) icon.setColorFilter(ink);
+            if (initial.getParent() != null) initial.setTextColor(ink);
+        }
+    }
+
+    private static int builtInIcon(String appId) {
+        if ("settings".equals(appId)) return R.drawable.app_icon_settings;
+        if ("schedules".equals(appId)) return R.drawable.app_icon_schedules;
+        if ("development".equals(appId)) return R.drawable.app_icon_development;
+        return 0;
+    }
+
+    private static int toneBackground(String appId) {
+        if ("settings".equals(appId)) return R.color.app_tone_settings_bg;
+        if ("schedules".equals(appId)) return R.color.app_tone_schedules_bg;
+        if ("development".equals(appId)) return R.color.app_tone_development_bg;
+        return R.color.app_tone_default_bg;
+    }
+
+    private static int toneInk(String appId) {
+        if ("settings".equals(appId)) return R.color.app_tone_settings_ink;
+        if ("schedules".equals(appId)) return R.color.app_tone_schedules_ink;
+        if ("development".equals(appId)) return R.color.app_tone_development_ink;
+        return R.color.app_tone_default_ink;
     }
 
     private ImageButton capsuleButton(Context context, int icon, int label, int ink) {

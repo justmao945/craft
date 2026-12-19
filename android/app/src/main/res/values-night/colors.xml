@@ -8,4 +8,14 @@
     <color name="preview_danger">#ff8a8e</color>
     <color name="preview_danger_soft">#3a2226</color>
     <color name="app_float_stroke">#3A3D4A</color>
+    <color name="app_sheet_bg">#1C1C1E</color>
+    <color name="app_sheet_handle">#56575E</color>
+    <color name="app_tone_settings_bg">#272A33</color>
+    <color name="app_tone_settings_ink">#B9BCC7</color>
+    <color name="app_tone_schedules_bg">#193237</color>
+    <color name="app_tone_schedules_ink">#79D0D6</color>
+    <color name="app_tone_development_bg">#28264E</color>
+    <color name="app_tone_development_ink">#B8B4FF</color>
+    <color name="app_tone_default_bg">#28264E</color>
+    <color name="app_tone_default_ink">#B8B4FF</color>
 </resources>

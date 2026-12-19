@@ -41,7 +41,18 @@ declare module '@craft/sdk' {
     list(): Promise<{ now: number; tasks: ScheduleTask[] }>
   }
 
-  export type ChatWallpaper = 'default' | 'mist' | 'sunset' | 'forest'
+  export type BuiltInChatWallpaper = 'default' | 'mist' | 'sunset' | 'forest' | 'aurora' | 'drift'
+  export interface WallpaperImage {
+    source: 'image'
+    /** Served from Craft's private storage; it remains available after the original photo is deleted. */
+    uri: 'https://craft.local/__wallpaper__'
+  }
+  export type ChatWallpaper = BuiltInChatWallpaper | WallpaperImage
+  export interface ModelBalance {
+    available: boolean
+    currency: string
+    total: string
+  }
   export interface ModelSettings {
     apiKey: string
     reasoningEffort: 'none' | 'low' | 'high' | 'max'
@@ -55,7 +66,11 @@ declare module '@craft/sdk' {
   export const settings: {
     get(): SettingsData
     saveConfig(config: ModelSettings): void
-    setChatWallpaper(wallpaper: ChatWallpaper): void
+    setWallpaper(wallpaper: BuiltInChatWallpaper): void
+    /** Opens the system photo picker and applies the chosen image to the chat background. */
+    pickWallpaper(): void
+    /** Reads the saved key's DeepSeek account balance. */
+    balance(): Promise<ModelBalance>
   }
 
   export interface DevelopmentTodo {

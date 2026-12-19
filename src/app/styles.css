@@ -128,11 +128,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .craft-screen.wallpaper-mist { background: linear-gradient(155deg, #edf4ff 0%, #f8f4ff 52%, #edf8f4 100%); }
 .craft-screen.wallpaper-sunset { background: linear-gradient(155deg, #fff0e6 0%, #f8edf8 50%, #edf0ff 100%); }
 .craft-screen.wallpaper-forest { background: linear-gradient(155deg, #eaf6ee 0%, #f4f6e8 52%, #e8f2f5 100%); }
+.craft-screen.wallpaper-aurora { background: linear-gradient(130deg, #d9f2ff, #e8dcff 38%, #ffd9e8 68%, #d8f5e6); background-size: 240% 240%; animation: wallpaper-flow 16s ease-in-out infinite alternate; }
+.craft-screen.wallpaper-drift { background: radial-gradient(circle at 18% 24%, rgba(117, 189, 255, .55), transparent 34%), radial-gradient(circle at 82% 70%, rgba(255, 168, 196, .40), transparent 38%), linear-gradient(145deg, #f5f7ff, #eef8f3); background-size: 150% 150%, 150% 150%, auto; animation: wallpaper-drift 18s ease-in-out infinite alternate; }
+.craft-screen.wallpaper-image { background-position: center; background-size: cover; }
+.craft-screen.wallpaper-image::before { content: ''; position: absolute; inset: 0; background: rgba(255, 255, 255, .24); pointer-events: none; }
+.craft-screen.wallpaper-image > * { position: relative; z-index: 1; }
 @media (prefers-color-scheme: dark) {
   .craft-screen.wallpaper-mist { background: linear-gradient(155deg, #141b2b 0%, #211b30 52%, #12231e 100%); }
   .craft-screen.wallpaper-sunset { background: linear-gradient(155deg, #2b191c 0%, #241a2c 50%, #171c2d 100%); }
   .craft-screen.wallpaper-forest { background: linear-gradient(155deg, #12231c 0%, #20251a 52%, #132126 100%); }
+  .craft-screen.wallpaper-aurora { background: linear-gradient(130deg, #101c33, #211a3c 38%, #391c32 68%, #102c27); background-size: 240% 240%; }
+  .craft-screen.wallpaper-drift { background: radial-gradient(circle at 18% 24%, rgba(65, 112, 189, .38), transparent 34%), radial-gradient(circle at 82% 70%, rgba(172, 72, 112, .30), transparent 38%), linear-gradient(145deg, #121521, #101d1b); background-size: 150% 150%, 150% 150%, auto; }
+  .craft-screen.wallpaper-image::before { background: rgba(0, 0, 0, .34); }
 }
+@keyframes wallpaper-flow { from { background-position: 0% 20%; } to { background-position: 100% 80%; } }
+@keyframes wallpaper-drift { from { background-position: 0% 0%, 100% 100%, 0 0; } to { background-position: 55% 45%, 35% 35%, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .craft-screen.wallpaper-aurora, .craft-screen.wallpaper-drift { animation: none; } }
 
 .craft-mark { display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
 .craft-mark.normal { width: 32px; height: 32px; }

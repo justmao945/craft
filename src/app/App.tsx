@@ -261,7 +261,8 @@ export default function App() {
     : undefined
 
   return <div className="app-shell">
-    {active && <main className={`screen craft-screen wallpaper-${wallpaper}`}>
+    {active && <main className={`screen craft-screen wallpaper-${typeof wallpaper === 'string' ? wallpaper : 'image'}`}
+      style={typeof wallpaper === 'object' ? { backgroundImage: `url("${wallpaper.uri}")` } : undefined}>
       <ConversationView active={active} apps={apps} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunApp={(app) => void runApp(app)} onSuggestion={startSuggestion}

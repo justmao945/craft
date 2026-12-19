@@ -1,6 +1,7 @@
 {
   "id": "schedules",
   "name": { "zh": "定时任务", "en": "Scheduled tasks" },
+  "description": { "zh": "查看定时提醒和运行结果", "en": "Reminders, tasks and their results" },
   "system": true,
   "permissions": [],
   "entry": "main.tsx"

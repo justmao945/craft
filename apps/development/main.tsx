@@ -6,6 +6,7 @@ import './styles.css'
 
 const zh = navigator.language.toLowerCase().startsWith('zh')
 const LABELS = {
+  title: zh ? '开发台' : 'Development',
   empty: zh ? '没有进行中的开发任务' : 'No active development tasks',
   emptyHint: zh ? '让 Craft 创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Craft to build an App; its todos and latest progress will appear here.',
   todos: zh ? 'Todo' : 'Todo',
@@ -76,6 +77,7 @@ function DevelopmentApp() {
   }, [])
 
   return <main className="dev-root">
+    <header className="dev-nav"><h1>{LABELS.title}</h1></header>
     <div className="dev-scroll">
       {failed && <p className="dev-error">{LABELS.unavailable}</p>}
       {snapshot.projects.length === 0 ? <section className="dev-empty">
