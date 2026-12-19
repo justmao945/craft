@@ -177,6 +177,12 @@ public final class PreviewRenderer {
         });
     }
 
+    /** Reloads the stored build as a fresh document. */
+    public void reload() {
+        if (destroyed || rendererGone) return;
+        load(appId, environment);
+    }
+
     /** Asks the loaded App to consume Back first; true keeps the App open on its inner page. */
     public void requestAppBack(StringCallback callback) {
         if (destroyed || rendererGone) {

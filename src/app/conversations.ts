@@ -169,6 +169,12 @@ export class Conversation {
     return this.history
   }
 
+  /** Discards the cached history and reads the plan (or general page) again. */
+  reload(): Promise<void> {
+    this.history = undefined
+    return this.load()
+  }
+
   /** Prepend one older page; the view restores its scroll anchor after this resolves. */
   async loadOlder(): Promise<void> {
     if (!this.hasOlder || this.loadingOlder || this.firstSeq === undefined) return

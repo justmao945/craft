@@ -1,7 +1,7 @@
 import { ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import { AppBadge } from './AppBadge'
 import type { AppBadgeIcon } from './AppBadge'
-import { PageBack, PageHeader } from './PageHeader'
+import { PageHeader } from './PageHeader'
 import type { Translator } from '../shared/i18n'
 
 export interface TasksPageRow {
@@ -20,11 +20,12 @@ export interface TasksPageRow {
 }
 
 /** Development projects as standard task cards: tap one to open its session. */
-export function TasksPage({ rows, onBack, t }: { rows: TasksPageRow[]; onBack: () => void; t: Translator }) {
+export function TasksPage({ rows, onRefresh, onBack, t }: { rows: TasksPageRow[]; onRefresh: () => void; onBack: () => void; t: Translator }) {
   const running = rows.filter((row) => row.working).length
   return <main className="screen page-screen">
     <PageHeader title={t('tasks.title')} subtitle={running ? t('tasks.running', { count: running }) : t('tasks.quiet')}
-      leading={<PageBack label={t('page.back')} onClick={onBack} />} />
+      onExit={onBack} moreLabel={t('nav.more')} exitLabel={t('nav.exit')} menuCloseLabel={t('menu.close')}
+      menu={[{ key: 'refresh', label: t('nav.refresh'), onClick: onRefresh }]} />
     <div className="page-list">
       {rows.map((row) => <button className="task-card" key={row.id} onClick={row.onOpen}>
         <span className="task-card-head">

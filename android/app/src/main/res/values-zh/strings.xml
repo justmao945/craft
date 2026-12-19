@@ -1,7 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="title_activity_main">Craft</string>
-    <string name="app_nav_back">后退</string>
+    <string name="app_nav_more">更多</string>
+    <string name="app_nav_close">退出</string>
+    <string name="app_nav_reload">重新加载</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>
     <string name="agent_stop">停止</string>

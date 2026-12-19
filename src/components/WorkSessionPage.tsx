@@ -1,4 +1,4 @@
-import { Brain, ChevronDown, FileCode, FilePen, Files, Globe, Hammer, ListTodo, LoaderCircle, Play, Rocket, Smartphone, Square, Terminal, Users, X } from 'lucide-react'
+import { Brain, ChevronDown, FileCode, FilePen, Files, Globe, Hammer, ListTodo, LoaderCircle, Rocket, Smartphone, Terminal, Users, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Conversation } from '../app/conversations'
 import { appStatus, statusText } from '../app/appPresentation'
@@ -6,7 +6,7 @@ import { isMessageKey } from '../shared/i18n'
 import type { Translator } from '../shared/i18n'
 import type { ChatMessage, AppInfo, WorkStep } from '../shared/types'
 import { Markdown } from './Markdown'
-import { PageBack, PageHeader } from './PageHeader'
+import { PageHeader } from './PageHeader'
 import { PlanCard } from './workViews'
 import './WorkSessionPage.css'
 
@@ -161,26 +161,29 @@ export function WorkSessionPage({ conversation, app, locale, waitingConfirmation
   })
 
   const status = appStatus(app, t, locale)
+  const menu = [
+    ...(busy ? [{ key: 'stop', label: t('chat.stop'), onClick: () => conversation.stop() }]
+      : onRun ? [{ key: 'run', label: t('session.run'), onClick: onRun }] : []),
+    { key: 'refresh', label: t('nav.refresh'), onClick: () => { void conversation.reload() } },
+  ]
   return <main className="screen session-page">
-    <PageHeader title={app.name} subtitle={`${status.text} · ${status.detail}`} leading={<PageBack label={t('page.back')} onClick={onBack} />}
-      trailing={busy
-        ? <button className="round-icon" aria-label={t('chat.stop')} onClick={() => conversation.stop()}><Square size={14} fill="currentColor" /></button>
-        : onRun && <button className="round-icon" aria-label={t('match.open')} onClick={onRun}><Play size={16} /></button>} />
-    <section className={`session-state${busy ? ' live' : ''}`}>
-      <div className="session-state-line">
-        <span className="session-state-mark">{busy ? <LoaderCircle className="spin" size={16} /> : <i />}</span>
-        <span className="session-state-copy">
-          <strong>{state}</strong>
-          <small>{todos.length ? t('session.plan', { done, total: todos.length }) : status.detail}</small>
-        </span>
-        {elapsed && <time aria-label={timeLabel}>{elapsed}</time>}
-      </div>
-      {todos.length > 0 && <span className="session-state-progress"><i style={{ width: `${percent}%` }} /></span>}
-    </section>
+    <PageHeader title={app.name} subtitle={`${status.text} · ${status.detail}`} onExit={onBack} menu={menu}
+      moreLabel={t('nav.more')} exitLabel={t('nav.exit')} menuCloseLabel={t('menu.close')} />
     <div ref={scrollRef} className="session-content" onScroll={(event) => {
       const element = event.currentTarget
       pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48
     }}>
+      <section className={`session-state${busy ? ' live' : ''}`}>
+        <div className="session-state-line">
+          <span className="session-state-mark">{busy ? <LoaderCircle className="spin" size={16} /> : <i />}</span>
+          <span className="session-state-copy">
+            <strong>{state}</strong>
+            <small>{todos.length ? t('session.plan', { done, total: todos.length }) : status.detail}</small>
+          </span>
+          {elapsed && <time aria-label={timeLabel}>{elapsed}</time>}
+        </div>
+        {todos.length > 0 && <span className="session-state-progress"><i style={{ width: `${percent}%` }} /></span>}
+      </section>
       {todos.length ? <PlanCard items={todos} t={t} /> : <div className="session-empty"><ListTodo size={21} /><p>{t('session.noPlan')}</p></div>}
       <h2 className="session-section-title"><span>{t('session.process')}</span>{entries.length > 0 && <small>{entries.length}</small>}</h2>
       {entries.length === 0 && !conversation.liveText

@@ -140,39 +140,39 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .craft-mark.small svg { width: 13px; height: 13px; }
 .craft-mark.large { width: 64px; height: 64px; border-radius: 20px; box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 28%, transparent); }
 .craft-mark.large svg { width: 32px; height: 32px; }
-.round-icon { display: inline-grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--soft); color: var(--ink-2); }
-.round-icon:active { background: var(--line-strong); }
-
-/* Page header: leading control, title and subtitle, trailing controls. */
-.page-header { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: calc(var(--system-inset-top) + 10px) 14px 10px; background: var(--bg); }
-.page-header-leading { display: flex; align-items: center; margin-left: -8px; }
-.page-header-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.page-header-copy h1 { margin: 0; overflow: hidden; font-size: 19px; font-weight: 700; letter-spacing: -.015em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
-.page-header-copy small { overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-.page-header-trailing { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
-.page-back { display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink); padding: 0; }
-.page-back:active:not(:disabled) { background: var(--soft); }
+/* WeChat mini-program style navigation: a centered plain title and a floating capsule at the top
+ * right with the More menu and the Exit button; content scrolls underneath, below the status bar. */
+.page-header { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; justify-content: center; padding: calc(var(--system-inset-top) + 10px) 14px 0; pointer-events: none; }
+.page-header-copy { display: grid; max-width: calc(100% - 130px); justify-items: center; gap: 1px; text-align: center; pointer-events: auto; }
+.page-header-copy h1 { max-width: 100%; margin: 0; overflow: hidden; font-size: 16px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.page-header-copy small { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.capsule-nav { position: absolute; z-index: 22; top: calc(var(--system-inset-top) + 10px); right: 14px; display: flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-float); pointer-events: auto; }
+.capsule-nav button { display: grid; width: 42px; height: 30px; place-items: center; border: 0; background: transparent; color: var(--ink-2); padding: 0; }
+.capsule-nav button:active { background: var(--soft); }
+.capsule-menu { border-radius: 999px 0 0 999px; }
+.capsule-exit { border-radius: 0 999px 999px 0; }
+.capsule-divider { width: 1px; height: 16px; background: var(--line); }
+.capsule-backdrop { position: fixed; z-index: 21; inset: 0; border: 0; background: transparent; padding: 0; cursor: default; pointer-events: auto; }
+.capsule-dropdown { position: absolute; z-index: 23; top: calc(var(--system-inset-top) + 50px); right: 14px; display: grid; min-width: 148px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 4px; box-shadow: var(--shadow-float); pointer-events: auto; }
+.capsule-dropdown button { border: 0; border-radius: 10px; background: transparent; padding: 10px 12px; color: var(--ink); font-size: 14px; text-align: left; white-space: nowrap; }
+.capsule-dropdown button:active { background: var(--soft); }
 
 /* App badge: a tinted rounded tile with a Lucide icon or the App's initial. */
 .app-badge { display: inline-grid; flex: 0 0 auto; place-items: center; background: var(--tone-bg); color: var(--tone-ink); }
 .app-badge-letter { font-weight: 700; line-height: 1; }
 
 /* List pages: grouped App rows and task cards on the page background. */
-.page-screen { background: var(--bg); }
-.page-list { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 4px 0 20px; }
+.page-screen { background: var(--bg); padding-top: var(--system-inset-top); }
+.page-list { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 64px 0 20px; }
 
-.app-group-section { display: grid; gap: 10px; margin: 0 14px 18px; }
-.app-group-title { margin: 8px 4px 0; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
-.app-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.app-card { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-soft); }
-.app-card-main { display: grid; width: 100%; gap: 12px; border: 0; background: transparent; padding: 14px 14px 13px; text-align: left; }
-.app-card-main:active { background: var(--soft); }
-.app-card-copy { display: grid; min-width: 0; gap: 2px; }
-.app-card-copy strong { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-.app-card-copy small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.app-card-remove { position: absolute; top: 8px; right: 8px; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); padding: 0; }
-.app-card-remove:active { background: var(--danger-soft); color: var(--danger); }
-.app-card-confirm { position: absolute; top: 10px; right: 8px; border: 0; border-radius: 999px; background: var(--danger-soft); padding: 6px 10px; color: var(--danger); font-size: 11px; font-weight: 650; }
+/* Desktop: a phone-style home grid of four icon columns; edit mode shows remove badges. */
+.home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 4px; padding: 0 10px 28px; }
+.home-app { position: relative; display: grid; justify-items: center; }
+.home-app-main { display: grid; width: 100%; justify-items: center; gap: 7px; border: 0; border-radius: 16px; background: transparent; padding: 0; }
+.home-app-main:active:not([aria-disabled='true']) .app-badge { opacity: .78; }
+.home-app-name { width: 100%; overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.home-app-remove { position: absolute; z-index: 1; top: -6px; left: calc(50% + 10px); display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--danger); padding: 0; box-shadow: var(--shadow-soft); }
+.home-app-remove:active { background: var(--danger-soft); }
 
 .task-card { display: grid; gap: 10px; margin: 0 12px 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px; text-align: left; box-shadow: var(--shadow-soft); }
 .task-card:active { background: var(--soft); }
@@ -336,6 +336,14 @@ button.work-card:active { background: var(--soft); }
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
+.dialog-layer { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 24px; }
+.dialog-backdrop { position: absolute; inset: 0; border: 0; background: var(--scrim); padding: 0; }
+.dialog { position: relative; z-index: 1; width: min(320px, 100%); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); padding: 18px; box-shadow: var(--shadow-float); }
+.dialog strong { font-size: 16px; font-weight: 650; }
+.dialog p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dialog-actions button { border: 0; border-radius: 10px; background: transparent; padding: 9px 14px; color: var(--accent-ink); font-size: 14px; font-weight: 600; }
+.dialog-actions .danger { background: var(--danger-soft); color: var(--danger); }
 .toast { position: fixed; z-index: 70; bottom: calc(var(--system-inset-bottom) + 64px); left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 10px 16px; color: var(--toast-ink); font-size: 12.5px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
 

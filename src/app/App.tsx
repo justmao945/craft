@@ -41,6 +41,8 @@ export default function App() {
   const [input, setInput] = useState('')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
   const [page, setPage] = useState<Page>('chat')
+  /** The desktop's edit mode: each installed App shows a remove badge. */
+  const [appsEditing, setAppsEditing] = useState(false)
   /** The development project whose session page is open inside the tasks page. */
   const [progressAppId, setProgressAppId] = useState<string>()
   /** The plus panel (image and camera actions) is on show above the composer. */
@@ -56,6 +58,7 @@ export default function App() {
       composerRef.current?.blur()
       setPlusOpen(false)
     }
+    if (next !== 'apps') setAppsEditing(false)
     setPage(next)
   }, [])
 
@@ -133,6 +136,7 @@ export default function App() {
     if (progressAppId !== undefined && page === 'tasks') setProgressAppId(undefined)
     else { setProgressAppId(undefined); goPage('chat') }
   })
+  useBackGesture(page === 'apps' && appsEditing, () => setAppsEditing(false))
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
   useBackGesture(plusOpen, () => setPlusOpen(false))
 
@@ -256,6 +260,16 @@ export default function App() {
     ? apps.filter((app) => runnable(app) && app.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((app) => ({ key: app.id, ...appearanceOf(app, apps), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
     : []
+  /** Re-reads the installed Apps and the development plans shown on the tasks page. */
+  const refreshTasks = useCallback(() => {
+    void refreshApps()
+    for (const app of apps) {
+      if (!app.system && appState(app) !== 'published') {
+        void conversations.forApp(app).reload().catch(showError)
+      }
+    }
+  }, [refreshApps, apps, conversations, showError])
+
   /** Opens an App's development progress: its task plan, its live state and the steps of its runs. */
   const openProgress = (app: AppInfo) => {
     setPlusOpen(false)
@@ -289,13 +303,8 @@ export default function App() {
 
   const appRows: AppsPageRow[] = installedApps.map((app) => {
     const { Icon, tone } = appearanceOf(app, apps)
-    const live = conversations.peek(app.id)
-    const workingState = live && workingLabel(live, t)
-    const status = appStatus(app, t, locale)
     return {
       id: app.id, icon: Icon, tone, name: app.name, system: app.system,
-      status: workingState ? workingState.text : status.text,
-      detail: workingState ? undefined : status.detail,
       onOpen: () => { void runApp(app, 'release') },
       onUninstall: app.system ? undefined : () => removeApp(app, 'uninstall'),
     }
@@ -355,12 +364,12 @@ export default function App() {
         matches={quickMatches} plusEntries={plusEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
-    {page === 'apps' && <AppsPage rows={appRows} onBack={() => goPage('chat')} t={t} />}
+    {page === 'apps' && <AppsPage rows={appRows} editing={appsEditing} onEditingChange={setAppsEditing} onBack={() => goPage('chat')} t={t} />}
     {page === 'tasks' && (progress && progressApp
       ? <WorkSessionPage conversation={progress} app={progressApp} locale={locale}
         waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressAppId(undefined)}
         onRun={runnable(progressApp) ? () => void runApp(progressApp) : undefined} t={t} />
-      : <TasksPage rows={taskRows} onBack={() => goPage('chat')} t={t} />)}
+      : <TasksPage rows={taskRows} onRefresh={refreshTasks} onBack={() => goPage('chat')} t={t} />)}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>
 }

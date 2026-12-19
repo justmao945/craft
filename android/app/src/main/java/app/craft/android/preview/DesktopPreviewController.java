@@ -44,7 +44,10 @@ public final class DesktopPreviewController {
         String appTitle = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
         if (!(chatWebView.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) chatWebView.getParent();
-        AppContainerView container = new AppContainerView(activity, appTitle, this::handleBack);
+        AppContainerView container = new AppContainerView(activity, appTitle, this::handleBack, () -> {
+            PreviewRenderer current = preview;
+            if (current != null) current.reload();
+        });
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

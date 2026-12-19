@@ -1,6 +1,6 @@
 /* Development progress of an App work session: the live state over the task plan, then the story. */
-.session-page { background: var(--bg); }
-.session-state { position: relative; margin: 4px 14px 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-soft); }
+.session-page { background: var(--bg); padding-top: var(--system-inset-top); }
+.session-state { position: relative; margin: 0 0 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-soft); }
 .session-state.live { border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); }
 .session-state-line { display: flex; min-height: 70px; align-items: center; gap: 12px; padding: 12px 14px; }
 .session-state-mark { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 12px; background: var(--soft); color: var(--ink-2); }
@@ -12,7 +12,7 @@
 .session-state time { flex: 0 0 auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .session-state-progress { display: block; height: 3px; background: var(--soft); }
 .session-state-progress i { display: block; height: 100%; border-radius: 0 99px 99px 0; background: var(--accent); transition: width .3s ease; }
-.session-content { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 14px 16px calc(var(--system-inset-bottom) + 28px); scrollbar-width: none; }
+.session-content { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 64px 16px calc(var(--system-inset-bottom) + 28px); scrollbar-width: none; }
 .session-content::-webkit-scrollbar { display: none; }
 .session-content .plan-card { margin-bottom: 20px; border: 0; background: var(--soft); box-shadow: none; }
 .session-content .plan-card > header { border-bottom-color: color-mix(in srgb, var(--line) 65%, transparent); padding: 12px 14px; }
