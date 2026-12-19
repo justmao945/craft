@@ -14,7 +14,6 @@ import { AppsPage } from '../components/AppsPage'
 import type { AppsPageRow } from '../components/AppsPage'
 import { TasksPage } from '../components/TasksPage'
 import type { TasksPageRow } from '../components/TasksPage'
-import { PageHeader } from '../components/PageHeader'
 import { WorkSessionPage } from '../components/WorkSessionPage'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, appState, appStatus, currentTask, runnable, workingLabel } from './appPresentation'
@@ -338,10 +337,10 @@ export default function App() {
 
   return <div className="app-shell">
     {page === 'chat' && active && <main className="screen craft-screen">
-      <PageHeader title="Craft" trailing={<>
-        <button className="page-back" aria-label={t('drawer.title')} onClick={() => goPage('apps')}><LayoutGrid size={22} /></button>
-        <button className="page-back" aria-label={t('tasks.title')} onClick={() => goPage('tasks')}><ListTodo size={22} /></button>
-      </>} />
+      <header className="chat-top">
+        <button className="round-button" aria-label={t('desktop.title')} onClick={() => goPage('apps')}><LayoutGrid size={21} /></button>
+        <button className="round-button" aria-label={t('tasks.title')} onClick={() => goPage('tasks')}><ListTodo size={21} /></button>
+      </header>
       <ConversationView active={active} apps={apps} locale={locale}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunApp={(app) => void runApp(app)} onSuggestion={startSuggestion}
@@ -362,7 +361,6 @@ export default function App() {
         waitingConfirmation={active?.confirmation !== undefined} onBack={() => setProgressAppId(undefined)}
         onRun={runnable(progressApp) ? () => void runApp(progressApp) : undefined} t={t} />
       : <TasksPage rows={taskRows} onBack={() => goPage('chat')} t={t} />)}
-
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>
 }

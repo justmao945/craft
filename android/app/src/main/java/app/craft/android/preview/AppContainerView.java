@@ -44,15 +44,19 @@ public final class AppContainerView extends FrameLayout {
         TextView titleView = new TextView(context);
         titleView.setText(title);
         titleView.setTextColor(ink);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        titleView.setGravity(Gravity.CENTER);
+        titleView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         LayoutParams titleParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        titleParams.setMarginStart(dp(HEADER_DP));
-        titleParams.setMarginEnd(dp(HEADER_DP));
+        titleParams.setMarginStart(dp(56));
+        titleParams.setMarginEnd(dp(16));
         header.addView(titleView, titleParams);
+
+        View divider = new View(context);
+        divider.setBackgroundColor(ContextCompat.getColor(context, R.color.app_shell_line));
+        header.addView(divider, new LayoutParams(LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM));
 
         ImageButton back = new ImageButton(context);
         back.setImageResource(R.drawable.app_nav_back);
@@ -64,7 +68,7 @@ public final class AppContainerView extends FrameLayout {
         back.setBackgroundResource(background.resourceId);
         back.setOnClickListener(view -> onBack.run());
         LayoutParams backParams = new LayoutParams(dp(ACTION_DP), dp(ACTION_DP), Gravity.START | Gravity.CENTER_VERTICAL);
-        backParams.setMarginStart(dp(4));
+        backParams.setMarginStart(dp(2));
         header.addView(back, backParams);
     }
 

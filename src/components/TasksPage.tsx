@@ -1,4 +1,4 @@
-import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import { AppBadge } from './AppBadge'
 import type { AppBadgeIcon } from './AppBadge'
 import { PageBack, PageHeader } from './PageHeader'
@@ -19,26 +19,33 @@ export interface TasksPageRow {
   onOpen: () => void
 }
 
-/** Development projects as a standard list page: tap a row to open its session. */
+/** Development projects as standard task cards: tap one to open its session. */
 export function TasksPage({ rows, onBack, t }: { rows: TasksPageRow[]; onBack: () => void; t: Translator }) {
   const running = rows.filter((row) => row.working).length
   return <main className="screen page-screen">
     <PageHeader title={t('tasks.title')} subtitle={running ? t('tasks.running', { count: running }) : t('tasks.quiet')}
       leading={<PageBack label={t('page.back')} onClick={onBack} />} />
     <div className="page-list">
-      {rows.map((row) => <div className="list-row" key={row.id}>
-        <button className="list-row-main" onClick={row.onOpen}>
-          <AppBadge icon={row.icon} tone={row.tone} size={40} />
-          <span className="list-row-copy">
+      {rows.map((row) => <button className="task-card" key={row.id} onClick={row.onOpen}>
+        <span className="task-card-head">
+          <AppBadge icon={row.icon} tone={row.tone} size={42} />
+          <span className="task-card-title">
             <strong>{row.name}</strong>
-            <small>{row.working && <LoaderCircle className="spin" size={11} />}{row.status}{row.progress ? ` · ${row.progress}` : ''}</small>
-            <small className="list-row-detail">{row.detail}</small>
-            {row.percent !== undefined && <span className="list-progress"><i style={{ width: `${row.percent}%` }} /></span>}
+            <small className={row.working ? 'live' : ''}>
+              {row.working ? <LoaderCircle className="spin" size={12} /> : <i className="task-dot" />}
+              {row.status}{row.progress ? ` · ${row.progress}` : ''}
+            </small>
           </span>
-          <ChevronRight size={16} />
-        </button>
-      </div>)}
-      {rows.length === 0 && <p className="list-empty">{t('tasks.empty')} {t('tasks.emptyHint')}</p>}
+          <ChevronRight size={18} />
+        </span>
+        <span className="task-card-detail">{row.detail}</span>
+        {row.percent !== undefined && <span className="task-card-progress"><i style={{ width: `${row.percent}%` }} /></span>}
+      </button>)}
+      {rows.length === 0 && <div className="page-empty">
+        <span className="page-empty-icon"><ListTodo size={26} /></span>
+        <strong>{t('tasks.empty')}</strong>
+        <p>{t('tasks.emptyHint')}</p>
+      </div>}
     </div>
   </main>
 }

@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 
-/**
- * Header of the home screen and of secondary pages: a leading control (menu or back), a centered
- * title and trailing controls. Both side columns share one width, so the title stays centered.
- */
+/** Page header: a leading back control, the title with an optional subtitle, and trailing controls. */
 export function PageHeader({ title, subtitle, leading, trailing }: {
   title: string
   subtitle?: string
@@ -12,12 +9,12 @@ export function PageHeader({ title, subtitle, leading, trailing }: {
   trailing?: ReactNode
 }) {
   return <header className="page-header">
-    <div className="page-header-side">{leading}</div>
+    {leading && <div className="page-header-leading">{leading}</div>}
     <div className="page-header-copy">
       <h1>{title}</h1>
       {subtitle && <small>{subtitle}</small>}
     </div>
-    <div className="page-header-side end">{trailing}</div>
+    {trailing && <div className="page-header-trailing">{trailing}</div>}
   </header>
 }
 

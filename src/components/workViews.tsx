@@ -1,6 +1,5 @@
 import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
 import type { AppState } from '../app/appPresentation'
 import { AppBadge } from './AppBadge'
 import type { AppBadgeIcon } from './AppBadge'
@@ -32,29 +31,6 @@ export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
       <span>{item.content}</span>
     </div>)}</div>
   </section>
-}
-
-/** One row of the drawer: an App, or the model settings. An App without a build shows its state and
- *  does nothing when tapped; removal and rollback belong to the assistant's confirmed AI tools. */
-export function WorkRow({ icon, tone, name, status, working, onOpen }: {
-  icon: AppBadgeIcon
-  tone: string
-  name: string
-  status: ReactNode
-  working?: { text: string; waiting: boolean }
-  onOpen?: () => void
-}) {
-  const body = <>
-    <AppBadge icon={icon} tone={tone} size={40} />
-    <span className="drawer-row-copy">
-      <strong>{name}</strong>
-      {working ? <Working {...working} /> : status}
-    </span>
-    {onOpen && <ChevronRight size={16} />}
-  </>
-  return onOpen
-    ? <button className="drawer-row" onClick={onOpen}>{body}</button>
-    : <div className="drawer-row">{body}</div>
 }
 
 /** A tile of the composer's plus panel, such as attaching or capturing an image. */
