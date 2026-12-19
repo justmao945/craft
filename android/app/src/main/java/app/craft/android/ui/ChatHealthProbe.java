@@ -11,9 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Proves that the resumed chat WebView still runs. A finished page load is not proof: a restored
  * WebView can finish about:blank, so an empty {@code #root} or a script that no longer answers
- * recreates the whole Capacitor bridge once. Pixels are not inspected: a resumed renderer draws
- * nothing until it has thawed, which {@link WindowCover} covers and bounds in time. A healthy
- * answer resets the guard, so later failures can recover again.
+ * recreates the whole Capacitor bridge once. A healthy answer resets the guard, so later failures
+ * can recover again.
  */
 public final class ChatHealthProbe {
     /** The activity-owned state the probe reads; all checks run against the current chat. */

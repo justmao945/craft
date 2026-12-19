@@ -4,7 +4,6 @@ import app.craft.android.schedule.AppSchedules;
 import app.craft.android.store.CraftStore;
 import app.craft.android.system.SystemAppBridge;
 import app.craft.android.system.SystemAppManifest;
-import app.craft.android.ui.FrameSignal;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -34,7 +33,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One App page, either visible in MainActivity or kept off-screen for agent debugging. */
 public final class PreviewRenderer {
@@ -50,7 +48,6 @@ public final class PreviewRenderer {
     private static final int MAX_LOGS = 500;
     private static final int SCREENSHOT_MAX_EDGE = 1280;
     private static final int SCREENSHOT_JPEG_QUALITY = 82;
-    private static final long PAINT_TIMEOUT_MS = 2_500L;
 
     public final Context context;
     private final CraftStore store;
@@ -189,17 +186,6 @@ public final class PreviewRenderer {
         webView.evaluateJavascript(
                 "(typeof window.craftSystemBack === 'function' && window.craftSystemBack()) ? true : false",
                 value -> callback.onResult("true".equals(value) ? "true" : "false"));
-    }
-
-    /** Runs `painted` on the UI thread once this page has committed its first frame after loading,
-     *  or when it has taken too long. The container stays unseen until then. */
-    public void awaitPainted(Runnable painted) {
-        AtomicBoolean once = new AtomicBoolean();
-        Runnable done = () -> {
-            if (once.compareAndSet(false, true)) painted.run();
-        };
-        mainHandler.postDelayed(done, PAINT_TIMEOUT_MS);
-        whenReady(() -> FrameSignal.await(webView, PAINT_TIMEOUT_MS, done));
     }
 
     /** UI-thread JS evaluation; queued until the page and its first frame are ready. */

@@ -269,7 +269,7 @@ export class Conversation {
   requestConfirmation(action: string, kind: ConfirmationKind): Promise<boolean> {
     const { promise, resolve } = Promise.withResolvers<boolean>()
     // The choice is in this conversation; a preview left on top would hide it.
-    void preview.closePreview('chat').catch(() => {})
+    void preview.closePreview().catch(() => {})
     this.confirmation = { action, kind, resolve }
     this.emit()
     return promise

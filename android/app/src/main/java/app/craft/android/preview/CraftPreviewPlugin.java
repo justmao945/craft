@@ -280,35 +280,11 @@ public class CraftPreviewPlugin extends Plugin {
 
     @PluginMethod
     public void closePreview(PluginCall call) {
-        boolean toChat = "chat".equals(call.getString("reveal"));
         getBridge().executeOnMainThread(() -> {
             destroyBackground();
             MainActivity activity = MainActivity.peek();
             if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
-                activity.closeVisiblePreview(toChat);
-            }
-            call.resolve(new JSObject().put("ok", true));
-        });
-    }
-
-    @PluginMethod
-    public void resumePreview(PluginCall call) {
-        getBridge().executeOnMainThread(() -> {
-            MainActivity activity = MainActivity.peek();
-            if (activity == null || !activity.resumeVisiblePreview()) {
-                call.reject("No background App preview");
-                return;
-            }
-            call.resolve(new JSObject().put("ok", true));
-        });
-    }
-
-    @PluginMethod
-    public void hidePreview(PluginCall call) {
-        getBridge().executeOnMainThread(() -> {
-            MainActivity activity = MainActivity.peek();
-            if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
-                activity.hideVisiblePreview();
+                activity.closeVisiblePreview();
             }
             call.resolve(new JSObject().put("ok", true));
         });

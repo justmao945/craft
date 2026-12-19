@@ -150,9 +150,7 @@ export interface Inspection {
 export interface CraftPreviewPlugin {
   openDraft(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
   openRelease(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
-  closePreview(options?: { reveal?: 'chat' | 'desktop' }): Promise<{ ok: boolean }>
-  resumePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
-  hidePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
+  closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
   inspect(options?: Record<string, never>): Promise<Inspection>
@@ -167,7 +165,6 @@ export const bridge = {
   preview: registerPlugin<CraftPreviewPlugin>('CraftPreview'),
   foreground: registerPlugin<CraftForegroundPlugin>('CraftForeground'),
 }
-export const systemBars = registerPlugin<{ setLightIcons(options: { value: boolean | null }): Promise<void> }>('CraftSystemBars')
 
 /** The page's hold on background execution; see CraftForegroundPlugin. */
 export const foreground = {
@@ -415,14 +412,8 @@ export const preview = {
   async openRelease(appId: string, title: string, background = false): Promise<void> {
     await bridge.preview.openRelease({ appId, title, background })
   },
-  async closePreview(reveal: 'chat' | 'desktop' = 'desktop'): Promise<void> {
-    await bridge.preview.closePreview({ reveal })
-  },
-  async resumePreview(): Promise<void> {
-    await bridge.preview.resumePreview({})
-  },
-  async hidePreview(): Promise<void> {
-    await bridge.preview.hidePreview({})
+  async closePreview(): Promise<void> {
+    await bridge.preview.closePreview({})
   },
   async closeBackground(): Promise<void> {
     await bridge.preview.closeBackgroundPreview({})

@@ -2,7 +2,8 @@ import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-reac
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { AppState } from '../app/appPresentation'
-import type { AppGlyphIcon } from './AppGlyph'
+import { AppBadge } from './AppBadge'
+import type { AppBadgeIcon } from './AppBadge'
 import type { Translator } from '../shared/i18n'
 import type { TodoItem } from '../shared/types'
 
@@ -35,8 +36,8 @@ export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
 
 /** One row of the drawer: an App, or the model settings. An App without a build shows its state and
  *  does nothing when tapped; removal and rollback belong to the assistant's confirmed AI tools. */
-export function WorkRow({ icon: Icon, tone, name, status, working, onOpen }: {
-  icon: AppGlyphIcon
+export function WorkRow({ icon, tone, name, status, working, onOpen }: {
+  icon: AppBadgeIcon
   tone: string
   name: string
   status: ReactNode
@@ -44,7 +45,7 @@ export function WorkRow({ icon: Icon, tone, name, status, working, onOpen }: {
   onOpen?: () => void
 }) {
   const body = <>
-    <span className={`drawer-icon tone-${tone}`}><Icon size={21} /></span>
+    <AppBadge icon={icon} tone={tone} size={40} />
     <span className="drawer-row-copy">
       <strong>{name}</strong>
       {working ? <Working {...working} /> : status}
@@ -71,8 +72,8 @@ export function ActionGrid({ entries, onPick }: { entries: ActionEntry[]; onPick
 
 /** An App the assistant opened or started, kept in the conversation as a card: its state and date,
  *  and what a tap opens, a run or the App's development progress. */
-export function WorkCard({ icon: Icon, tone, name, status, working, onOpen }: {
-  icon: AppGlyphIcon
+export function WorkCard({ icon, tone, name, status, working, onOpen }: {
+  icon: AppBadgeIcon
   tone: string
   name: string
   status: { state: AppState; text: string; detail: string }
@@ -80,7 +81,7 @@ export function WorkCard({ icon: Icon, tone, name, status, working, onOpen }: {
   onOpen?: () => void
 }) {
   const body = <>
-    <span className={`work-card-icon tone-${tone}`}><Icon size={20} /></span>
+    <AppBadge icon={icon} tone={tone} size={40} />
     <span className="work-card-copy">
       <strong>{name}</strong>
       {working ? <Working {...working} /> : <StatusLine {...status} />}

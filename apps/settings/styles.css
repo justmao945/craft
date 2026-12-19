@@ -6,7 +6,7 @@
   --set-bg: #f4f5f8;
   --set-ink: #171923;
   --set-muted: rgba(23, 25, 35, .56);
-  --set-surface: linear-gradient(180deg, rgba(255, 255, 255, .90), rgba(244, 246, 251, .94));
+  --set-surface: #ffffff;
   --set-line: rgba(18, 22, 36, .09);
   --set-card-shadow: 0 16px 38px rgba(24, 34, 64, .10), inset 0 1px 0 rgba(255, 255, 255, .85);
   --set-row-divider: rgba(18, 22, 36, .08);
@@ -41,7 +41,7 @@
     --set-bg: #0f1117;
     --set-ink: #f6f7fb;
     --set-muted: rgba(235, 238, 248, .58);
-    --set-surface: linear-gradient(180deg, rgba(40, 45, 62, .78), rgba(23, 27, 39, .84));
+    --set-surface: #1b1e28;
     --set-line: rgba(255, 255, 255, .10);
     --set-card-shadow: 0 16px 38px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .07);
     --set-row-divider: rgba(255, 255, 255, .08);
@@ -118,7 +118,6 @@ button { -webkit-tap-highlight-color: transparent; }
   border-radius: 24px;
   background: var(--set-surface);
   box-shadow: var(--set-card-shadow);
-  backdrop-filter: blur(26px) saturate(1.12);
 }
 .set-menu { padding: 6px; }
 .set-row {

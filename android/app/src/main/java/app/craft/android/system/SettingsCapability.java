@@ -2,9 +2,6 @@ package app.craft.android.system;
 
 import app.craft.android.store.CraftStore;
 
-import android.util.Base64;
-
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Settings host capability, dispatched only for the Settings system App. */
@@ -15,7 +12,6 @@ final class SettingsCapability {
     static String invoke(SystemAppBridge bridge, String action, String payload) throws Exception {
         if ("settings:data".equals(action)) return data(bridge.store());
         if ("settings:saveConfig".equals(action)) return saveConfig(bridge, new JSONObject(payload));
-        if ("settings:saveWallpaper".equals(action)) return saveWallpaper(bridge, payload);
         throw new IllegalArgumentException("Unknown settings action: " + action);
     }
 
@@ -25,32 +21,6 @@ final class SettingsCapability {
         out.put("apiKey", config.optString("apiKey", ""));
         out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
         out.put("compactionPercent", config.optInt("compactionPercent", 50));
-        String raw = store.getAppSetting("wallpaper.v1");
-        JSONArray wallpapers = new JSONArray();
-        String[] files = store.context().getAssets().list("public/wallpapers");
-        if (files != null) {
-            java.util.Arrays.sort(files);
-            for (String file : files) {
-                if (!file.endsWith("-thumb.webp")) continue;
-                String id = file.substring(0, file.length() - "-thumb.webp".length());
-                byte[] bytes = SystemAppManifest.readAssetBytes(store.context(), "public/wallpapers/" + file);
-                JSONObject thumb = new JSONObject();
-                thumb.put("id", id);
-                thumb.put("thumb", "data:image/webp;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP));
-                wallpapers.put(thumb);
-            }
-        }
-        out.put("wallpapers", wallpapers);
-        if (raw != null && !raw.isEmpty()) {
-            out.put("wallpaper", new JSONObject(raw));
-        } else {
-            JSONObject wallpaper = new JSONObject();
-            wallpaper.put("unified", true);
-            wallpaper.put("desktop", "starlight");
-            wallpaper.put("chat", "starlight");
-            wallpaper.put("tasks", "starlight");
-            out.put("wallpaper", wallpaper);
-        }
         return out.toString();
     }
 
@@ -68,13 +38,6 @@ final class SettingsCapability {
         current.put("compactionPercent", compaction);
         String json = current.toString();
         bridge.emit("settings:config", json);
-        return "";
-    }
-
-    private static String saveWallpaper(SystemAppBridge bridge, String payload) throws Exception {
-        new JSONObject(payload);
-        bridge.store().setAppSetting("wallpaper.v1", payload);
-        bridge.emit("settings:wallpaper", payload);
         return "";
     }
 }

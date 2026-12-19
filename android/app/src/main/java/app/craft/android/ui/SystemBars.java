@@ -123,14 +123,6 @@ public final class SystemBars {
                 null);
     }
 
-    /** Page-chosen icon colour for the wallpaper on screen; null follows the system theme. */
-    private static Boolean lightIconsOverride = null;
-
-    public static void setLightIcons(Activity activity, Boolean lightIcons) {
-        lightIconsOverride = lightIcons;
-        applyIconAppearance(activity);
-    }
-
     /** A third-party preview owns the bars while it is visible, so it keeps the system theme.
      *  The preview is inset below the status bar, so the window background fills the strip above
      *  it; it must follow the current theme too, including after a configuration change. */
@@ -158,8 +150,7 @@ public final class SystemBars {
         window.setNavigationBarColor(Color.TRANSPARENT);
     }
     private static void applyIconAppearance(Activity activity) {
-        applyIconFlags(activity, lightIconsOverride != null ? lightIconsOverride
-                : !activity.getResources().getBoolean(R.bool.light_system_bar_icons));
+        applyIconFlags(activity, !activity.getResources().getBoolean(R.bool.light_system_bar_icons));
     }
 
     private static void applyIconFlags(Activity activity, boolean lightIcons) {

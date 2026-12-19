@@ -2,7 +2,6 @@
 <resources>
     <string name="title_activity_main">Craft</string>
     <string name="app_nav_back">后退</string>
-    <string name="app_nav_exit">退出到桌面</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>
     <string name="agent_stop">停止</string>
