@@ -1,17 +1,16 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { appStore, preview } from '../platform/native'
-import { installStoreWork, refreshStoreWorks } from '../catalog/store'
 import type { AgentConfig } from '../shared/types'
+import { isChatWallpaper } from './chatWallpapers'
+import type { ChatWallpaper } from './chatWallpapers'
 
 interface SystemActionHost {
   setConfig: Dispatch<SetStateAction<AgentConfig>>
-  refreshApps: () => Promise<void>
-  showError: (error: unknown) => void
+  setWallpaper: (wallpaper: ChatWallpaper) => void
 }
 
 /** Host-side effects of system App actions. A system App never calls host APIs directly; it emits
  *  one typed action through its manifest-gated native capability, and this adapter applies it. */
-export function listenForSystemActions({ setConfig, refreshApps, showError }: SystemActionHost): () => void {
+export function listenForSystemActions({ setConfig, setWallpaper }: SystemActionHost): () => void {
   const onAction = (event: Event) => {
     const detail = (event as CustomEvent<{ action?: string; payload?: unknown }>).detail
     if (!detail?.action) return
@@ -23,24 +22,8 @@ export function listenForSystemActions({ setConfig, refreshApps, showError }: Sy
         reasoningEffort: next.reasoningEffort ?? previous.reasoningEffort,
         compactionPercent: typeof next.compactionPercent === 'number' ? next.compactionPercent : previous.compactionPercent,
       }))
-    } else if (detail.action === 'store:select' && typeof detail.payload === 'string') {
-      const storeId = detail.payload
-      void (async () => {
-        try {
-          const installed = (await appStore.listApps()).find((app) => app.storeId === storeId && app.releaseSnapshotId)
-          if (installed) {
-            await preview.openRelease(installed.id, installed.name)
-            return
-          }
-          const work = (await refreshStoreWorks()).find((item) => item.id === storeId)
-          if (!work) return
-          const app = await installStoreWork(work)
-          await refreshApps()
-          await preview.openRelease(app.id, app.name)
-        } catch (error) {
-          showError(error)
-        }
-      })()
+    } else if (detail.action === 'settings:wallpaper' && isChatWallpaper(detail.payload)) {
+      setWallpaper(detail.payload)
     }
   }
   window.addEventListener('craft:system-action', onAction)

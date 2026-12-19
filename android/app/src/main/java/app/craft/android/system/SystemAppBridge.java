@@ -28,8 +28,8 @@ public final class SystemAppBridge {
             throw new SecurityException("CraftSystem capability denied: " + capability);
         }
         String body = payload == null ? "" : payload;
-        if ("store".equals(capability)) return StoreCapability.invoke(this, action, body);
         if ("settings".equals(capability)) return SettingsCapability.invoke(this, action, body);
+        if ("development".equals(capability)) return DevelopmentCapability.invoke(this, action, body);
         throw new IllegalArgumentException("Unknown capability: " + capability);
     }
 

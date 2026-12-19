@@ -1,8 +1,8 @@
-# Square work contract (Craft)
+# Craft App contract
 
 ## Goal
-Author ONE finished App ("work") that ships inside Craft's Square. Users tap it to run it
-as-is, or build on it with the coding agent. It must be a polished, complete, real app — not a demo stub.
+Author ONE finished App module that ships preinstalled inside Craft. It must be a polished,
+complete, real app, not a demo stub.
 
 ## Files (create only these; never touch anything else in the repo)
 ```
@@ -10,9 +10,8 @@ apps/<id>/main.tsx      entry; must contain `import './styles.css'`
 apps/<id>/styles.css    all styles
 apps/<id>/*.ts(x)       optional extra modules (data, helpers) in the same folder
 ```
-No files outside `apps/<id>/`, plus the work's own entry in `catalog.json`
-(id, icon, tone, category, author, localized name/description, releases). A App's directory is
-its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.css`.
+A preinstalled App also has `apps/<id>/app.json` with its localized name and `"system": true`.
+Keep its entry `main.tsx`, flat sources and styles in `styles.css`.
 
 ## Runtime (fixed by the host — violating any rule fails the build or the app)
 - Entry ends with `createRoot(document.getElementById('root')!).render(<App />)`.
@@ -32,7 +31,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 - React 19 + TypeScript. `tsc` enforces `noUnusedLocals` and `noUnusedParameters`.
 - Host page: `<div id="root"></div>`, base CSS `html,body{margin:0;min-height:100%}` and
   `#root{min-height:100vh}`. Every App runs inside the host's system container: a native Header owns
-  the centered App title, Back and Exit to desktop, and the content is already clear of system bars.
+  the centered App title, Back and Exit, and the content is already clear of system bars.
   Never add an App-level title bar, Back/Home control or safe-area padding. Internal views register
   `window.craftSystemBack = () => boolean`: handle the inner Back and return true, or return false
   at the App root; clean it up on unmount. Viewport meta is
@@ -58,7 +57,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 - Code: small focused components, no dead code, no TODOs, no console logging. ~150–300 lines of
   TSX is the target — tight, readable, no over-abstraction.
 
-## Design language (identical across the six works)
+## Design language (identical across Apps)
 - Font: `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Roboto, sans-serif`
 - Radii: 16px cards, 12px inputs/buttons, 999px pills. Card = surface + 1px border + shadow
   `0 2px 8px rgba(0,0,0,.04)` (light) / none (dark).
@@ -69,11 +68,11 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 - Inline SVG icons: 20px, stroke 1.8, round caps/joins, `aria-hidden="true"`.
 
 ## Verification — run at the END, then fix and re-verify until clean
-1. Type-check and build in THIS repository (your own folder must be clean):
+1. Type-check in THIS repository, then precompile every App from the repository root:
    ```
-   npm ci && npm run check
+   npm ci && npm run typecheck
+   cd .. && npm run build
    ```
-   `check` runs `tsc` and verifies every App bundles cleanly.
 2. Verify on the Android emulator with the Craft app (there is NO browser preview or dev server; never use a browser):
    ```
    cd /home/just/Projects/craft
@@ -82,8 +81,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
    $ANDROID_SDK_ROOT/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    $ANDROID_SDK_ROOT/platform-tools/adb shell am start -n app.craft.android/.MainActivity
    ```
-   In the assistant, ask `Install <work> and open it` (the emulator must have a model API key); the
-   assistant uses `square install` and `app open`. After installation, the drawer row also runs it. Drive every flow with real input
+   Open the preinstalled App from the chat's Apps and tools panel. Drive every flow with real input
    (`adb shell input tap|text|keyevent`; `input text` is ASCII only, use `%s` for spaces) and
    read screenshots with `adb exec-out screencap -p > /tmp/<id>-1.png`. Reload by closing and
    running the work again to prove persistence; check `Documents/Craft/<app-id>/` storage when
@@ -95,8 +93,7 @@ its workspace on device too: entry `main.tsx`, flat sources, styles in `styles.c
 3. Done = step 1 prints clean and every feature of the task works on the emulator in both languages and both themes.
 
 ## Non-goals
-- Do not modify anything outside `apps/<id>/` and your `catalog.json` entry (no
-  configs, scripts, package.json, other works, `craft-sdk.d.ts`). Do not change other works'
-  sources.
+- Do not modify anything outside `apps/<id>/` (no configs, package.json, other Apps or
+  `craft-sdk.d.ts`). Do not change other Apps' sources.
 - No tests, README or changelog. No placeholder content presented as real data: sample data may
   only be shown when the user has none (e.g. a built-in word list), never fake user records.

@@ -37,30 +37,12 @@ public final class AppBridge {
             return;
         }
         try {
-            CraftStore.AppInfo app = store.createApp(name, call.getString("storeId"));
+            CraftStore.AppInfo app = store.createApp(name);
             JSObject ret = new JSObject();
             ret.put("app", AppBridgeSupport.appJson(app));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not create app: " + e.getMessage(), e);
-        }
-    }
-
-    static void installStoreWork(CraftStore store, PluginCall call) {
-        String storeId = AppBridgeSupport.requiredString(call, "storeId", "storeId");
-        String name = AppBridgeSupport.requiredString(call, "name", "name");
-        String js = call.getString("js");
-        String css = call.getString("css");
-        JSONObject files = call.getObject("files");
-        if (storeId == null || name == null || js == null || css == null || files == null) {
-            if (storeId != null && name != null) call.reject("files, js and css are required");
-            return;
-        }
-        try {
-            CraftStore.AppInfo app = store.installStoreWork(storeId, name, files, js, css, call.getString("message", ""));
-            call.resolve(new JSObject().put("app", AppBridgeSupport.appJson(app)));
-        } catch (Exception e) {
-            call.reject("Could not install App Store work: " + e.getMessage(), e);
         }
     }
 
@@ -284,17 +266,6 @@ public final class AppBridge {
             call.resolve(new JSObject().put("ok", true));
         } catch (Exception e) {
             call.reject("Could not delete workspace: " + e.getMessage(), e);
-        }
-    }
-
-    static void restoreStoreWorkspace(CraftStore store, PluginCall call) {
-        String appId = AppBridgeSupport.requiredString(call, "appId", "appId");
-        if (appId == null) return;
-        try {
-            CraftStore.AppInfo app = store.restoreStoreWorkspace(appId, call.getObject("files"), call.getString("message", ""));
-            call.resolve(new JSObject().put("app", AppBridgeSupport.appJson(app)));
-        } catch (Exception e) {
-            call.reject("Could not restore workspace: " + e.getMessage(), e);
         }
     }
 }

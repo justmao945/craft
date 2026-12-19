@@ -100,7 +100,6 @@
 .tone-yellow { --tone-bg: #f8f1d8; --tone-ink: #8f6f17; }
 .tone-cyan { --tone-bg: #dff1f3; --tone-ink: #257d87; }
 .tone-accent { --tone-bg: var(--accent-soft); --tone-ink: var(--accent-ink); }
-.tone-store { --tone-bg: #e3f0fd; --tone-ink: #1565c0; }
 .tone-settings { --tone-bg: #eaecef; --tone-ink: #4a4d57; }
 @media (prefers-color-scheme: dark) {
   .tone-mint { --tone-bg: #1d3228; --tone-ink: #7fd3a1; }
@@ -110,7 +109,6 @@
   .tone-yellow { --tone-bg: #352f1a; --tone-ink: #e6c667; }
   .tone-cyan { --tone-bg: #193237; --tone-ink: #79d0d6; }
   .tone-accent { --tone-bg: #28264e; --tone-ink: #b8b4ff; }
-  .tone-store { --tone-bg: #16304d; --tone-ink: #8bc2ff; }
   .tone-settings { --tone-bg: #272a33; --tone-ink: #b9bcc7; }
 }
 
@@ -127,11 +125,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .app-shell { position: relative; display: flex; width: 100%; max-width: 720px; height: 100dvh; margin: 0 auto; flex-direction: column; overflow: hidden; background: var(--bg); }
 .screen { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; background: var(--bg); }
 .craft-screen { padding-top: var(--system-inset-top); }
-
-/* Chat top: one round button on each side opening the desktop and development pages. */
-.chat-top { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: calc(var(--system-inset-top) + 10px) 16px 0; pointer-events: none; }
-.round-button { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2); padding: 0; box-shadow: var(--shadow-float); pointer-events: auto; }
-.round-button:active { background: var(--soft); }
+.craft-screen.wallpaper-mist { background: linear-gradient(155deg, #edf4ff 0%, #f8f4ff 52%, #edf8f4 100%); }
+.craft-screen.wallpaper-sunset { background: linear-gradient(155deg, #fff0e6 0%, #f8edf8 50%, #edf0ff 100%); }
+.craft-screen.wallpaper-forest { background: linear-gradient(155deg, #eaf6ee 0%, #f4f6e8 52%, #e8f2f5 100%); }
+@media (prefers-color-scheme: dark) {
+  .craft-screen.wallpaper-mist { background: linear-gradient(155deg, #141b2b 0%, #211b30 52%, #12231e 100%); }
+  .craft-screen.wallpaper-sunset { background: linear-gradient(155deg, #2b191c 0%, #241a2c 50%, #171c2d 100%); }
+  .craft-screen.wallpaper-forest { background: linear-gradient(155deg, #12231c 0%, #20251a 52%, #132126 100%); }
+}
 
 .craft-mark { display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
 .craft-mark.normal { width: 32px; height: 32px; }
@@ -140,61 +141,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .craft-mark.small svg { width: 13px; height: 13px; }
 .craft-mark.large { width: 64px; height: 64px; border-radius: 20px; box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 28%, transparent); }
 .craft-mark.large svg { width: 32px; height: 32px; }
-/* WeChat mini-program style navigation: a centered plain title and a floating capsule at the top
- * right with the More menu and the Exit button; content scrolls underneath, below the status bar. */
-.page-header { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; justify-content: center; padding: calc(var(--system-inset-top) + 10px) 14px 0; pointer-events: none; }
-.page-header-copy { display: grid; max-width: calc(100% - 130px); justify-items: center; gap: 1px; text-align: center; pointer-events: auto; }
-.page-header-copy h1 { max-width: 100%; margin: 0; overflow: hidden; font-size: 16px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.page-header-copy small { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.capsule-nav { position: absolute; z-index: 22; top: calc(var(--system-inset-top) + 10px); right: 14px; display: flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-float); pointer-events: auto; }
-.capsule-nav button { display: grid; width: 42px; height: 30px; place-items: center; border: 0; background: transparent; color: var(--ink-2); padding: 0; }
-.capsule-nav button:active { background: var(--soft); }
-.capsule-menu { border-radius: 999px 0 0 999px; }
-.capsule-exit { border-radius: 0 999px 999px 0; }
-.capsule-divider { width: 1px; height: 16px; background: var(--line); }
-.capsule-backdrop { position: fixed; z-index: 21; inset: 0; border: 0; background: transparent; padding: 0; cursor: default; pointer-events: auto; }
-.capsule-dropdown { position: absolute; z-index: 23; top: calc(var(--system-inset-top) + 50px); right: 14px; display: grid; min-width: 148px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 4px; box-shadow: var(--shadow-float); pointer-events: auto; }
-.capsule-dropdown button { border: 0; border-radius: 10px; background: transparent; padding: 10px 12px; color: var(--ink); font-size: 14px; text-align: left; white-space: nowrap; }
-.capsule-dropdown button:active { background: var(--soft); }
-
 /* App badge: a tinted rounded tile with a Lucide icon or the App's initial. */
 .app-badge { display: inline-grid; flex: 0 0 auto; place-items: center; background: var(--tone-bg); color: var(--tone-ink); }
 .app-badge-letter { font-weight: 700; line-height: 1; }
 
-/* List pages: grouped App rows and task cards on the page background. */
-.page-screen { background: var(--bg); padding-top: var(--system-inset-top); }
-.page-list { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 64px 0 20px; }
-
-/* Desktop: a phone-style home grid of four icon columns; edit mode shows remove badges. */
-.home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 4px; padding: 0 10px 28px; }
-.home-app { position: relative; display: grid; justify-items: center; }
-.home-app-main { display: grid; width: 100%; justify-items: center; gap: 7px; border: 0; border-radius: 16px; background: transparent; padding: 0; }
-.home-app-main:active:not([aria-disabled='true']) .app-badge { opacity: .78; }
-.home-app-name { width: 100%; overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
-.home-app-remove { position: absolute; z-index: 1; top: -6px; left: calc(50% + 10px); display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--danger); padding: 0; box-shadow: var(--shadow-soft); }
-.home-app-remove:active { background: var(--danger-soft); }
-
-.task-card { display: grid; gap: 10px; margin: 0 12px 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px; text-align: left; box-shadow: var(--shadow-soft); }
-.task-card:active { background: var(--soft); }
-.task-card-head { display: flex; align-items: center; gap: 12px; }
-.task-card-title { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.task-card-title strong { overflow: hidden; font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-.task-card-title small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.task-card-title small.live { color: var(--accent-ink); font-weight: 600; }
-.task-dot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--line-strong); }
-.task-card-head > svg { flex: 0 0 auto; color: var(--ink-3); }
-.task-card-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
-.task-card-progress { display: block; height: 4px; overflow: hidden; border-radius: 999px; background: var(--soft); }
-.task-card-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
-
-.page-empty { display: grid; justify-items: center; gap: 8px; margin: 48px 24px; color: var(--muted); text-align: center; }
-.page-empty-icon { display: grid; width: 56px; height: 56px; place-items: center; border-radius: 18px; background: var(--soft); color: var(--ink-3); }
-.page-empty strong { color: var(--ink); font-size: 15px; font-weight: 600; }
-.page-empty p { max-width: 280px; margin: 0; font-size: 13px; line-height: 1.6; }
-
 /* Chat: centered welcome with suggestion cards, plain assistant text and accent user bubbles. */
 .conversation-wrap { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; }
-.conversation { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 64px 18px calc(var(--system-inset-bottom) + 96px); }
+.conversation { min-height: 0; flex: 1; overflow-y: auto; overflow-anchor: none; padding: 24px 18px calc(var(--system-inset-bottom) + 96px); }
 .welcome-conversation { display: flex; }
 .welcome { width: 100%; max-width: 430px; margin: auto; padding: 12px 0 16px; text-align: center; }
 .welcome > .craft-mark { margin-bottom: 16px; }
@@ -306,12 +259,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .composer-plus.active { background: var(--accent-soft); color: var(--accent-ink); }
 .composer-plus.recording { background: var(--danger-soft); color: var(--danger); }
 .plus-dismiss { position: fixed; z-index: 34; inset: 0; border: 0; background: var(--scrim); cursor: default; }
-.plus-panel { position: relative; z-index: 35; display: grid; gap: 14px; max-height: min(44dvh, 320px); overflow-y: auto; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px 10px; box-shadow: var(--shadow-float); }
+.plus-panel { position: relative; z-index: 35; display: grid; gap: 16px; max-height: min(64dvh, 520px); overflow-y: auto; overscroll-behavior: contain; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 14px 10px; box-shadow: var(--shadow-float); }
 .action-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
 .action-item { display: grid; min-width: 0; justify-items: center; gap: 7px; border: 0; border-radius: 12px; background: transparent; padding: 8px 2px 7px; }
 .action-item:active { background: var(--soft); }
 .action-item-icon { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 14px; background: var(--tone-bg); color: var(--tone-ink); }
 .action-item > span:last-child { max-width: 100%; overflow: hidden; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.plus-app-section { min-width: 0; }
+.plus-app-section h3 { margin: 0 4px 7px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.4; }
+.plus-app-row { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; padding: 0 2px 2px; scrollbar-width: none; }
+.plus-app-row::-webkit-scrollbar { display: none; }
+.plus-app { display: grid; min-width: 0; flex: 0 0 64px; justify-items: center; gap: 7px; border: 0; border-radius: 12px; background: transparent; padding: 6px 2px; }
+.plus-app:active { background: var(--soft); }
+.plus-app > span:last-child { width: 100%; overflow: hidden; font-size: 11.5px; font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .match-list { display: grid; gap: 2px; margin: 0 2px 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-float); }
 .match { display: flex; width: 100%; min-height: 52px; align-items: center; gap: 11px; border: 0; background: transparent; padding: 7px 12px; text-align: left; }
 .match + .match { border-top: 1px solid var(--line); }
@@ -336,14 +296,6 @@ button.work-card:active { background: var(--soft); }
 .row-working svg, .row-working i { flex: 0 0 auto; }
 .row-working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-.dialog-layer { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 24px; }
-.dialog-backdrop { position: absolute; inset: 0; border: 0; background: var(--scrim); padding: 0; }
-.dialog { position: relative; z-index: 1; width: min(320px, 100%); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); padding: 18px; box-shadow: var(--shadow-float); }
-.dialog strong { font-size: 16px; font-weight: 650; }
-.dialog p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.dialog-actions button { border: 0; border-radius: 10px; background: transparent; padding: 9px 14px; color: var(--accent-ink); font-size: 14px; font-weight: 600; }
-.dialog-actions .danger { background: var(--danger-soft); color: var(--danger); }
 .toast { position: fixed; z-index: 70; bottom: calc(var(--system-inset-bottom) + 64px); left: 50%; display: flex; width: max-content; max-width: calc(100vw - 32px); align-items: center; justify-content: center; gap: 7px; border-radius: 999px; background: var(--toast-bg); padding: 10px 16px; color: var(--toast-ink); font-size: 12.5px; text-align: center; transform: translateX(-50%); }
 .toast svg { flex: 0 0 auto; }
 

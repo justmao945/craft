@@ -10,7 +10,7 @@ export async function executeAppTool(args: ToolArguments, hooks: AgentHooks, sel
   switch (stringArgument(args, 'action')) {
     case 'list': {
       const apps = await appStore.listApps()
-      return { apps: apps.map((app) => ({ id: app.id, name: app.name, storeId: app.storeId, project: app.hasWorkspace, status: buildStatus(app) })) }
+      return { apps: apps.map((app) => ({ id: app.id, name: app.name, project: app.hasWorkspace, status: buildStatus(app) })) }
     }
     case 'create': {
       const app = await appStore.createApp(stringArgument(args, 'name').trim())

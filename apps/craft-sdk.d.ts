@@ -40,4 +40,46 @@ declare module '@craft/sdk' {
     /** The user's scheduled tasks and the device clock; the first-party schedules App only. */
     list(): Promise<{ now: number; tasks: ScheduleTask[] }>
   }
+
+  export type ChatWallpaper = 'default' | 'mist' | 'sunset' | 'forest'
+  export interface ModelSettings {
+    apiKey: string
+    reasoningEffort: 'none' | 'low' | 'high' | 'max'
+    compactionPercent: number
+  }
+  export interface SettingsData extends ModelSettings {
+    wallpaper: ChatWallpaper
+  }
+
+  /** Manifest-gated Settings API. No App handles native action names or bridge objects. */
+  export const settings: {
+    get(): SettingsData
+    saveConfig(config: ModelSettings): void
+    setChatWallpaper(wallpaper: ChatWallpaper): void
+  }
+
+  export interface DevelopmentTodo {
+    id: string
+    content: string
+    status: 'pending' | 'in_progress' | 'completed'
+  }
+  export interface DevelopmentProject {
+    id: string
+    name: string
+    state: 'running' | 'queued' | 'idle'
+    queued: number
+    latestAction: string
+    /** Latest model prose only, already capped by the host; never reasoning or tool history. */
+    output: string
+    todos: DevelopmentTodo[]
+  }
+  export interface DevelopmentSnapshot {
+    generatedAt?: number
+    projects: DevelopmentProject[]
+  }
+
+  /** Process-memory Development App feed, refreshed by the host while work sessions run. */
+  export const development: {
+    snapshot(): DevelopmentSnapshot
+  }
 }

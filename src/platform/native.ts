@@ -90,7 +90,6 @@ export interface CraftStorePlugin {
   createApp(options: { name: string }): Promise<{ app: AppInfo }>
   uninstallApp(options: { appId: string }): Promise<{ ok: boolean }>
   deleteWorkspace(options: { appId: string }): Promise<{ ok: boolean }>
-  restoreStoreWorkspace(options: { appId: string; files: Record<string, string>; message: string }): Promise<{ app: AppInfo }>
   getWorkspace(options: { appId: string }): Promise<Workspace>
   listFiles(options: { appId: string }): Promise<{ files: string[] }>
   readFile(options: { appId: string; path: string }): Promise<{ content: string }>
@@ -100,7 +99,6 @@ export interface CraftStorePlugin {
   saveBuild(options: { appId: string; snapshotId?: string; js: string; css: string; draft: boolean }): Promise<{ buildId: string }>
   publish(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo }>
   rollback(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo; snapshot: Snapshot }>
-  installStoreWork(options: { storeId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<{ app: AppInfo }>
   appendConversationEvent(options: ConversationEventInput): Promise<{ seq: number }>
   getConversationPage(options: { beforeSeq?: number; limit: number }): Promise<ConversationPage>
   getModelContext(options: Record<string, never>): Promise<{ snapshot: string; lastSeq: number; tail: string[] }>
@@ -123,6 +121,7 @@ export interface CraftStorePlugin {
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   getAgentConfig(): Promise<AgentConfig>
+  setDevelopmentSnapshot(options: { json: string }): Promise<{ ok: boolean }>
   createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string; health: string }>
   listScheduledTasks(): Promise<{ tasks: string; health: string; recent: string }>
   cancelScheduledTask(options: { id: string }): Promise<{ ok: boolean }>
@@ -209,6 +208,13 @@ export const appSettings = {
   },
 }
 
+/** Process-memory feed for the preinstalled Development App; no conversation history is copied. */
+export const developmentFeed = {
+  async publish(snapshot: unknown): Promise<void> {
+    await bridge.store.setDevelopmentSnapshot({ json: JSON.stringify(snapshot) })
+  },
+}
+
 /** app.json of a new App workspace: entry and permissions the runtime relies on. */
 export function appManifest(app: AppInfo): string {
   return JSON.stringify({ id: app.id, name: app.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
@@ -257,11 +263,6 @@ export const appStore = {
     return (await bridge.store.createApp({ name })).app
   },
 
-  /** Creates an App from an App Store work: its sources, a release build and the first published snapshot. */
-  async installStoreWork(work: { storeId: string; name: string; files: Record<string, string>; js: string; css: string; message: string }): Promise<AppInfo> {
-    return (await bridge.store.installStoreWork(work)).app
-  },
-
   /** Uninstalls the release only; the development workspace survives and can be republished. */
   async uninstallApp(appId: string): Promise<void> {
     await bridge.store.uninstallApp({ appId })
@@ -270,11 +271,6 @@ export const appStore = {
   /** Deletes the development project only; an installed release keeps running without its sources. */
   async deleteWorkspace(appId: string): Promise<void> {
     await bridge.store.deleteWorkspace({ appId })
-  },
-
-  /** Recreates an App Store App's deleted sources from the bundled catalog; the release is untouched. */
-  async restoreStoreWorkspace(appId: string, files: Record<string, string>, message: string): Promise<AppInfo> {
-    return (await bridge.store.restoreStoreWorkspace({ appId, files, message })).app
   },
 
   async getWorkspace(appId: string): Promise<Workspace> {

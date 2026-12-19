@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Mic, Play, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, LayoutGrid, LoaderCircle, Mic, Play, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
 import { AppBadge } from './AppBadge'
@@ -11,11 +11,15 @@ import type { ActionEntry } from './workViews'
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 export type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; run: () => void }
 
-/** The composer and what sits above it: typed-work matches, the plus panel (image and camera),
+/** An App shortcut and one labelled, horizontally scrollable group in the plus panel. */
+export type PlusAppEntry = { key: string; icon: AppBadgeIcon; tone: string; name: string; run: () => void }
+export type PlusAppSection = { key: string; title: string; entries: PlusAppEntry[] }
+
+/** The composer and what sits above it: typed-work matches, attachment and App shortcuts,
  * the voice status and the attachment. The trailing button stops the agent while one runs, sends
  * when there is something to send, and records voice input while the input is blank. A ring around
  * the leading circle fills as the context approaches its compaction trigger. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, contextPercent, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appSections, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -34,6 +38,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   onRemoveImage: () => void
   matches: MatchEntry[]
   plusEntries: ActionEntry[]
+  appSections: PlusAppSection[]
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -65,6 +70,15 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
       <button className="plus-dismiss" aria-label={t('menu.close')} onClick={() => onPlusOpen(false)} />
       <section className="plus-panel" role="dialog" aria-label={t('composer.plus')}>
         <ActionGrid entries={plusEntries} onPick={() => onPlusOpen(false)} />
+        {appSections.map((section) => section.entries.length > 0 && <section className="plus-app-section" key={section.key} aria-label={section.title}>
+          <h3>{section.title}</h3>
+          <div className="plus-app-row">
+            {section.entries.map(({ key, icon, tone, name, run }) => <button className="plus-app" key={key} onClick={() => { onPlusOpen(false); run() }}>
+              <AppBadge icon={icon} tone={tone} size={46} />
+              <span>{name}</span>
+            </button>)}
+          </div>
+        </section>)}
       </section>
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
@@ -86,7 +100,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
           <circle className="context-ring-value" cx="19" cy="19" r="17" pathLength="100"
             strokeDasharray={`${Math.min(100, contextPercent)} 100`} />
         </svg>}
-        {voice === 'recording' ? <Mic size={20} /> : voice === 'transcribing' ? <LoaderCircle className="spin" size={20} /> : <Plus size={21} />}
+        {voice === 'recording' ? <Mic size={20} /> : voice === 'transcribing' ? <LoaderCircle className="spin" size={20} /> : <LayoutGrid size={20} />}
       </button>
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
         onChange={(event) => { onPickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />

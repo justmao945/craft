@@ -4,44 +4,13 @@ import app.craft.android.core.StoreIo;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Iterator;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-
-/** Install, uninstall, project deletion and App Store workspace restoration. */
+/** Uninstall and project deletion. */
 final class AppLifecycle {
     private final CraftStore store;
 
     AppLifecycle(CraftStore store) {
         this.store = store;
-    }
-
-    /**
-     * Creates an App from an App Store work: the source files, a release build and the published
-     * first snapshot. Nothing is left behind when a step fails.
-     */
-    public CraftStore.AppInfo installStoreWork(String storeId, String name, JSONObject files, String js, String css, String message)
-            throws IOException, JSONException {
-        CraftStore.AppInfo app = store.registry.createApp(name, storeId);
-        try {
-            File workspace = store.workspaceFiles.workspaceDir(app.id);
-            Iterator<String> paths = files.keys();
-            while (paths.hasNext()) {
-                String path = paths.next();
-                store.workspaceFiles.writeFileIn(workspace, path, files.getString(path));
-            }
-            String buildId = store.artifacts.saveBuild(app.id, null, js, css, false);
-            CraftStore.SnapshotInfo snapshot = store.artifacts.createSnapshot(app.id, message, buildId);
-            return store.artifacts.publish(app.id, snapshot.id);
-        } catch (IOException | JSONException | RuntimeException e) {
-            try {
-                store.registry.deleteApp(app.id);
-            } catch (IOException cleanup) {
-                e.addSuppressed(cleanup);
-            }
-            throw e;
-        }
     }
 
     /**
@@ -88,31 +57,5 @@ final class AppLifecycle {
         if (app.releaseSnapshotId == null) {
             store.registry.deleteApp(appId);
         }
-    }
-
-    /**
-     * Recreates an App Store App's deleted development sources from the bundled catalog sources,
-     * leaving the installed release untouched. The restored sources become the first snapshot.
-     */
-    public CraftStore.AppInfo restoreStoreWorkspace(String appId, JSONObject files, String message)
-            throws IOException, JSONException {
-        CraftStore.AppInfo app = store.registry.requireApp(appId);
-        if (app.storeId == null) {
-            throw new IllegalArgumentException("Only an App Store App can restore its workspace: " + appId);
-        }
-        if (store.workspaceFiles.workspaceDir(appId).isDirectory()) {
-            return app;
-        }
-        if (files == null || files.length() == 0) {
-            throw new IllegalArgumentException("App Store sources are required to restore " + appId);
-        }
-        File workspace = store.workspaceFiles.workspaceDir(appId);
-        Iterator<String> paths = files.keys();
-        while (paths.hasNext()) {
-            String path = paths.next();
-            store.workspaceFiles.writeFileIn(workspace, path, files.getString(path));
-        }
-        store.artifacts.createSnapshot(appId, message, null);
-        return store.registry.requireApp(appId);
     }
 }

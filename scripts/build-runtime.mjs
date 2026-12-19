@@ -1,8 +1,10 @@
 import { build } from 'esbuild'
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 await mkdir('public', { recursive: true })
+await rm('public/builtin-apps', { recursive: true, force: true })
+await rm('public/craft-source', { recursive: true, force: true })
 await copyFile('node_modules/esbuild-wasm/esbuild.wasm', 'public/esbuild.wasm')
 await build({
   entryPoints: ['src/runtime/appRuntime.ts'],
@@ -15,33 +17,7 @@ await build({
   legalComments: 'eof',
 })
 
-async function collectFiles(rootDir, baseDir = rootDir, out = {}) {
-  const entries = await readdir(rootDir, { withFileTypes: true })
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'dist') continue
-    const full = path.join(rootDir, entry.name)
-    if (entry.isDirectory()) {
-      await collectFiles(full, baseDir, out)
-    } else if (entry.isFile()) {
-      const info = await stat(full)
-      if (info.size > 512 * 1024) continue
-      const rel = path.relative(baseDir, full).replace(/\\/g, '/')
-      out[rel] = await readFile(full, 'utf8')
-    }
-  }
-  return out
-}
-
-// 1. Bundle builtin apps (catalog + sources) directly into the APK — no Git dependency for App Store.
-const catalog = JSON.parse(await readFile('apps/catalog.json', 'utf8'))
-const builtinWorks = {}
-for (const work of catalog.works) {
-  builtinWorks[work.id] = await collectFiles(path.join('apps', work.id))
-}
-await mkdir('public/builtin-apps', { recursive: true })
-await writeFile('public/builtin-apps/bundle.json', JSON.stringify({ catalog, works: builtinWorks }))
-
-// 2. Discover and precompile every system mini-app that declares itself in apps/<id>/app.json.
+// 1. Precompile every preinstalled App that declares itself in apps/<id>/app.json.
 const runtimeModules = {
   react: 'React',
   'react/jsx-runtime': 'jsxRuntime',
@@ -49,6 +25,7 @@ const runtimeModules = {
   'react-dom/client': 'createRootModule',
   '@craft/sdk': 'sdk',
 }
+await rm('public/system-apps', { recursive: true, force: true })
 await mkdir('public/system-apps', { recursive: true })
 const systemApps = []
 for (const entry of await readdir('apps', { withFileTypes: true })) {
@@ -93,17 +70,11 @@ for (const entry of await readdir('apps', { withFileTypes: true })) {
 }
 await writeFile('public/system-apps/manifest.json', JSON.stringify({ apps: systemApps }))
 
-// 3. Bundle this exact version's Craft source code into the APK so Craft's own agent can reference it offline.
-const pkg = JSON.parse(await readFile('package.json', 'utf8'))
-const craftFiles = {}
-for (const dir of ['src', 'android/app/src/main/java/app/craft/android', 'apps']) {
-  await collectFiles(dir, '.', craftFiles)
-}
-for (const file of ['package.json', 'apps/CONTRACT.md', 'apps/craft-sdk.d.ts', 'apps/catalog.json']) {
-  craftFiles[file] = await readFile(file, 'utf8')
-}
-await mkdir('public/craft-source', { recursive: true })
-await writeFile('public/craft-source/bundle.json', JSON.stringify({
-  version: pkg.version,
-  files: craftFiles,
-}))
+// 2. Bundle only the mini-App guide and SDK; Craft's own source is not shipped for model inspection.
+await rm('public/app-development', { recursive: true, force: true })
+await mkdir('public/app-development', { recursive: true })
+const [guide, sdk] = await Promise.all([
+  readFile('apps/DEVELOPMENT.md', 'utf8'),
+  readFile('apps/craft-sdk.d.ts', 'utf8'),
+])
+await writeFile('public/app-development/bundle.json', JSON.stringify({ guide, sdk }))

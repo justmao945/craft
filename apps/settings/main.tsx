@@ -1,23 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { settings } from '@craft/sdk'
+import type { ChatWallpaper, ModelSettings, SettingsData } from '@craft/sdk'
 import './styles.css'
 
-interface SettingsData {
-  apiKey: string
-  reasoningEffort: 'none' | 'low' | 'high' | 'max'
-  compactionPercent: number
-}
-
-declare global {
-  interface Window {
-    CraftSystem?: { invoke(action: string, payload?: string): string }
-    /** Native Back asks the App to close its inner page before leaving the App. */
-    craftSystemBack?: () => boolean
-  }
-}
-
-const zh = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
+const zh = navigator.language.toLowerCase().startsWith('zh')
 const LABELS = {
   model: zh ? '模型' : 'Model',
   service: zh ? '模型服务' : 'Model service',
@@ -34,26 +22,24 @@ const LABELS = {
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
   effortMax: zh ? '最高' : 'Max',
+  wallpaper: zh ? '聊天壁纸' : 'Chat wallpaper',
+  wallpaperHint: zh ? '仅应用于聊天页面' : 'Applies only to the chat page',
+  wallpaperDefault: zh ? '默认' : 'Default',
+  wallpaperMist: zh ? '薄雾' : 'Mist',
+  wallpaperSunset: zh ? '晚霞' : 'Sunset',
+  wallpaperForest: zh ? '森林' : 'Forest',
 }
 
-const EFFORTS: SettingsData['reasoningEffort'][] = ['none', 'low', 'high', 'max']
-
+const WALLPAPERS: ChatWallpaper[] = ['default', 'mist', 'sunset', 'forest']
+const EFFORTS: ModelSettings['reasoningEffort'][] = ['none', 'low', 'high', 'max']
 const tokenLabel = (value: number) => value >= 1_000_000 ? `${Number((value / 1_000_000).toFixed(1))}M` : `${Math.round(value / 1000)}k`
+const wallpaperName = (id: ChatWallpaper) => LABELS[`wallpaper${id[0].toUpperCase()}${id.slice(1)}` as keyof typeof LABELS]
 
 function loadSettings(): SettingsData {
   try {
-    const raw = window.CraftSystem?.invoke('settings:data', '')
-    if (raw) return JSON.parse(raw) as SettingsData
-  } catch {}
-  return { apiKey: '', reasoningEffort: 'high', compactionPercent: 50 }
-}
-
-function invoke(action: string, payload?: string) {
-  try {
-    window.CraftSystem?.invoke(action, payload)
-    return true
+    return settings.get()
   } catch {
-    return false
+    return { apiKey: '', reasoningEffort: 'high', compactionPercent: 50, wallpaper: 'default' }
   }
 }
 
@@ -66,8 +52,8 @@ function Chevron() {
 }
 
 function SettingsApp() {
-  const [data, setData] = useState<SettingsData>(() => loadSettings())
-  const [page, setPage] = useState<'home' | 'model'>('home')
+  const [data, setData] = useState<SettingsData>(loadSettings)
+  const [page, setPage] = useState<'home' | 'model' | 'wallpaper'>('home')
   const [saved, setSaved] = useState('')
   const [threshold, setThreshold] = useState(String(data.compactionPercent))
 
@@ -88,15 +74,23 @@ function SettingsApp() {
 
   const commitModel = () => {
     const value = Math.min(100, Math.max(1, Math.round(Number(threshold) || data.compactionPercent)))
-    const next = { ...data, compactionPercent: value }
-    setData(next)
-    setThreshold(String(value))
-    const ok = invoke('settings:saveConfig', JSON.stringify({
-      apiKey: next.apiKey,
-      reasoningEffort: next.reasoningEffort,
-      compactionPercent: value,
-    }))
-    setSaved(ok ? LABELS.saved : '')
+    try {
+      settings.saveConfig({ apiKey: data.apiKey, reasoningEffort: data.reasoningEffort, compactionPercent: value })
+      setData((current) => ({ ...current, compactionPercent: value }))
+      setThreshold(String(value))
+      setSaved(LABELS.saved)
+    } catch {
+      setSaved('')
+    }
+  }
+
+  const commitWallpaper = (wallpaper: ChatWallpaper) => {
+    try {
+      settings.setChatWallpaper(wallpaper)
+      setData((current) => ({ ...current, wallpaper }))
+    } catch {
+      setSaved('')
+    }
   }
 
   if (page === 'model') {
@@ -113,13 +107,8 @@ function SettingsApp() {
               <input type="password" autoComplete="off" placeholder="sk-…" value={data.apiKey}
                 onChange={(event) => setData({ ...data, apiKey: event.target.value })} />
             </label>
-            <p className="set-note">
-              {LABELS.keyNote}
-            </p>
-            <div className="set-static-row">
-              <span>DeepSeek</span>
-              <small>{LABELS.context}</small>
-            </div>
+            <p className="set-note">{LABELS.keyNote}</p>
+            <div className="set-static-row"><span>DeepSeek</span><small>{LABELS.context}</small></div>
           </div>
         </section>
         <section className="set-group">
@@ -134,22 +123,33 @@ function SettingsApp() {
               </div>
             </div>
             <div className="set-setting set-compaction">
-              <span>
-                <strong>{LABELS.compaction}</strong>
-                <small>{zh ? `上下文达到 ${tokenLabel(triggerTokens)} 时压缩` : `Compacts when the context reaches ${tokenLabel(triggerTokens)}`}</small>
-              </span>
-              <label className="set-number">
-                <input type="number" inputMode="numeric" min={1} max={100} value={threshold}
-                  onChange={(event) => setThreshold(event.target.value)}
-                  onBlur={commitModel} />
-                <span>%</span>
-              </label>
+              <span><strong>{LABELS.compaction}</strong><small>{zh ? `上下文达到 ${tokenLabel(triggerTokens)} 时压缩` : `Compacts when the context reaches ${tokenLabel(triggerTokens)}`}</small></span>
+              <label className="set-number"><input type="number" inputMode="numeric" min={1} max={100} value={threshold}
+                onChange={(event) => setThreshold(event.target.value)} onBlur={commitModel} /><span>%</span></label>
             </div>
           </div>
         </section>
         <button className="set-save" onClick={commitModel}>{LABELS.save}</button>
       </div>
       {saved && <div className="set-toast">{saved}</div>}
+    </div>
+  }
+
+  if (page === 'wallpaper') {
+    return <div className="set-root">
+      <div className="set-scroll" key={page}>
+        <h1 className="set-title">{LABELS.wallpaper}</h1>
+        <p className="set-page-hint">{LABELS.wallpaperHint}</p>
+        <div className="set-wallpaper-grid" role="group" aria-label={LABELS.wallpaper}>
+          {WALLPAPERS.map((wallpaper) => <button className={`set-wallpaper${data.wallpaper === wallpaper ? ' selected' : ''}`}
+            key={wallpaper} aria-pressed={data.wallpaper === wallpaper} onClick={() => commitWallpaper(wallpaper)} data-testid={`wallpaper-${wallpaper}`}>
+            <span className={`set-wallpaper-preview ${wallpaper}`}>
+              {data.wallpaper === wallpaper && <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>}
+            </span>
+            <span>{wallpaperName(wallpaper)}</span>
+          </button>)}
+        </div>
+      </div>
     </div>
   }
 
@@ -160,6 +160,11 @@ function SettingsApp() {
         <button className="set-row" onClick={() => setPage('model')}>
           <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="16" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" /><circle cx="8" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" /></svg></Glyph>
           <span className="set-row-copy"><strong>{LABELS.model}</strong><small>DeepSeek · {modelReady ? (zh ? '已配置' : 'Configured') : (zh ? '未配置' : 'Not configured')}</small></span>
+          <Chevron />
+        </button>
+        <button className="set-row" onClick={() => setPage('wallpaper')} data-testid="settings-wallpaper">
+          <Glyph><svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" strokeWidth="1.8" /><path d="m6.5 16 4-4 3 3 2-2 2 2M15.5 8.5h.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Glyph>
+          <span className="set-row-copy"><strong>{LABELS.wallpaper}</strong><small>{wallpaperName(data.wallpaper)}</small></span>
           <Chevron />
         </button>
       </div>

@@ -1,0 +1,52 @@
+# Craft mini-App development guide
+
+This document and the bundled `@craft/sdk` declarations are the authoritative development contract.
+They are injected automatically into every App development run. Do not ask for Craft host source and
+do not try to read host implementation files.
+
+## Workspace and entry
+
+- One App owns one flat workspace. Its manifest is `app.json`; its entry is `main.tsx` and its styles
+  are `styles.css`. Add small local `.ts` or `.tsx` modules only when they improve clarity.
+- The entry mounts exactly one React root with
+  `createRoot(document.getElementById('root')!).render(<App />)` and imports `./styles.css`.
+- Available package imports: `react`, `react-dom/client`, `react/jsx-runtime`, `@craft/sdk`, and
+  relative local modules. No other dependencies, network calls, external fonts or remote assets.
+- Use the `file` tools for workspace changes, `build` to compile, and `preview` to inspect and test
+  the real rendered App. Never substitute printed source for actual file edits.
+
+## API layering
+
+Apps use only `@craft/sdk` for platform functionality. Never touch `Capacitor`, `CraftSystem`,
+`CraftSchedule`, native action strings, or other `window.Craft*` bridge objects.
+
+- `storage.get/set/remove`: available to every App. JSON values are isolated by App id and by
+  Draft/Release environment. Use it for all durable App data; do not use localStorage or indexedDB.
+- `schedules.list`: read-only and restricted to the Scheduled tasks system App.
+- `settings`: restricted to the Settings system App; it manages model configuration and chat wallpaper.
+- `development.snapshot`: restricted to the Development system App; it reads the host's current,
+  simplified development feed. It is not an App-development API and must not be used in created Apps.
+
+The complete TypeScript declarations follow this guide. Preserve those contracts instead of guessing
+payloads or inventing native APIs.
+
+## UI and behavior
+
+- Mobile only, 360–430 CSS px wide. Follow system light/dark theme and Chinese/English locale.
+- The host owns the native title bar, Back, Exit and system-bar insets. Do not add another App title
+  bar, Home button, or safe-area padding. For inner pages, `window.craftSystemBack` may return true
+  after handling Back; return false at the App root and clean up the callback on unmount.
+- Use accessible labels and stable `data-testid` values for important controls. Tap targets at least
+  44 px, input font size at least 16 px, and no clipped or overflowing text in either language.
+- Load persisted state without flashing corrupt placeholder data. Validate stored values and provide
+  a useful empty state. Every visible control must work; no stubs or demo buttons.
+- Keep styles in CSS custom properties with light/dark variants. Use inline SVG for icons.
+
+## Required development loop
+
+1. Write a short Todo plan with one item in progress.
+2. Implement complete behavior in the workspace.
+3. Run `build`; fix every diagnostic.
+4. Use `preview` screenshot/inspect plus real click/input flows for the changed behavior.
+5. Update the Todo plan and report only checks actually executed. Publish only after build and the
+   main flow succeed and the user approves.

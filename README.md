@@ -20,7 +20,7 @@ Craft is not another closed platform. It is a starting point for software that i
 - Test Apps in a real preview and keep Drafts, Releases, and version history.
 - Inspect, modify, and share the source code of your Apps.
 
-Apps are app modules that run inside Craft, not standalone APKs. The App Store catalog and every work under `apps/<id>/` are bundled into the APK; its sources are compiled on device, and each App's workspace is stored as plain files under `Documents/Craft/apps/<id>/`. Anyone can contribute an app upstream with a single pull request.
+Apps are app modules that run inside Craft, not standalone APKs. Every App under `apps/<id>/` is precompiled and preinstalled with Craft. Apps created by the coding agent are compiled on device, and their workspaces are stored as plain files under `Documents/Craft/apps/<id>/`.
 
 ## Getting Started
 
@@ -55,4 +55,4 @@ npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
 
-See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions. To add or improve an App Store app, contribute to [justmao945/craft](https://github.com/justmao945/craft).
+See [AGENTS.md](AGENTS.md) for emulator setup, UI verification, and project conventions. To add or improve a preinstalled App, contribute to [justmao945/craft](https://github.com/justmao945/craft).

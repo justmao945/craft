@@ -1,38 +1,28 @@
-import { AlarmClock, BarChart3, BookOpen, CalendarCheck2, Gamepad2, GlassWater, Languages, Settings, Store, Timer, Wallet } from 'lucide-react'
+import { AlarmClock, ListTodo, Settings } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from '../agent/AgentRuntime'
 import { COMPACTION_STATUS } from '../agent/context'
 import type { Conversation } from './conversations'
 import { isMessageKey } from '../shared/i18n'
 import type { Translator } from '../shared/i18n'
-import { workByStoreId } from '../catalog/store'
 import type { AppInfo, TodoItem } from '../shared/types'
 
-/** Avatar colours of Apps that did not come from the App Store, in list order. */
+/** Avatar colours of Apps without a built-in identity, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
 
-/** The bundled first-party Apps must keep their identity even when the catalog is offline. */
+/** Preinstalled and previously installed first-party Apps keep a stable identity. */
 const builtInAppearance: Record<string, { Icon: LucideIcon; tone: string }> = {
-  travel: { Icon: BookOpen, tone: 'orange' },
-  focus: { Icon: Timer, tone: 'mint' },
-  ledger: { Icon: Wallet, tone: 'blue' },
-  habit: { Icon: CalendarCheck2, tone: 'orange' },
-  words: { Icon: Languages, tone: 'lavender' },
-  water: { Icon: GlassWater, tone: 'cyan' },
+  development: { Icon: ListTodo, tone: 'accent' },
   schedules: { Icon: AlarmClock, tone: 'cyan' },
-  'app-8eb9b3d1': { Icon: Gamepad2, tone: 'lavender' },
-  'aa-1e75dd02': { Icon: BarChart3, tone: 'blue' },
-  store: { Icon: Store, tone: 'store' },
   settings: { Icon: Settings, tone: 'settings' },
 }
 
-/** An App's App Store icon and colour when it came from one, a cycling colour otherwise. */
+/** A first-party identity when one exists, otherwise the App's initial and a cycling colour. */
 export function appearanceOf(app: AppInfo, apps: AppInfo[]) {
-  const work = app.storeId ? workByStoreId.get(app.storeId) : undefined
-  const builtIn = builtInAppearance[app.storeId ?? app.id]
+  const builtIn = builtInAppearance[app.id]
   return {
-    Icon: work?.icon ?? builtIn?.Icon ?? (app.name.trim().slice(0, 1).toUpperCase() || '?'),
-    tone: work?.tone ?? builtIn?.tone ?? tones[apps.indexOf(app) % tones.length] as string,
+    Icon: builtIn?.Icon ?? (app.name.trim().slice(0, 1).toUpperCase() || '?'),
+    tone: builtIn?.tone ?? tones[apps.indexOf(app) % tones.length] as string,
   }
 }
 

@@ -1,9 +1,7 @@
 export interface AppInfo {
   id: string
   name: string
-  /** App Store work this App was installed from. */
-  storeId?: string
-  /** Built-in system App: movable and runnable like any App, but never uninstallable. */
+  /** Preinstalled system App: runnable like any App, but never uninstallable. */
   system?: boolean
   releaseSnapshotId?: string
   /** A draft build other than the release exists. */
@@ -93,8 +91,7 @@ export interface TodoItem {
   status: 'pending' | 'in_progress' | 'completed'
 }
 
-/** One step of an App work session's development process, shown in its progress page: a model
- *  round, a tool call, or text the model wrote on its way to tool calls. Kept in memory only. */
+/** Development instrumentation kept in memory; only the latest action reaches the Development App. */
 export interface WorkStep {
   id: string
   at: number

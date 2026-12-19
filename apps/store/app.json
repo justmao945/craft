@@ -1,7 +1,0 @@
-{
-  "id": "store",
-  "name": { "zh": "应用商店", "en": "App Store" },
-  "system": true,
-  "permissions": ["store"],
-  "entry": "main.tsx"
-}

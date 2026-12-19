@@ -47,23 +47,6 @@ const workDefinition = {
     app: appArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
   }, required: ['action'] },
 }
-const storeDefinition = {
-  name: 'store',
-  description: 'App Store works bundled with Craft. list: discover works and installation state. install: compile a bundled work and install/reuse it as an App. remove: remove the installed App Store App after confirmation. work is the id or localized name from list.',
-  parameters: { type: 'object', properties: {
-    action: actions(['list', 'install', 'remove'], 'Operation'),
-    work: { type: 'string' },
-  }, required: ['action'] },
-}
-const craftDefinition = {
-  name: 'craft',
-  description: 'Read-only Craft host source bundled with this Craft version, for understanding or matching Android native bridge/API implementation (Java/Kotlin host code, MainActivity, plugins). These files are never editable from an App. list: root-relative file paths under the optional path (whole tree when omitted, capped at 500). read: one bundled host file with offset/limit. It cannot write, edit or address an App workspace.',
-  parameters: { type: 'object', properties: {
-    action: actions(['list', 'read'], 'Read-only operation'),
-    path: { type: 'string', description: 'Bundled host directory to list, or the file to read (required for read)' },
-    offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
-  }, required: ['action'] },
-}
 const fileDefinition = {
   name: 'file',
   description: 'Workspace files. The assistant uses its private workspace; an App session/subagent uses only its bound App. list needs no other argument. read pages with offset/limit. write replaces a whole file with content. edit replaces old_string exactly once unless replace_all; prefer edit for targeted changes.',
@@ -154,7 +137,7 @@ const publishDefinition = {
   parameters: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
 }
 
-const definitions = [appDefinition, workDefinition, storeDefinition, craftDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
+const definitions = [appDefinition, workDefinition, fileDefinition, buildDefinition, previewDefinition, todoDefinition, memoryDefinition, scheduleDefinition, webDefinition, deviceDefinition, delegateDefinition, publishDefinition] as const
 const tools: ToolList = definitions.map((definition) => ({ type: 'function', function: definition }))
 
 function toolsNamed(names: readonly string[]): ToolList {
@@ -163,6 +146,6 @@ function toolsNamed(names: readonly string[]): ToolList {
 
 export const unboundTools = toolsNamed(['app'])
 /** The assistant supervises work; it never edits/builds an App directly. */
-export const generalTools: ToolList = toolsNamed(['app', 'work', 'store', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
-export const projectTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
-export const subagentTools = toolsNamed(['craft', 'file', 'build', 'preview', 'todo', 'web'])
+export const generalTools: ToolList = toolsNamed(['app', 'work', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
+export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
+export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])

@@ -85,7 +85,7 @@ public final class PreviewRenderer {
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
         // Read-only schedule rows, for the first-party schedules App only (the bridge refuses others).
         webView.addJavascriptInterface(new AppSchedules(this, store), "CraftSchedule");
-        // Whitelisted host actions for built-in system mini-apps ('store' and 'settings') only.
+        // Whitelisted host actions for system Apps, checked against each App's manifest.
         webView.addJavascriptInterface(new SystemAppBridge(this, store), "CraftSystem");
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -136,7 +136,8 @@ public final class PreviewRenderer {
         }
         CraftStore.Build build;
         try {
-            if (store.isSystemApp(appId)) {
+            CraftStore.AppInfo app = store.requireApp(appId);
+            if (app.system) {
                 org.json.JSONObject json = new org.json.JSONObject(
                         SystemAppManifest.readAssetText(context, "public/system-apps/" + appId + ".json"));
                 build = new CraftStore.Build("system-" + appId, json.optString("js", ""), json.optString("css", ""));

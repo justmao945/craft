@@ -1,7 +1,6 @@
 import { compileProject } from '../compiler/compiler'
 import { generalStore, appStore, preview } from '../platform/native'
-import { craftSource } from '../platform/craftSource'
-import { executeStoreTool } from './storeTools'
+import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { executeAppTool } from './appTools'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
@@ -46,6 +45,7 @@ export class AgentRuntime {
   private messages: ModelMessage[] = [{ role: 'system', content: appSystemPrompt }]
   private currentAppId: string | undefined
   private currentAppName = ''
+  private developmentGuide = ''
   private lastBuild: { appId: string; artifact: BuildArtifact } | undefined
   private running = false
   private lastSeq = 0
@@ -91,11 +91,15 @@ export class AgentRuntime {
     if (app) {
       this.currentAppId = app.id
       this.currentAppName = app.name
-      this.messages[0] = {
-        role: 'system',
-        content: `${appSystemPrompt}\nThis conversation is bound to App "${app.name}" (id: ${app.id}). Work only on this App.`,
-      }
+      this.messages[0] = { role: 'system', content: this.appPrompt() }
     }
+  }
+
+  private appPrompt(): string {
+    const binding = this.currentAppId
+      ? `\nThis conversation is bound to App "${this.currentAppName}" (id: ${this.currentAppId}). Work only on this App.`
+      : ''
+    return `${appSystemPrompt}${this.developmentGuide}${binding}`
   }
 
   /** Full-fidelity JSONL of the live model context (tool calls and reasoning included). */
@@ -131,6 +135,10 @@ export class AgentRuntime {
       this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
       const config = await appStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Craft settings first')
+      if (this.mode !== 'general' && !this.developmentGuide) {
+        this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
+        this.messages[0] = { role: 'system', content: this.appPrompt() }
+      }
       // The persona may have changed through the memory tool since the last run.
       if (this.mode === 'general') {
         this.messages[0] = { role: 'system', content: generalSystemPrompt + personaInstruction(await currentPersona()) }
@@ -291,20 +299,6 @@ export class AgentRuntime {
         const named = args.app === undefined ? undefined : await resolveApp(stringArgument(args, 'app'))
         return this.hooks.onWork(action, args.brief === undefined ? undefined : stringArgument(args, 'brief'), named)
       }
-      case 'store':
-        return executeStoreTool(args, this.hooks)
-      case 'craft': {
-        switch (stringArgument(args, 'action')) {
-          case 'list':
-            return { files: await craftSource.list(optionalString(args, 'path'), optionalNumber(args, 'limit')) }
-          case 'read': {
-            const path = stringArgument(args, 'path')
-            return { path, ...sliceFileLines(await craftSource.readFile(path), optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
-          }
-          default:
-            throw new Error('Unknown craft action')
-        }
-      }
       case 'web': {
         const retry = this.networkRetry(this.subagentRunning ? SUBAGENT_STATUS_PREFIX : '')
         switch (stringArgument(args, 'action')) {
@@ -460,10 +454,7 @@ export class AgentRuntime {
   private async selectApp(app: AppInfo): Promise<void> {
     this.currentAppId = app.id
     this.currentAppName = app.name
-    this.messages[0] = {
-      role: 'system',
-      content: `${appSystemPrompt}\nThis conversation is bound to App "${app.name}" (id: ${app.id}). Work only on this App.`,
-    }
+    this.messages[0] = { role: 'system', content: this.appPrompt() }
     await this.hooks.onAppSelected(app)
   }
 

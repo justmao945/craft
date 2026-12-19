@@ -1,6 +1,7 @@
 package app.craft.android.bridge;
 
 import app.craft.android.store.CraftStore;
+import app.craft.android.system.DevelopmentState;
 
 import android.content.Intent;
 import android.net.Uri;
@@ -88,11 +89,6 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void installStoreWork(PluginCall call) {
-        AppBridge.installStoreWork(store, call);
-    }
-
-    @PluginMethod
     public void getWorkspace(PluginCall call) {
         AppBridge.getWorkspace(store, call);
     }
@@ -163,11 +159,6 @@ public class CraftStorePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void restoreStoreWorkspace(PluginCall call) {
-        AppBridge.restoreStoreWorkspace(store, call);
-    }
-
-    @PluginMethod
     public void setAgentConfig(PluginCall call) {
         AssistantBridge.setAgentConfig(store, call);
     }
@@ -175,6 +166,17 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void getAgentConfig(PluginCall call) {
         AssistantBridge.getAgentConfig(store, call);
+    }
+
+    @PluginMethod
+    public void setDevelopmentSnapshot(PluginCall call) {
+        String json = call.getString("json");
+        if (json == null) {
+            call.reject("json is required");
+            return;
+        }
+        DevelopmentState.setSnapshot(json);
+        call.resolve(new JSObject().put("ok", true));
     }
 
     @PluginMethod

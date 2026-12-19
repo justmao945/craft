@@ -9,10 +9,8 @@ export interface AgentEvent {
 
 /** The two removable layers of an App: the installed release and the development project. */
 export type AppLayer = 'uninstall' | 'project'
-/** A whole App goes too when an App Store work is removed. */
-export type AppRemoval = AppLayer | 'all'
 /** What a confirmation card is about; the screen picks its body and button text from it. */
-export type ConfirmationKind = 'publish' | 'rollback' | AppRemoval
+export type ConfirmationKind = 'publish' | 'rollback' | AppLayer
 /** Mailbox operation against one persistent App work session. */
 export type WorkAction = 'start' | 'send' | 'status' | 'stop'
 /** Immediate mailbox state; completion is delivered separately as an asynchronous report. */
@@ -50,9 +48,6 @@ export interface AgentHooks {
   onWork?: (action: WorkAction, brief: string | undefined, app: AppInfo | undefined) => Promise<WorkSessionResult>
   /** An App was opened for the user; the home chat shows it as a card. */
   onWorkOpened?: (app: AppInfo) => void
-  /**
-   * Removes a layer of an App the user approved, or the whole App for an App Store work. Rejects,
-   * with the reason for the model, while the App's own conversation is still working.
-   */
-  onManageApp?: (app: AppInfo, layer: AppRemoval) => Promise<void>
+  /** Removes an approved layer; rejects while the App's own conversation is still working. */
+  onManageApp?: (app: AppInfo, layer: AppLayer) => Promise<void>
 }

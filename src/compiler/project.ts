@@ -2,7 +2,7 @@ import type { BuildOptions, Loader, OutputFile, Plugin } from 'esbuild'
 
 /**
  * App project compile core, shared by the in-app compiler worker (esbuild-wasm) and the
- * build-time bundler for App Store works (esbuild). Pure: no platform imports.
+ * build-time bundler for App sources (esbuild). Pure: no platform imports.
  */
 
 /** Modules every App may import; resolved from the page-level runtime instead of bundled. */

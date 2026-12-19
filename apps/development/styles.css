@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
+  --dev-bg: #f4f5f8;
+  --dev-card: #ffffff;
+  --dev-ink: #191b23;
+  --dev-muted: #777c89;
+  --dev-line: #e7e8ed;
+  --dev-soft: #f1f2f5;
+  --dev-accent: #625bf0;
+  --dev-success: #4b9c70;
+  --dev-code: #f5f6f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dev-bg: #101116;
+    --dev-card: #1a1c23;
+    --dev-ink: #f1f2f6;
+    --dev-muted: #979ca9;
+    --dev-line: #2b2e38;
+    --dev-soft: #23262e;
+    --dev-accent: #9a94ff;
+    --dev-success: #78c99a;
+    --dev-code: #13151b;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
+.dev-root { height: 100%; }
+.dev-scroll { height: 100%; overflow-y: auto; padding: 64px 14px 28px; }
+.dev-card { margin-bottom: 12px; border: 1px solid var(--dev-line); border-radius: 18px; background: var(--dev-card); padding: 15px; }
+.dev-card-head { display: flex; align-items: center; gap: 10px; }
+.dev-card-head > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.dev-state { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; color: var(--dev-muted); font-size: 11.5px; }
+.dev-state i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dev-state.running { color: var(--dev-accent); }
+.dev-state.running i { animation: dev-pulse 1.2s ease-in-out infinite; }
+.dev-state.queued { color: var(--dev-success); }
+.dev-section { margin-top: 15px; border-top: 1px solid var(--dev-line); padding-top: 13px; }
+.dev-section h2 { display: flex; align-items: center; margin: 0 0 9px; color: var(--dev-muted); font-size: 11.5px; font-weight: 650; letter-spacing: .02em; }
+.dev-section h2 span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dev-todos { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.dev-todos li { display: flex; align-items: flex-start; gap: 9px; color: var(--dev-ink); font-size: 13px; line-height: 1.45; }
+.dev-todos li.completed { color: var(--dev-muted); }
+.dev-todos li.completed > span:last-child { text-decoration: line-through; }
+.dev-todos li.in_progress { color: var(--dev-accent); font-weight: 600; }
+.dev-todo-mark { display: grid; width: 17px; height: 17px; flex: 0 0 auto; place-items: center; border: 1.5px solid var(--dev-line); border-radius: 50%; }
+.dev-todo-mark svg { width: 13px; height: 13px; fill: none; stroke: var(--dev-success); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dev-todos li.completed .dev-todo-mark { border-color: var(--dev-success); }
+.dev-todos li.in_progress .dev-todo-mark { border-color: var(--dev-accent); }
+.dev-todo-mark i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.dev-muted { margin: 0; color: var(--dev-muted); font-size: 12.5px; }
+.dev-latest p { margin: 0; font-size: 13px; line-height: 1.5; }
+.dev-output { max-height: 220px; overflow: auto; margin: 0; border-radius: 12px; background: var(--dev-code); padding: 12px; color: var(--dev-ink); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dev-empty { display: grid; justify-items: center; margin: 22vh 24px 0; text-align: center; }
+.dev-empty-mark { display: flex; width: 52px; height: 52px; align-items: center; justify-content: center; gap: 4px; margin-bottom: 15px; border-radius: 16px; background: var(--dev-soft); }
+.dev-empty-mark i { width: 5px; height: 5px; border-radius: 50%; background: var(--dev-muted); }
+.dev-empty strong { font-size: 15px; }
+.dev-empty p { max-width: 280px; margin: 8px 0 0; color: var(--dev-muted); font-size: 12.5px; line-height: 1.6; }
+.dev-error { margin: 0 0 12px; color: var(--dev-muted); font-size: 12px; text-align: center; }
+@keyframes dev-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .dev-state.running i { animation: none; } }

@@ -49,6 +49,46 @@ export interface CraftScheduleTask {
   lastError: string
 }
 
+const systemInvoke = (action: string, payload = ''): string => {
+  const bridge = window.CraftSystem
+  if (!bridge) throw new Error('This system API is not available here')
+  return bridge.invoke(action, payload)
+}
+
+const settings = {
+  get() {
+    return JSON.parse(systemInvoke('settings:data')) as {
+      apiKey: string
+      reasoningEffort: 'none' | 'low' | 'high' | 'max'
+      compactionPercent: number
+      wallpaper: 'default' | 'mist' | 'sunset' | 'forest'
+    }
+  },
+  saveConfig(config: { apiKey: string; reasoningEffort: 'none' | 'low' | 'high' | 'max'; compactionPercent: number }): void {
+    systemInvoke('settings:saveConfig', JSON.stringify(config))
+  },
+  setChatWallpaper(wallpaper: 'default' | 'mist' | 'sunset' | 'forest'): void {
+    systemInvoke('settings:setWallpaper', JSON.stringify(wallpaper))
+  },
+}
+
+const development = {
+  snapshot() {
+    return JSON.parse(systemInvoke('development:snapshot')) as {
+      generatedAt?: number
+      projects: Array<{
+        id: string
+        name: string
+        state: 'running' | 'queued' | 'idle'
+        queued: number
+        latestAction: string
+        output: string
+        todos: Array<{ id: string; content: string; status: 'pending' | 'in_progress' | 'completed' }>
+      }>
+    }
+  },
+}
+
 const schedules = {
   /** The user's scheduled tasks and the app's clock; only the first-party schedules App receives them. */
   async list(): Promise<{ now: number; tasks: CraftScheduleTask[] }> {
@@ -64,7 +104,7 @@ const craftRuntime = {
   React,
   createRootModule: { createRoot },
   jsxRuntime: { Fragment, jsx, jsxs },
-  sdk: { storage, schedules },
+  sdk: { storage, schedules, settings, development },
 }
 
 window.CraftRuntime = craftRuntime
@@ -74,5 +114,7 @@ declare global {
     CraftRuntime: typeof craftRuntime
     /** Read-only schedule rows; the host injects it only for the schedules App. */
     CraftSchedule?: { list: () => string }
+    /** Manifest-gated system capability bridge; Apps access it only through @craft/sdk. */
+    CraftSystem?: { invoke(action: string, payload?: string): string }
   }
 }

@@ -2,17 +2,15 @@
   "name": "craft-apps",
   "private": true,
   "version": "1.0.0",
-  "description": "Official Square Apps inside the Craft monorepo; the app compiles them on device",
+  "description": "Preinstalled Apps bundled and compiled with Craft",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "check": "npm run typecheck && npm run build"
+    "check": "npm run typecheck"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "esbuild": "^0.28.2",
     "typescript": "^5.7.3"
   }
 }

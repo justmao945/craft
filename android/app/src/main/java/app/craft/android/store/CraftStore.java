@@ -25,7 +25,7 @@ import java.util.List;
 /**
  * File-backed storage for Craft apps, all under the public Documents directory:
  *
- *   Documents/Craft/apps.json                       app registry ({ id, name, storeId?, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
+ *   Documents/Craft/apps.json                       app registry ({ id, name, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
  *   Documents/Craft/craft.db                         assistant structured store: conversation
  *                                                    events, model context snapshot, general memory index, app settings
  *   Documents/Craft/apps/<appId>/                    an App's plain-file workspace, flat (entry main.tsx)
@@ -39,8 +39,8 @@ import java.util.List;
  *   Documents/Craft/todos.json                      shared task plans keyed by conversation or App id
  *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
  *
- * Layers: an App Store bundle is an installable package; release.json + builds/<id> are the installed
- * App; workspace/ and snapshots/ are the development project; its model context lives in
+ * Layers: release.json + builds/<id> are the installed App; workspace/ and snapshots/ are the
+ * development project; its model context lives in
  * <appId>/context.jsonl, while craft.db holds assistant state only.
  * Uninstalling removes only the release, deleting the project leaves an installed App runnable.
  * Shared files survive uninstall and are never deleted by Craft except for an explicit App deletion.
@@ -92,7 +92,6 @@ public class CraftStore {
         /** When the current release was published; 0 while the App is in development. */
         public final long publishedAt;
         public final long updatedAt;
-        public final String storeId; // nullable: App Store work this App was installed from
         public final boolean hasDraft; // a draft build other than the release exists
         /** A development workspace exists; independent of whether a release is installed. */
         public final boolean hasWorkspace;
@@ -100,14 +99,13 @@ public class CraftStore {
         public final boolean system;
 
         AppInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
-                String storeId, boolean hasDraft, boolean hasWorkspace, boolean system) {
+                boolean hasDraft, boolean hasWorkspace, boolean system) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
             this.createdAt = createdAt;
             this.publishedAt = publishedAt;
             this.updatedAt = updatedAt;
-            this.storeId = storeId;
             this.hasDraft = hasDraft;
             this.hasWorkspace = hasWorkspace;
             this.system = system;
@@ -230,13 +228,8 @@ public class CraftStore {
         return registry.requireApp(appId);
     }
 
-    public synchronized AppInfo createApp(String name, String storeId) throws IOException {
-        return registry.createApp(name, storeId);
-    }
-
-    public AppInfo installStoreWork(String storeId, String name, JSONObject files, String js, String css, String message)
-            throws IOException, JSONException {
-        return lifecycle.installStoreWork(storeId, name, files, js, css, message);
+    public synchronized AppInfo createApp(String name) throws IOException {
+        return registry.createApp(name);
     }
 
     /** Removes the registry entry and every artifact of the project. */
@@ -250,11 +243,6 @@ public class CraftStore {
 
     public synchronized void deleteWorkspace(String appId) throws IOException {
         lifecycle.deleteWorkspace(appId);
-    }
-
-    public synchronized AppInfo restoreStoreWorkspace(String appId, JSONObject files, String message)
-            throws IOException, JSONException {
-        return lifecycle.restoreStoreWorkspace(appId, files, message);
     }
 
     // ------------------------------------------------------------ workspace

@@ -1,5 +1,5 @@
 import { AgentRuntime } from '../agent/AgentRuntime'
-import type { AgentEvent, AgentHooks, ConfirmationKind, AppRemoval, WorkAction, WorkSessionResult } from '../agent/contracts'
+import type { AgentEvent, AgentHooks, ConfirmationKind, AppLayer, WorkAction, WorkSessionResult } from '../agent/contracts'
 import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
 import type { ModelMessage } from '../agent/context'
 import { memoryForModels } from '../agent/memory'
@@ -29,7 +29,7 @@ export interface ConversationHost {
   /** Starts, queues, inspects or stops a persistent App work session without leaving the assistant. */
   work(action: WorkAction, brief: string | undefined, app: AppInfo | undefined): Promise<WorkSessionResult>
   /** Removes a layer of an App the user approved; rejects while that App's conversation is still working. */
-  manageApp(app: AppInfo, layer: AppRemoval): Promise<void>
+  manageApp(app: AppInfo, layer: AppLayer): Promise<void>
 }
 
 /**
@@ -469,7 +469,7 @@ export class Conversations {
     })
   }
 
-  manageApp(app: AppInfo, layer: AppRemoval): Promise<void> {
+  manageApp(app: AppInfo, layer: AppLayer): Promise<void> {
     return this.host?.manageApp(app, layer) ?? Promise.reject(new Error('Apps cannot be managed from this conversation'))
   }
 
