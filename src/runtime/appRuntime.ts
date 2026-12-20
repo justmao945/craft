@@ -101,11 +101,47 @@ const schedules = {
   },
 }
 
+type AppLifecycleState = 'active' | 'paused'
+let lifecycleState: AppLifecycleState = 'active'
+const lifecycleListeners = new Set<(state: AppLifecycleState) => void>()
+const notifyLifecycle = (state: AppLifecycleState) => {
+  if (state === lifecycleState) return
+  lifecycleState = state
+  for (const listener of [...lifecycleListeners]) {
+    try {
+      listener(state)
+    } catch (error) {
+      console.error('lifecycle listener failed', error)
+    }
+  }
+}
+window.addEventListener('craft:lifecycle', (event) => {
+  const state = (event as CustomEvent<{ state?: unknown }>).detail?.state
+  if (state === 'active' || state === 'paused') notifyLifecycle(state)
+})
+const lifecycle = {
+  get state(): AppLifecycleState {
+    return lifecycleState
+  },
+  /** Calls listener now with the current state, then on every host pause/resume transition. */
+  subscribe(listener: (state: AppLifecycleState) => void): () => void {
+    lifecycleListeners.add(listener)
+    try {
+      listener(lifecycleState)
+    } catch (error) {
+      console.error('lifecycle listener failed', error)
+    }
+    return () => {
+      lifecycleListeners.delete(listener)
+    }
+  },
+}
+
 const craftRuntime = {
   React,
   createRootModule: { createRoot },
   jsxRuntime: { Fragment, jsx, jsxs },
-  sdk: { storage, schedules, settings, development },
+  sdk: { storage, schedules, settings, development, lifecycle },
 }
 
 window.CraftRuntime = craftRuntime

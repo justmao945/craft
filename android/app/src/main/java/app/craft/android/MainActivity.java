@@ -316,6 +316,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onPause() {
         chatHealth.onPause();
+        if (visiblePreview != null) visiblePreview.onPause();
         super.onPause();
     }
 
@@ -362,6 +363,12 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         super.onConfigurationChanged(newConfig);
         if (visiblePreview != null) visiblePreview.onConfigurationChanged();
         if (visiblePreview == null || !visiblePreview.isVisible()) SystemBars.followTheme(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (visiblePreview != null) visiblePreview.onWindowFocusChanged(hasFocus);
     }
 
     @Override

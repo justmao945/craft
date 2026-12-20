@@ -58,6 +58,8 @@ public final class AppContainerView extends FrameLayout {
     private final List<VersionRow> versionRows = new ArrayList<>();
     private final String selectedBuildId;
     private final VersionListener versionListener;
+    private final MenuVisibilityListener menuVisibilityListener;
+    private boolean menuOpen;
     private boolean contentShown;
     private boolean revealed;
     private Runnable onRevealed;
@@ -65,6 +67,10 @@ public final class AppContainerView extends FrameLayout {
 
     public interface VersionListener {
         void onVersionSelected(String buildId, String environment);
+    }
+
+    public interface MenuVisibilityListener {
+        void onMenuVisibilityChanged(boolean open);
     }
 
     public static final class VersionOption {
@@ -103,11 +109,13 @@ public final class AppContainerView extends FrameLayout {
 
     public AppContainerView(Context context, String appId, String title, JSONObject icon,
                             String selectedBuildId, List<VersionOption> versions,
-                            Runnable onExit, VersionListener versionListener) {
+                            Runnable onExit, VersionListener versionListener,
+                            MenuVisibilityListener menuVisibilityListener) {
         super(context);
         this.appId = appId == null ? "" : appId;
         this.selectedBuildId = selectedBuildId == null ? "" : selectedBuildId;
         this.versionListener = versionListener;
+        this.menuVisibilityListener = menuVisibilityListener;
         // Nothing shows until the App has painted, or has taken too long to: the chat beneath never blinks.
         setVisibility(INVISIBLE);
         int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
@@ -445,6 +453,10 @@ public final class AppContainerView extends FrameLayout {
     }
 
     private void openMenu() {
+        if (!menuOpen) {
+            menuOpen = true;
+            if (menuVisibilityListener != null) menuVisibilityListener.onMenuVisibilityChanged(true);
+        }
         updateMenuTheme();
         menuLayer.animate().cancel();
         menuPanel.animate().cancel();
@@ -458,6 +470,9 @@ public final class AppContainerView extends FrameLayout {
     }
 
     private void closeMenu() {
+        if (!menuOpen) return;
+        menuOpen = false;
+        if (menuVisibilityListener != null) menuVisibilityListener.onMenuVisibilityChanged(false);
         menuLayer.animate().cancel();
         menuPanel.animate().cancel();
         menuLayer.setClickable(false);

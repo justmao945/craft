@@ -24,6 +24,8 @@ public final class VisiblePreviewController {
     private final ChatHealthProbe chatHealth;
     private AppContainerView pane;
     private PreviewRenderer preview;
+    /** Pause reasons accumulated from Activity, window focus and the native More sheet. */
+    private final Set<String> pauseReasons = new HashSet<>();
 
     public VisiblePreviewController(MainActivity activity, WebView chatWebView,
                                     CraftStore store, ChatHealthProbe chatHealth) {
@@ -75,7 +77,8 @@ public final class VisiblePreviewController {
         }
         List<AppContainerView.VersionOption> versions = listVersions(appId);
         AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, buildId, versions,
-                this::handleBack, (nextBuildId, nextEnvironment) -> switchVersion(appId, nextBuildId, nextEnvironment));
+                this::handleBack, (nextBuildId, nextEnvironment) -> switchVersion(appId, nextBuildId, nextEnvironment),
+                this::onMenuVisibilityChanged);
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -86,6 +89,7 @@ public final class VisiblePreviewController {
         container.setAppContent(webView);
         preview = new PreviewRenderer(activity, webView, store, this::onRendererGone);
         preview.setOnFirstFrame(container::showContent);
+        preview.setLifecyclePaused(!pauseReasons.isEmpty());
         if ("schedules".equals(appId)) {
             preview.scheduleId = activity.getIntent().getStringExtra(MainActivity.EXTRA_SCHEDULE_ID);
         }
@@ -176,8 +180,30 @@ public final class VisiblePreviewController {
         open(appId, nextEnvironment, buildId, title, taskId, null);
     }
 
+    public void onPause() {
+        setPauseReason("activity", true);
+    }
+
     public void onResume() {
+        setPauseReason("activity", false);
         if (isVisible()) SystemBars.usePreviewAppearance(activity);
+    }
+
+    public void onWindowFocusChanged(boolean hasFocus) {
+        setPauseReason("focus", !hasFocus);
+    }
+
+    private void onMenuVisibilityChanged(boolean open) {
+        setPauseReason("menu", open);
+    }
+
+    private void setPauseReason(String reason, boolean paused) {
+        boolean before = !pauseReasons.isEmpty();
+        if (paused) pauseReasons.add(reason);
+        else pauseReasons.remove(reason);
+        boolean after = !pauseReasons.isEmpty();
+        if (before == after || preview == null) return;
+        preview.setLifecyclePaused(after);
     }
 
     public void onConfigurationChanged() {
@@ -212,6 +238,7 @@ public final class VisiblePreviewController {
     }
 
     private void destroyCurrent() {
+        pauseReasons.remove("menu");
         PreviewRenderer current = preview;
         preview = null;
         if (current != null) current.destroy();

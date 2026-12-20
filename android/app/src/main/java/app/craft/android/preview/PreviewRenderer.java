@@ -74,6 +74,8 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
     private boolean pageReady;
     private boolean rendererGone;
     private boolean destroyed;
+    private boolean lifecyclePaused;
+    private Boolean sentLifecyclePaused;
     public String appId;
     public String environment;
     public String buildId;
@@ -141,6 +143,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
                     if (destroyed || rendererGone) return;
                     layoutForScreenshot();
                     pageReady = true;
+                    dispatchLifecycle();
                     flushReady();
                     signalFirstFrame();
                 });
@@ -173,6 +176,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         this.buildId = buildId;
         String origin = origin(appId, environment);
         pageReady = false;
+        sentLifecyclePaused = null;
         synchronized (logs) {
             logs.clear();
         }
@@ -219,6 +223,22 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
                 rendered.recycle();
             }
         }, () -> callback.onResult(null));
+    }
+
+    /** Delivers the host pause/resume state to the current visible App page. */
+    public void setLifecyclePaused(boolean paused) {
+        lifecyclePaused = paused;
+        dispatchLifecycle();
+    }
+
+    private void dispatchLifecycle() {
+        if (destroyed || rendererGone || !pageReady) return;
+        if (sentLifecyclePaused != null && sentLifecyclePaused == lifecyclePaused) return;
+        sentLifecyclePaused = lifecyclePaused;
+        String state = lifecyclePaused ? "paused" : "active";
+        webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('craft:lifecycle',{detail:{state:'" + state + "'}}));",
+                null);
     }
 
     /** Asks the loaded App to consume Back first; true keeps the App open on its inner page. */

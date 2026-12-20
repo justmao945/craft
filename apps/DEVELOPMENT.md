@@ -66,6 +66,12 @@ payloads or inventing native APIs.
   a useful empty state. Every visible control must work; no stubs or demo buttons.
 - Keep page theme colours in CSS custom properties with light/dark variants; decorative wallpaper
   and icon gradients may use fixed palettes. Use inline SVG for icons.
+- Games and long-running animations should subscribe to `lifecycle` from `@craft/sdk`:
+  `lifecycle.subscribe(state => ...)` reports `active` or `paused` immediately and whenever the host
+  sheet opens, the App is backgrounded, the screen locks, or a system dialog steals focus. Pause the
+  simulation, timers and audio on `paused`; on `active` clamp the first frame delta and do not resume
+  audio without a user gesture. A playing game's `window.craftSystemBack` should pause first and
+  return `true`; return `false` only when Back should leave the App. Persist progress with `storage`.
 
 ## Required development loop
 

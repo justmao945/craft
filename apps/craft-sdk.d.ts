@@ -132,6 +132,15 @@ declare module '@craft/sdk' {
     projects: DevelopmentProject[]
   }
 
+  export type AppLifecycleState = 'active' | 'paused'
+  /** Host-driven App visibility state: paused while the App is covered by the host sheet,
+   *  backgrounded, screen-locked, or behind a focused system dialog. */
+  export const lifecycle: {
+    readonly state: AppLifecycleState
+    /** Calls listener immediately with the current state, then on every pause/resume transition. */
+    subscribe(listener: (state: AppLifecycleState) => void): () => void
+  }
+
   /** Process-memory Development App feed, refreshed by the host while work sessions run. */
   export const development: {
     snapshot(): DevelopmentSnapshot
