@@ -3,6 +3,7 @@ import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
 import { ModelStreamError, openModelStream } from '../platform/modelStream'
 import type { AssistantMessage, ModelMessage } from './context'
+import { wireSystemContent } from './contextBreakdown'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
 /** The DeepSeek Chat Completions client: one native streaming request per round. No agent or tool
@@ -97,11 +98,7 @@ function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolLis
   const wire = messages.map(toProviderMessage)
   const system = wire[0]
   if (system?.role !== 'system' || typeof system.content !== 'string') return wire
-  const manifest = activeTools.map((tool) => `- ${tool.function.name}: ${tool.function.description}`).join('\n')
-  wire[0] = {
-    ...system,
-    content: `${system.content}\n\n<available_tools>\nThis is the complete, current tool list, generated from the tools attached to this request. Total tools: ${activeTools.length}. When asked what tools or capabilities you have, answer from this list and use this total instead of recounting; ignore earlier claims about tool availability.\n${manifest}\n</available_tools>${plan ? `\n\n<todo>\nCurrent shared task plan. Keep it current with the todo tool after verified steps; never infer progress from old messages.\n${plan}\n</todo>` : ''}`,
-  }
+  wire[0] = { ...system, content: wireSystemContent(system.content, activeTools, plan) }
   return wire
 }
 

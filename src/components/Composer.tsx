@@ -4,9 +4,11 @@ import type { FormEvent, RefObject } from 'react'
 import type { DevelopmentProgress } from '../app/developmentProgress'
 import { AppBadge } from './AppBadge'
 import type { AppBadgeIcon } from './AppBadge'
+import { ContextUsagePanel } from './ContextUsagePanel'
 import { DevelopmentProgressPanel } from './DevelopmentProgressPanel'
 import { ProgressRing } from './ProgressRing'
 import type { Translator } from '../shared/i18n'
+import type { ContextBreakdown } from '../shared/types'
 import type { VoiceState } from '../app/useVoice'
 import { ActionGrid } from './workViews'
 import type { ActionEntry } from './workViews'
@@ -25,7 +27,7 @@ export type PlusAppEntry = {
   active?: boolean
   run: () => void
 }
-export type ComposerPanel = 'plus' | 'apps' | 'progress' | null
+export type ComposerPanel = 'plus' | 'apps' | 'progress' | 'context' | null
 
 /** Four rounded App tiles drawn in the same hand as the neighbouring + (same stroke, round joins);
  *  one step smaller, because a filled grid reads heavier than a bare cross at equal size. */
@@ -40,13 +42,58 @@ function AppsGlyph() {
 
 const LONG_PRESS_MS = 450
 
+/** Long-press arbitration shared by both composer buttons: holding opens a sheet, a short tap
+ *  keeps the button's normal click and never fires both actions. */
+function useLongPress(action: () => void, delay = LONG_PRESS_MS) {
+  const timer = useRef<number | undefined>(undefined)
+  const reset = useRef<number | undefined>(undefined)
+  const fired = useRef(false)
+  const clear = () => {
+    if (timer.current !== undefined) {
+      window.clearTimeout(timer.current)
+      timer.current = undefined
+    }
+  }
+  const start = () => {
+    clear()
+    window.clearTimeout(reset.current)
+    fired.current = false
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined
+      fired.current = true
+      action()
+    }, delay)
+  }
+  const finish = () => {
+    clear()
+    if (!fired.current) return
+    // A touch long-press may not synthesize a click; release the suppression either way.
+    window.clearTimeout(reset.current)
+    reset.current = window.setTimeout(() => { fired.current = false }, 400)
+  }
+  const cancel = () => {
+    clear()
+    fired.current = false
+  }
+  const consume = () => {
+    if (!fired.current) return false
+    window.clearTimeout(reset.current)
+    fired.current = false
+    return true
+  }
+  useEffect(() => () => {
+    if (timer.current !== undefined) window.clearTimeout(timer.current)
+    if (reset.current !== undefined) window.clearTimeout(reset.current)
+  }, [])
+  return { start, finish, cancel, consume }
+}
+
 /** The composer and what sits above it: typed-work matches, the Plus tools panel, the Apps panel,
- *  the long-press development progress sheet, voice status and attachment. The leading + opens
- *  tools (photo, camera, voice); the trailing button stops a run, sends non-empty input, keeps
- *  voice controls while recording, and opens Apps when input is blank. A ring around + fills as
- *  context approaches its compaction trigger; the Apps button's outer ring shows overall App
- *  development progress, and a long press opens the per-App progress sheet. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, composerRef, imageInputRef, t }: {
+ *  the long-press development progress and context composition sheets, voice status and attachment.
+ *  The leading + opens tools (photo, camera, voice) and a long press opens context composition;
+ *  the trailing button stops a run, sends non-empty input, keeps voice controls while recording,
+ *  and opens Apps when input is blank (long press opens development progress). */
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, contextBreakdown, contextWindowTokens, contextTriggerTokens, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -69,6 +116,9 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   development: DevelopmentProgress
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
+  contextBreakdown?: ContextBreakdown
+  contextWindowTokens: number
+  contextTriggerTokens: number
   composerRef: RefObject<HTMLTextAreaElement | null>
   imageInputRef: RefObject<HTMLInputElement | null>
   t: Translator
@@ -87,46 +137,14 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   }, [input, focused, tips.length])
   const hint = input || focused || !tips.length ? placeholder : tips[tip % tips.length]
 
-  const longPressTimer = useRef<number | undefined>(undefined)
-  const longPressReset = useRef<number | undefined>(undefined)
-  const longPressFired = useRef(false)
-  const cancelLongPress = () => {
-    if (longPressTimer.current !== undefined) {
-      window.clearTimeout(longPressTimer.current)
-      longPressTimer.current = undefined
-    }
+  const plusPress = useLongPress(() => onPanel('context'))
+  const appsPress = useLongPress(() => onPanel('progress'))
+  const togglePlus = () => {
+    if (plusPress.consume()) return
+    onPanel(panel === 'plus' ? null : 'plus')
   }
-  const startLongPress = () => {
-    cancelLongPress()
-    window.clearTimeout(longPressReset.current)
-    longPressFired.current = false
-    longPressTimer.current = window.setTimeout(() => {
-      longPressTimer.current = undefined
-      longPressFired.current = true
-      onPanel('progress')
-    }, LONG_PRESS_MS)
-  }
-  const finishLongPress = () => {
-    cancelLongPress()
-    if (!longPressFired.current) return
-    // A touch long-press may not synthesize a click; release the suppression either way.
-    window.clearTimeout(longPressReset.current)
-    longPressReset.current = window.setTimeout(() => { longPressFired.current = false }, 400)
-  }
-  const cancelLongPressGesture = () => {
-    cancelLongPress()
-    longPressFired.current = false
-  }
-  useEffect(() => () => {
-    if (longPressTimer.current !== undefined) window.clearTimeout(longPressTimer.current)
-    if (longPressReset.current !== undefined) window.clearTimeout(longPressReset.current)
-  }, [])
   const toggleApps = () => {
-    if (longPressFired.current) {
-      window.clearTimeout(longPressReset.current)
-      longPressFired.current = false
-      return
-    }
+    if (appsPress.consume()) return
     onPanel(panel === 'apps' ? null : 'apps')
   }
   const showAppsProgress = development.total > 0 || development.active
@@ -158,7 +176,10 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               </div>
               : <p className="plus-empty">{t('apps.empty')}</p>}
           </section>
-          : <DevelopmentProgressPanel development={development} t={t} />}
+          : panel === 'progress'
+            ? <DevelopmentProgressPanel development={development} t={t} />
+            : <ContextUsagePanel breakdown={contextBreakdown} windowTokens={contextWindowTokens}
+              triggerTokens={contextTriggerTokens} hasUsage={contextPercent !== undefined} t={t} />}
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
       {voice === 'recording' ? <i className="voice-dot" /> : <LoaderCircle className="spin" size={15} />}
@@ -169,13 +190,22 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
       <button aria-label={t('composer.removeAttachment')} onClick={onRemoveImage}><X size={14} /></button>
     </div>}
     <form className="composer" onSubmit={onSend}>
-      <button type="button" className={`composer-plus ${panel === 'plus' ? 'active' : ''}`}
+      <button type="button" className={`composer-plus ${panel === 'plus' || panel === 'context' ? 'active' : ''}`}
         aria-label={t('composer.plus')}
-        aria-expanded={panel === 'plus'}
+        aria-expanded={panel === 'plus' || panel === 'context'}
         aria-haspopup="dialog"
+        title={t('composer.contextHint')}
         disabled={voice !== 'idle'}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={() => onPanel(panel === 'plus' ? null : 'plus')}>
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          event.preventDefault()
+          plusPress.start()
+        }}
+        onPointerUp={plusPress.finish}
+        onPointerCancel={plusPress.cancel}
+        onPointerLeave={plusPress.cancel}
+        onContextMenu={(event) => event.preventDefault()}
+        onClick={togglePlus}>
         {voice === 'idle' && (contextPercent !== undefined || busy) && <ProgressRing className="context-ring"
           progress={contextPercent ?? 0}
           active={busy}
@@ -215,11 +245,11 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               onPointerDown={(event) => {
                 if (event.button !== 0) return
                 event.preventDefault()
-                startLongPress()
+                appsPress.start()
               }}
-              onPointerUp={finishLongPress}
-              onPointerCancel={cancelLongPressGesture}
-              onPointerLeave={() => { cancelLongPress(); longPressFired.current = false }}
+              onPointerUp={appsPress.finish}
+              onPointerCancel={appsPress.cancel}
+              onPointerLeave={appsPress.cancel}
               onContextMenu={(event) => event.preventDefault()}
               onClick={toggleApps}>
               {showAppsProgress && <ProgressRing className="apps-ring"

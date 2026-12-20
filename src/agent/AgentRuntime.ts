@@ -18,6 +18,7 @@ import { currentPersona, personaInstruction } from './personas'
 import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
+import { buildContextBreakdown } from './contextBreakdown'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
@@ -254,9 +255,10 @@ export class AgentRuntime {
       this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
       const thinking = startStep(record, { kind: 'round', round, subagent })
+      const roundTools = toolsForRound()
       let assistant: AssistantMessage
       try {
-        assistant = await requestWithRecovery(config, messages, toolsForRound(), usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
+        assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
       } finally {
         endStep(record, thinking)
       }
@@ -266,6 +268,8 @@ export class AgentRuntime {
         turnUsage.cache += usage.cacheHitTokens
         // The final round's prompt is the context the next reply starts from.
         turnUsage.context = usage.promptTokens
+        const breakdown = buildContextBreakdown(messages, roundTools, plan, usage.promptTokens)
+        if (breakdown) turnUsage.breakdown = breakdown
       }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)

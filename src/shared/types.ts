@@ -84,6 +84,20 @@ export interface CompileResult {
   diagnostics: string[]
 }
 
+/** Prompt blocks shown in the context breakdown sheet. */
+export type ContextCategory = 'system' | 'tools' | 'plan' | 'dialogue' | 'calls' | 'results' | 'compaction' | 'attachments' | 'other'
+
+export interface ContextSlice {
+  id: ContextCategory
+  tokens: number
+}
+
+/** Composition of one live prompt; parts are scaled to the provider's exact prompt token count. */
+export interface ContextBreakdown {
+  total: number
+  parts: ContextSlice[]
+}
+
 /** Provider token usage of one assistant turn, summed over its model rounds. */
 export interface TokenUsage {
   input: number
@@ -92,6 +106,8 @@ export interface TokenUsage {
   cache: number
   /** Prompt tokens of the turn's final round: the live context size. */
   context?: number
+  /** Estimated block composition of the turn's final prompt. */
+  breakdown?: ContextBreakdown
 }
 
 export interface ChatMessage {

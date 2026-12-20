@@ -303,10 +303,12 @@ export default function App() {
   }, [settled])
 
   // How close the context is to its compaction trigger after the latest completed reply.
-  const lastContextTokens = active
-    ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage?.context
+  const latestUsage = active
+    ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage
     : undefined
-  const triggerTokens = (config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW)
+  const lastContextTokens = latestUsage?.context
+  const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW
+  const triggerTokens = contextWindow
     * (config.compactionPercent && config.compactionPercent > 0 ? config.compactionPercent : COMPACTION_PERCENT) / 100
   const contextPercent = lastContextTokens && triggerTokens > 0
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
@@ -331,7 +333,9 @@ export default function App() {
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries} development={development}
-        contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
+        contextPercent={contextPercent} contextBreakdown={latestUsage?.breakdown}
+        contextWindowTokens={contextWindow} contextTriggerTokens={triggerTokens}
+        composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
   </div>}
