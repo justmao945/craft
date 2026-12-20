@@ -76,6 +76,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
     private boolean destroyed;
     public String appId;
     public String environment;
+    public String buildId;
     /** Notification-selected schedule row; null for ordinary App launches. */
     public String scheduleId;
     /** Development task selected from a chat card; null when opening the task list. */
@@ -159,11 +160,17 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         return "https://" + id + "." + env + ".craft.local/";
     }
 
-    /** Loads a stored build, or the error page when its pointer or files are missing. */
+    /** Loads the environment pointer's build. */
     public void load(String appId, String environment) {
+        load(appId, environment, null);
+    }
+
+    /** Loads a specific immutable build (or the environment pointer when buildId is null), or the error page. */
+    public void load(String appId, String environment, String buildId) {
         if (destroyed || rendererGone) return;
         this.appId = appId;
         this.environment = environment;
+        this.buildId = buildId;
         String origin = origin(appId, environment);
         pageReady = false;
         synchronized (logs) {
@@ -178,7 +185,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
                 build = new CraftStore.Build("system-" + appId, json.optString("js", ""),
                         json.optString("css", ""), null);
             } else {
-                build = store.getBuildFor(appId, environment);
+                build = store.getBuildForVersion(appId, environment, buildId);
             }
         } catch (Exception e) {
             String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
@@ -261,6 +268,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         firstFrameCallback = null;
         appId = null;
         environment = null;
+        buildId = null;
         scheduleId = null;
         developmentTaskId = null;
         if (webView.getParent() instanceof ViewGroup) {

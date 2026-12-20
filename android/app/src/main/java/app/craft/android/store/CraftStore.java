@@ -397,14 +397,35 @@ public class CraftStore {
         return artifacts.getBuildFor(appId, environment);
     }
 
+    /** A specific immutable build, or the environment pointer when buildId is null. */
+    public synchronized Build getBuildForVersion(String appId, String environment, String buildId) throws IOException, JSONException {
+        return artifacts.getBuildForVersion(appId, environment, buildId);
+    }
+
+    /** Build id currently named by the draft or release pointer, or null when unset. */
+    public synchronized String buildIdFor(String appId, String environment) throws IOException {
+        registry.requireApp(appId);
+        return artifacts.pointerBuildId(appId, environment);
+    }
+
     /** Whether an environment pointer resolves to a complete build directory, without reading its files. */
     public synchronized boolean hasBuild(String appId, String environment) throws IOException, JSONException {
         return artifacts.hasBuild(appId, environment);
     }
 
+    /** Whether the named immutable build directory has both bundle files. */
+    public synchronized boolean hasBuildId(String appId, String buildId) throws IOException {
+        return artifacts.hasBuildId(appId, buildId);
+    }
+
     /** Requested environment's build icon, or null when absent/invalid; null for system Apps. */
     public synchronized JSONObject getBuildIconFor(String appId, String environment) throws IOException {
         return artifacts.getBuildIconFor(appId, environment);
+    }
+
+    /** Selected build's icon, falling back to the environment pointer when buildId is null. */
+    public synchronized JSONObject getBuildIconForVersion(String appId, String environment, String buildId) throws IOException {
+        return artifacts.getBuildIconForVersion(appId, environment, buildId);
     }
 
     /** Publishes a snapshot: requires a stored build, updates the release pointer. */

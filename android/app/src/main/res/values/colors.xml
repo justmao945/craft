@@ -16,6 +16,7 @@
     <color name="app_sheet_handle">#D5D7DE</color>
     <color name="app_sheet_track">#ECEEF5</color>
     <color name="app_sheet_selected">#FFFFFF</color>
+    <color name="app_sheet_accent">#5B55E7</color>
     <color name="app_tone_settings_hi">#C6D0DE</color>
     <color name="app_tone_settings_lo">#C6D0DE</color>
     <color name="app_tone_schedules_hi">#38B6A4</color>

@@ -18,13 +18,16 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
+import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /** The host supplies only the two floating capsule controls. Each App renders its own title and
@@ -50,29 +53,60 @@ public final class AppContainerView extends FrameLayout {
     private final AppMark menuMark;
     private final List<TextView> menuPrimaryText = new ArrayList<>();
     private final List<TextView> menuSecondaryText = new ArrayList<>();
-    private final LinearLayout versionRow;
-    private final LinearLayout versionTrack;
-    private final TextView versionRelease;
-    private final TextView versionDraft;
+    private final LinearLayout versionSection;
+    private final LinearLayout versionList;
+    private final List<VersionRow> versionRows = new ArrayList<>();
+    private final String selectedBuildId;
     private final VersionListener versionListener;
-    private String environment;
-    private final boolean canSwitchVersion;
     private boolean contentShown;
     private boolean revealed;
     private Runnable onRevealed;
     private final Runnable loadingReveal = this::revealLoading;
 
     public interface VersionListener {
-        void onVersionSelected(String environment);
+        void onVersionSelected(String buildId, String environment);
+    }
+
+    public static final class VersionOption {
+        public final String buildId;
+        public final String environment;
+        public final String message;
+        public final long createdAt;
+        public final boolean draft;
+        public final boolean currentRelease;
+
+        public VersionOption(String buildId, String environment, String message, long createdAt, boolean draft, boolean currentRelease) {
+            this.buildId = buildId;
+            this.environment = environment;
+            this.message = message == null ? "" : message;
+            this.createdAt = createdAt;
+            this.draft = draft;
+            this.currentRelease = currentRelease;
+        }
+    }
+
+    private static final class VersionRow {
+        final VersionOption option;
+        final LinearLayout container;
+        final TextView title;
+        final TextView subtitle;
+        final TextView check;
+
+        VersionRow(VersionOption option, LinearLayout container, TextView title, TextView subtitle, TextView check) {
+            this.option = option;
+            this.container = container;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.check = check;
+        }
     }
 
     public AppContainerView(Context context, String appId, String title, JSONObject icon,
-                            String environment, boolean canSwitchVersion,
+                            String selectedBuildId, List<VersionOption> versions,
                             Runnable onExit, VersionListener versionListener) {
         super(context);
         this.appId = appId == null ? "" : appId;
-        this.environment = "draft".equals(environment) ? "draft" : "release";
-        this.canSwitchVersion = canSwitchVersion;
+        this.selectedBuildId = selectedBuildId == null ? "" : selectedBuildId;
         this.versionListener = versionListener;
         // Nothing shows until the App has painted, or has taken too long to: the chat beneath never blinks.
         setVisibility(INVISIBLE);
@@ -214,56 +248,108 @@ public final class AppContainerView extends FrameLayout {
         menuIdentity.addView(identity, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        versionRow = new LinearLayout(context);
-        versionRow.setOrientation(LinearLayout.HORIZONTAL);
-        versionRow.setGravity(Gravity.CENTER_VERTICAL);
-        versionRow.setPadding(dp(16), dp(4), dp(16), dp(2));
-        menuPanel.addView(versionRow, new LinearLayout.LayoutParams(
+        List<VersionOption> options = versions == null ? new ArrayList<>() : versions;
+        versionSection = new LinearLayout(context);
+        versionSection.setOrientation(LinearLayout.VERTICAL);
+        versionSection.setPadding(dp(16), dp(4), dp(16), 0);
+        menuPanel.addView(versionSection, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView versionLabel = new TextView(context);
         versionLabel.setText(R.string.app_menu_version);
-        versionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        versionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         versionLabel.setGravity(Gravity.START);
+        versionLabel.setPadding(dp(2), 0, dp(2), dp(6));
         menuSecondaryText.add(versionLabel);
-        versionRow.addView(versionLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        versionSection.addView(versionLabel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        versionTrack = new LinearLayout(context);
-        versionTrack.setOrientation(LinearLayout.HORIZONTAL);
-        versionTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
-        versionRow.addView(versionTrack, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        versionRelease = versionOption(context, R.string.app_menu_release);
-        versionDraft = versionOption(context, R.string.app_menu_draft);
-        versionRelease.setOnClickListener(view -> selectEnvironment("release"));
-        versionDraft.setOnClickListener(view -> selectEnvironment("draft"));
-        versionTrack.addView(versionRelease, new LinearLayout.LayoutParams(dp(68), dp(30)));
-        versionTrack.addView(versionDraft, new LinearLayout.LayoutParams(dp(68), dp(30)));
-        versionRow.setVisibility(canSwitchVersion ? VISIBLE : GONE);
+        ScrollView versionScroll = new ScrollView(context);
+        versionScroll.setVerticalScrollBarEnabled(false);
+        versionList = new LinearLayout(context);
+        versionList.setOrientation(LinearLayout.VERTICAL);
+        versionScroll.addView(versionList, new ScrollView.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        int visibleRows = Math.min(Math.max(options.size(), 1), 4);
+        versionSection.addView(versionScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(visibleRows * 48)));
+        for (VersionOption option : options) {
+            VersionRow row = createVersionRow(context, option);
+            versionRows.add(row);
+            versionList.addView(row.container, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        }
+        versionSection.setVisibility(options.size() > 0 ? VISIBLE : GONE);
 
         updateMenuTheme();
     }
 
-    private TextView versionOption(Context context, int label) {
-        TextView option = new TextView(context);
-        option.setText(label);
-        option.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        option.setGravity(Gravity.CENTER);
-        option.setIncludeFontPadding(false);
-        option.setClickable(true);
-        option.setFocusable(true);
-        return option;
+    private VersionRow createVersionRow(Context context, VersionOption option) {
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.HORIZONTAL);
+        container.setGravity(Gravity.CENTER_VERTICAL);
+        container.setPadding(dp(10), 0, dp(8), 0);
+        container.setClickable(true);
+        container.setFocusable(true);
+
+        LinearLayout copy = new LinearLayout(context);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setGravity(Gravity.CENTER_VERTICAL);
+        container.addView(copy, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+        TextView title = new TextView(context);
+        title.setText(versionTitle(context, option));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setIncludeFontPadding(false);
+        copy.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView subtitle = new TextView(context);
+        subtitle.setText(versionSubtitle(context, option));
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        subtitle.setMaxLines(1);
+        subtitle.setEllipsize(TextUtils.TruncateAt.END);
+        subtitle.setPadding(0, dp(3), 0, 0);
+        copy.addView(subtitle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView check = new TextView(context);
+        check.setText("\u2713");
+        check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        check.setGravity(Gravity.CENTER);
+        check.setIncludeFontPadding(false);
+        container.addView(check, new LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.MATCH_PARENT));
+        container.setOnClickListener(view -> selectVersion(option));
+        return new VersionRow(option, container, title, subtitle, check);
     }
 
-    private void selectEnvironment(String next) {
-        if (next.equals(environment)) {
+    private String versionTitle(Context context, VersionOption option) {
+        if (option.draft) return context.getString(R.string.app_menu_draft);
+        String message = option.message.trim();
+        if (!message.isEmpty()) return message;
+        return context.getString(option.currentRelease ? R.string.app_menu_release : R.string.app_menu_version);
+    }
+
+    private String versionSubtitle(Context context, VersionOption option) {
+        if (option.draft) return context.getString(R.string.app_menu_unpublished);
+        String date = option.createdAt > 0 ? formatVersionDate(option.createdAt) : context.getString(R.string.app_menu_release);
+        return option.currentRelease ? date + " \u00b7 " + context.getString(R.string.app_menu_current) : date;
+    }
+
+    private static String formatVersionDate(long time) {
+        return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(time));
+    }
+
+    private void selectVersion(VersionOption option) {
+        if (option.buildId == null || option.buildId.equals(selectedBuildId)) {
             closeMenu();
             return;
         }
         if (versionListener == null) return;
         closeMenu();
-        versionListener.onVersionSelected(next);
+        versionListener.onVersionSelected(option.buildId, option.environment);
     }
 
     /** Called after the root is attached; requesting insets before that is a no-op on some devices. */
@@ -390,24 +476,24 @@ public final class AppContainerView extends FrameLayout {
         menuHandle.getBackground().setTint(ContextCompat.getColor(context, R.color.app_sheet_handle));
         for (TextView text : menuPrimaryText) text.setTextColor(ink);
         for (TextView text : menuSecondaryText) text.setTextColor(ContextCompat.getColor(context, R.color.preview_ink_2));
-        GradientDrawable trackBackground = new GradientDrawable();
-        trackBackground.setCornerRadius(dp(12));
-        trackBackground.setColor(ContextCompat.getColor(context, R.color.app_sheet_track));
-        versionTrack.setBackground(trackBackground);
-        styleVersionOption(versionRelease, "release".equals(environment));
-        styleVersionOption(versionDraft, "draft".equals(environment));
+        updateVersionRows();
     }
 
-    private void styleVersionOption(TextView option, boolean selected) {
+    private void updateVersionRows() {
         Context context = getContext();
-        GradientDrawable background = new GradientDrawable();
-        background.setCornerRadius(dp(9));
-        background.setColor(ContextCompat.getColor(context,
-                selected ? R.color.app_sheet_selected : android.R.color.transparent));
-        option.setBackground(background);
-        option.setTextColor(ContextCompat.getColor(context,
-                selected ? R.color.app_shell_ink : R.color.preview_ink_2));
-        option.setTypeface(Typeface.create("sans-serif", selected ? Typeface.BOLD : Typeface.NORMAL));
+        for (VersionRow row : versionRows) {
+            boolean selected = row.option.buildId != null && row.option.buildId.equals(selectedBuildId);
+            GradientDrawable background = new GradientDrawable();
+            background.setCornerRadius(dp(10));
+            background.setColor(ContextCompat.getColor(context,
+                    selected ? R.color.app_sheet_track : android.R.color.transparent));
+            row.container.setBackground(background);
+            row.title.setTextColor(ContextCompat.getColor(context, R.color.app_shell_ink));
+            row.title.setTypeface(Typeface.create("sans-serif", selected ? Typeface.BOLD : Typeface.NORMAL));
+            row.subtitle.setTextColor(ContextCompat.getColor(context, R.color.preview_ink_2));
+            row.check.setVisibility(selected ? VISIBLE : INVISIBLE);
+            row.check.setTextColor(ContextCompat.getColor(context, R.color.app_sheet_accent));
+        }
     }
 
     /** One App tile, the page's AppBadge in native form: the same tone and geometric glyph as the

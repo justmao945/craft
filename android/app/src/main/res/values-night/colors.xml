@@ -9,4 +9,5 @@
     <color name="app_sheet_handle">#56575E</color>
     <color name="app_sheet_track">#2A2B31</color>
     <color name="app_sheet_selected">#3A3B42</color>
+    <color name="app_sheet_accent">#8A84FF</color>
 </resources>

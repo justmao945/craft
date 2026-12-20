@@ -9,6 +9,8 @@
     <string name="app_menu_version">Version</string>
     <string name="app_menu_release">Release</string>
     <string name="app_menu_draft">Draft</string>
+    <string name="app_menu_unpublished">Unpublished</string>
+    <string name="app_menu_current">Current</string>
     <string name="app_loading">Opening…</string>
     <!-- The foreground service that keeps an agent working in the background. -->
     <string name="agent_channel">Background work</string>

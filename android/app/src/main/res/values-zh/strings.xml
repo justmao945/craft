@@ -9,6 +9,8 @@
     <string name="app_menu_version">版本</string>
     <string name="app_menu_release">发布版</string>
     <string name="app_menu_draft">草稿版</string>
+    <string name="app_menu_unpublished">未发布</string>
+    <string name="app_menu_current">当前</string>
     <string name="app_loading">正在打开…</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>

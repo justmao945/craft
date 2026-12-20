@@ -161,11 +161,22 @@ final class AppArtifacts {
 
     /** The requested environment's build icon; system Apps and missing/bad icons yield null. */
     JSONObject getBuildIconFor(String appId, String environment) throws IOException {
+        return getBuildIconForVersion(appId, environment, null);
+    }
+
+    /** The selected build's icon, or the environment pointer's icon when buildId is null. */
+    JSONObject getBuildIconForVersion(String appId, String environment, String buildId) throws IOException {
         CraftStore.AppInfo app = store.registry.requireApp(appId);
         if (app.system) return null;
         String env = environment == null ? "" : environment;
         if (!"draft".equals(env) && !"release".equals(env)) {
             throw new IllegalArgumentException("Unknown environment: " + env);
+        }
+        if (buildId != null && !buildId.isEmpty()) {
+            if (!buildId.matches(CraftStore.SAFE_SEGMENT_PATTERN)) {
+                throw new IllegalArgumentException("Invalid build id: " + buildId);
+            }
+            return iconForBuild(appId, buildId);
         }
         return iconForBuild(appId, pointerBuildId(appId, env));
     }
@@ -245,6 +256,14 @@ final class AppArtifacts {
         return number;
     }
 
+    /** True when the named immutable build directory has both bundle files. */
+    boolean hasBuildId(String appId, String buildId) throws IOException {
+        store.registry.requireApp(appId);
+        if (buildId == null || !buildId.matches(CraftStore.SAFE_SEGMENT_PATTERN)) return false;
+        File buildDir = new File(buildsDir(appId), buildId);
+        return new File(buildDir, CraftStore.BUILD_JS).isFile() && new File(buildDir, CraftStore.BUILD_CSS).isFile();
+    }
+
     /** True when the environment pointer resolves to a build directory with both bundle files. */
     boolean hasBuild(String appId, String environment) throws IOException, JSONException {
         store.registry.requireApp(appId);
@@ -259,13 +278,21 @@ final class AppArtifacts {
     }
 
     public CraftStore.Build getBuildFor(String appId, String environment) throws IOException, JSONException {
+        return getBuildForVersion(appId, environment, null);
+    }
+
+    /** The named immutable build, or the environment pointer's build when buildId is null. */
+    public CraftStore.Build getBuildForVersion(String appId, String environment, String buildId) throws IOException, JSONException {
         store.registry.requireApp(appId);
         String env = environment == null ? "" : environment;
         if (!"draft".equals(env) && !"release".equals(env)) {
             throw new IllegalArgumentException("Unknown environment: " + env);
         }
-        String buildId = pointerBuildId(appId, env);
-        if (buildId == null) {
+        if (buildId != null && !buildId.isEmpty()) {
+            return getBuild(appId, buildId);
+        }
+        String pointedBuildId = pointerBuildId(appId, env);
+        if (pointedBuildId == null) {
             if ("draft".equals(env)) {
                 throw new IllegalStateException("No draft build available for app " + appId
                         + ". Save a build with draft:true first.");
@@ -273,7 +300,7 @@ final class AppArtifacts {
             throw new IllegalStateException("No release build available for app " + appId
                     + ". Publish a snapshot first.");
         }
-        return getBuild(appId, buildId);
+        return getBuild(appId, pointedBuildId);
     }
 
     String pointerBuildId(String appId, String environment) throws IOException {

@@ -8,8 +8,11 @@ import app.craft.android.ui.SystemBars;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
-
 import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /** Hosts the isolated native renderer that shows an App over the chat WebView, with the floating
  *  More/Exit capsule, bottom identity sheet and first-frame loading layer. Back closes the page;
@@ -42,6 +45,21 @@ public final class VisiblePreviewController {
      *  open is replaced or closed before that, so a caller can close what it showed over the chat
      *  without that change ever being visible. */
     public void open(String appId, String environment, String title, String taskId, Runnable onShown) {
+        if (appId == null || appId.isEmpty() || !(chatWebView.getParent() instanceof ViewGroup)) {
+            if (onShown != null) onShown.run();
+            return;
+        }
+        String buildId = null;
+        try {
+            CraftStore.AppInfo app = store.requireApp(appId);
+            if (!app.system) buildId = store.buildIdFor(appId, environment);
+        } catch (Exception ignored) {
+            // A missing pointer still opens the renderer's error page with its usual message.
+        }
+        open(appId, environment, buildId, title, taskId, onShown);
+    }
+
+    private void open(String appId, String environment, String buildId, String title, String taskId, Runnable onShown) {
         if (appId == null || appId.isEmpty() || !(chatWebView.getParent() instanceof ViewGroup parent)) {
             if (onShown != null) onShown.run();
             return;
@@ -51,20 +69,13 @@ public final class VisiblePreviewController {
         String appTitle = title == null || title.trim().isEmpty() ? "Kaiwu Craft Preview" : title.trim();
         JSONObject icon = null;
         try {
-            icon = store.getBuildIconFor(appId, environment);
+            icon = store.getBuildIconForVersion(appId, environment, buildId);
         } catch (Exception ignored) {
             // A bad or missing icon must never stop the App from opening.
         }
-        boolean canSwitchVersion = false;
-        try {
-            CraftStore.AppInfo app = store.requireApp(appId);
-            canSwitchVersion = !app.system && app.releaseSnapshotId != null && app.hasDraft
-                    && store.hasBuild(appId, "release") && store.hasBuild(appId, "draft");
-        } catch (Exception ignored) {
-            // A missing or unreadable App has no version switch.
-        }
-        AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, environment,
-                canSwitchVersion, this::handleBack, next -> switchVersion(appId, next));
+        List<AppContainerView.VersionOption> versions = listVersions(appId);
+        AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, buildId, versions,
+                this::handleBack, (nextBuildId, nextEnvironment) -> switchVersion(appId, nextBuildId, nextEnvironment));
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -85,7 +96,49 @@ public final class VisiblePreviewController {
         SystemBars.usePreviewAppearance(activity);
         container.setOnRevealed(onShown);
         container.startLoadingReveal();
-        preview.load(appId, environment);
+        preview.load(appId, environment, buildId);
+    }
+
+    private List<AppContainerView.VersionOption> listVersions(String appId) {
+        List<AppContainerView.VersionOption> versions = new ArrayList<>();
+        try {
+            CraftStore.AppInfo app = store.requireApp(appId);
+            if (app.system) return versions;
+            String releaseBuildId = store.buildIdFor(appId, "release");
+            String draftBuildId = store.buildIdFor(appId, "draft");
+            List<CraftStore.SnapshotInfo> snapshots = store.listSnapshots(appId);
+            Set<String> seen = new HashSet<>();
+            // Prefer the release snapshot's own label when several snapshots share its build.
+            for (int pass = 0; pass < 2; pass++) {
+                for (CraftStore.SnapshotInfo snapshot : snapshots) {
+                    boolean isReleaseSnapshot = snapshot.id.equals(app.releaseSnapshotId);
+                    if (pass == 0 && !isReleaseSnapshot) continue;
+                    if (pass == 1 && isReleaseSnapshot) continue;
+                    if (snapshot.buildId == null || snapshot.buildId.isEmpty() || seen.contains(snapshot.buildId)) continue;
+                    if (!store.hasBuildId(appId, snapshot.buildId)) continue;
+                    seen.add(snapshot.buildId);
+                    boolean currentRelease = snapshot.buildId.equals(releaseBuildId);
+                    versions.add(new AppContainerView.VersionOption(snapshot.buildId, "release",
+                            snapshot.message, snapshot.createdAt, false, currentRelease));
+                }
+            }
+            if (releaseBuildId != null && !releaseBuildId.isEmpty() && !seen.contains(releaseBuildId)
+                    && store.hasBuildId(appId, releaseBuildId)) {
+                seen.add(releaseBuildId);
+                versions.add(new AppContainerView.VersionOption(releaseBuildId, "release", "", 0L, false, true));
+            }
+            if (draftBuildId != null && !draftBuildId.isEmpty() && !draftBuildId.equals(releaseBuildId)
+                    && !seen.contains(draftBuildId) && store.hasBuildId(appId, draftBuildId)) {
+                versions.add(new AppContainerView.VersionOption(draftBuildId, "draft", "", Long.MAX_VALUE, true, false));
+            }
+            versions.sort((left, right) -> {
+                if (left.draft != right.draft) return left.draft ? -1 : 1;
+                return Long.compare(right.createdAt, left.createdAt);
+            });
+        } catch (Exception ignored) {
+            // An unreadable App still opens, just without version choices.
+        }
+        return versions;
     }
 
     /** Closes the App page and returns to the chat document underneath. */
@@ -108,17 +161,19 @@ public final class VisiblePreviewController {
         return true;
     }
 
-    private void switchVersion(String appId, String nextEnvironment) {
+    private void switchVersion(String appId, String buildId, String nextEnvironment) {
         PreviewRenderer current = preview;
-        if (current == null || !appId.equals(current.appId) || nextEnvironment.equals(current.environment)) return;
+        if (current == null || !appId.equals(current.appId) || buildId == null || buildId.isEmpty()) return;
+        if (buildId.equals(current.buildId) && nextEnvironment.equals(current.environment)) return;
+        if (!"release".equals(nextEnvironment) && !"draft".equals(nextEnvironment)) return;
         try {
-            if (!store.hasBuild(appId, nextEnvironment)) return;
+            if (!store.hasBuildId(appId, buildId)) return;
         } catch (Exception ignored) {
             return;
         }
         String title = activity.getTitle().toString();
         String taskId = current.developmentTaskId;
-        open(appId, nextEnvironment, title, taskId, null);
+        open(appId, nextEnvironment, buildId, title, taskId, null);
     }
 
     public void onResume() {
@@ -149,10 +204,11 @@ public final class VisiblePreviewController {
         }
         String appId = renderer.appId;
         String environment = renderer.environment;
+        String buildId = renderer.buildId;
         String title = activity.getTitle().toString();
         String taskId = renderer.developmentTaskId;
         destroyCurrent();
-        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, title, taskId, null);
+        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, buildId, title, taskId, null);
     }
 
     private void destroyCurrent() {
