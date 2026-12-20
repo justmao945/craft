@@ -20,6 +20,7 @@ import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
+import { shakeToolResults } from './shake'
 import { capText, clampWebCount } from './toolOutput'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
@@ -250,6 +251,12 @@ export class AgentRuntime {
     const subagent = this.subagentRunning
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
+      // Local mechanical shake first: older bulky tool results become tiny markers, which can
+      // pull the context back under the compaction trigger without spending a model round.
+      const shaken = shakeToolResults(messages)
+      if (shaken.changed && usage.reported && usage.promptTokens > 0 && shaken.tokensBefore > 0) {
+        usage.promptTokens = Math.max(0, Math.round(usage.promptTokens * shaken.tokensAfter / shaken.tokensBefore))
+      }
       await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus, this.compacted)
       // Reports wait until the previous round's tool results are complete, then join the context.
       this.flushExternalMessages()
