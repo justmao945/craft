@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Camera, Check, ImagePlus, Mic } from 'lucide-react'
-import { Conversations } from './conversations'
+import { Conversations, NEW_APP_KEY } from './conversations'
 import type { AppLayer } from '../agent/contracts'
 import type { Conversation } from './conversations'
 import { useBackGesture } from './backGesture'
@@ -22,8 +22,40 @@ import { useRecentApps } from './useRecentApps'
 import { useChatWallpaper } from './useChatWallpaper'
 import { useDevelopmentFeed } from './useDevelopmentFeed'
 import { listenForSystemActions } from './systemActions'
+import { developmentFingerprint, summarizeDevelopment } from './developmentProgress'
+import type { DevelopmentInput } from './developmentProgress'
 import type { AgentConfig, AppInfo } from '../shared/types'
 import './styles.css'
+
+/** Real-time development plans for every user App plus a newly starting App that has no id yet. */
+function collectDevelopment(apps: AppInfo[], conversations: Conversations, newAppName: string, newAppInitial: string): DevelopmentInput[] {
+  const items: DevelopmentInput[] = []
+  for (const app of apps) {
+    if (app.system) continue
+    const live = conversations.peek(app.id)
+    const todos = live?.todos ?? []
+    const busy = live?.busy ?? false
+    const queued = live?.queued ?? 0
+    const waiting = live?.waitingForConfirmation ?? false
+    if (!todos.length && !busy && !queued && !waiting) continue
+    const { Icon, tone } = appearanceOf(app, apps)
+    const icon = typeof Icon === 'object' || typeof Icon === 'string'
+      ? Icon
+      : app.name.trim().slice(0, 1).toUpperCase() || '?'
+    items.push({ id: app.id, name: app.name, icon, tone, todos, busy, queued, waiting })
+  }
+  const fresh = conversations.peek(NEW_APP_KEY)
+  if (fresh) {
+    const todos = fresh.todos
+    const busy = fresh.busy
+    const queued = fresh.queued
+    const waiting = fresh.waitingForConfirmation
+    if (todos.length || busy || queued || waiting) {
+      items.push({ id: NEW_APP_KEY, name: newAppName, icon: newAppInitial, tone: 'accent', todos, busy, queued, waiting })
+    }
+  }
+  return items
+}
 
 export default function App() {
   const [apps, setApps] = useState<AppInfo[]>([])
@@ -33,7 +65,7 @@ export default function App() {
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
-  /** The visible composer panel: Plus tools (photo, camera, voice) or Apps. */
+  /** The visible composer panel: Plus tools (photo, camera, voice), Apps or development progress. */
   const [panel, setPanel] = useState<ComposerPanel>(null)
   /** The image attached to the next message, as a data URL. */
   const [pendingImage, setPendingImage] = useState<string>()
@@ -57,6 +89,16 @@ export default function App() {
   // the CPU while any of them works, and lets go once all are idle. Its notification only says
   // Running; the result one, posted if work ends while the user is away, says whether a reply is ready.
   const working = useSyncExternalStore(conversations.subscribe, useCallback(() => conversations.working, [conversations]))
+  // Re-render only when a plan's progress or live state changes, not on every model delta.
+  useSyncExternalStore(conversations.subscribe, useCallback(
+    () => developmentFingerprint(summarizeDevelopment(collectDevelopment(apps, conversations, '', ''))),
+    [apps, conversations],
+  ))
+  const development = summarizeDevelopment(collectDevelopment(apps, conversations, t('development.newApp'), t('development.newAppInitial')))
+  const developmentAppearance = (app: AppInfo): { progress?: number; active?: boolean } =>
+    app.id === 'development' && (development.total > 0 || development.active)
+      ? { progress: development.percent, active: development.active }
+      : {}
   useEffect(() => {
     const done = t(conversations.lastReplyReady ? 'notice.replyReady' : 'notice.workEnded')
     void foreground.setActive(working, working ? undefined : done).catch(() => {})
@@ -205,7 +247,7 @@ export default function App() {
   const typed = isHome && input.trim().length <= 12 ? input.trim().toLocaleLowerCase(locale) : ''
   const quickMatches = typed
     ? apps.filter((app) => runnable(app) && app.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
-      .map((app) => ({ key: app.id, ...appearanceOf(app, apps), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
+      .map((app) => ({ key: app.id, ...appearanceOf(app, apps), ...developmentAppearance(app), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
     : []
   /** Work cards open the standalone Development App directly on that task's detail. */
   const openProgress = (app: AppInfo) => {
@@ -232,7 +274,7 @@ export default function App() {
   ]
   const launcherOf = (app: AppInfo): PlusAppEntry => {
     const { Icon, tone } = appearanceOf(app, apps)
-    return { key: app.id, icon: Icon, tone, name: app.name, run: () => { void runApp(app) } }
+    return { key: app.id, icon: Icon, tone, ...developmentAppearance(app), name: app.name, run: () => { void runApp(app) } }
   }
   const launcherEntries = installedApps.map(launcherOf)
   const entriesById = new Map<string, PlusAppEntry>()
@@ -290,7 +332,7 @@ export default function App() {
         tips={[t('composer.tip.create'), t('composer.tip.voice'), t('composer.tip.image')]} panel={panel} onPanel={setPanel}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
-        matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries}
+        matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries} development={development}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}

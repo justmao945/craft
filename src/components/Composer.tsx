@@ -1,24 +1,36 @@
 import { ArrowUp, LoaderCircle, Play, Plus, Square, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
+import type { DevelopmentProgress } from '../app/developmentProgress'
 import { AppBadge } from './AppBadge'
 import type { AppBadgeIcon } from './AppBadge'
+import { DevelopmentProgressPanel } from './DevelopmentProgressPanel'
+import { ProgressRing } from './ProgressRing'
 import type { Translator } from '../shared/i18n'
 import type { VoiceState } from '../app/useVoice'
 import { ActionGrid } from './workViews'
 import type { ActionEntry } from './workViews'
 
 /** A work the text being typed would open, offered above the composer before anything is sent. */
-type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; run: () => void }
+type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; progress?: number; active?: boolean; run: () => void }
 
 /** An App shortcut in the Apps panel grid. */
-export type PlusAppEntry = { key: string; icon: AppBadgeIcon; tone: string; name: string; run: () => void }
-export type ComposerPanel = 'plus' | 'apps' | null
+export type PlusAppEntry = {
+  key: string
+  icon: AppBadgeIcon
+  tone: string
+  name: string
+  /** Only the Development App consumes these to animate its checklist. */
+  progress?: number
+  active?: boolean
+  run: () => void
+}
+export type ComposerPanel = 'plus' | 'apps' | 'progress' | null
 
 /** Four rounded App tiles drawn in the same hand as the neighbouring + (same stroke, round joins);
  *  one step smaller, because a filled grid reads heavier than a bare cross at equal size. */
 function AppsGlyph() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
+  return <svg className="apps-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
     <rect width="7" height="7" x="3" y="3" rx="2" />
     <rect width="7" height="7" x="14" y="3" rx="2" />
     <rect width="7" height="7" x="3" y="14" rx="2" />
@@ -26,11 +38,15 @@ function AppsGlyph() {
   </svg>
 }
 
+const LONG_PRESS_MS = 450
+
 /** The composer and what sits above it: typed-work matches, the Plus tools panel, the Apps panel,
- *  voice status and attachment. The leading + opens tools (photo, camera, voice); the trailing
- *  button stops a run, sends non-empty input, keeps voice controls while recording, and opens Apps
- *  when input is blank. A ring around + fills as context approaches its compaction trigger. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, contextPercent, composerRef, imageInputRef, t }: {
+ *  the long-press development progress sheet, voice status and attachment. The leading + opens
+ *  tools (photo, camera, voice); the trailing button stops a run, sends non-empty input, keeps
+ *  voice controls while recording, and opens Apps when input is blank. A ring around + fills as
+ *  context approaches its compaction trigger; the Apps button's outer ring shows overall App
+ *  development progress, and a long press opens the per-App progress sheet. */
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -50,6 +66,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   matches: MatchEntry[]
   plusEntries: ActionEntry[]
   appEntries: PlusAppEntry[]
+  development: DevelopmentProgress
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -69,10 +86,55 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
     return () => clearInterval(timer)
   }, [input, focused, tips.length])
   const hint = input || focused || !tips.length ? placeholder : tips[tip % tips.length]
+
+  const longPressTimer = useRef<number | undefined>(undefined)
+  const longPressReset = useRef<number | undefined>(undefined)
+  const longPressFired = useRef(false)
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== undefined) {
+      window.clearTimeout(longPressTimer.current)
+      longPressTimer.current = undefined
+    }
+  }
+  const startLongPress = () => {
+    cancelLongPress()
+    window.clearTimeout(longPressReset.current)
+    longPressFired.current = false
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = undefined
+      longPressFired.current = true
+      onPanel('progress')
+    }, LONG_PRESS_MS)
+  }
+  const finishLongPress = () => {
+    cancelLongPress()
+    if (!longPressFired.current) return
+    // A touch long-press may not synthesize a click; release the suppression either way.
+    window.clearTimeout(longPressReset.current)
+    longPressReset.current = window.setTimeout(() => { longPressFired.current = false }, 400)
+  }
+  const cancelLongPressGesture = () => {
+    cancelLongPress()
+    longPressFired.current = false
+  }
+  useEffect(() => () => {
+    if (longPressTimer.current !== undefined) window.clearTimeout(longPressTimer.current)
+    if (longPressReset.current !== undefined) window.clearTimeout(longPressReset.current)
+  }, [])
+  const toggleApps = () => {
+    if (longPressFired.current) {
+      window.clearTimeout(longPressReset.current)
+      longPressFired.current = false
+      return
+    }
+    onPanel(panel === 'apps' ? null : 'apps')
+  }
+  const showAppsProgress = development.total > 0 || development.active
+
   return <div className="composer-area">
     {matches.length > 0 && <div className="match-list" aria-label={t('match.title')}>
-      {matches.map(({ key, Icon, tone, name, hint, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
-        <AppBadge icon={Icon} tone={tone} size={34} />
+      {matches.map(({ key, Icon, tone, name, hint, progress, active, run }) => <button className="match" key={key} onClick={() => { onInput(''); run() }}>
+        <AppBadge icon={Icon} tone={tone} size={34} progress={progress} active={active} />
         <span><strong>{name}</strong><small>{hint}</small></span>
         <Play size={14} fill="currentColor" />
       </button>)}
@@ -83,18 +145,20 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
         ? <section className="plus-panel" role="dialog" aria-label={t('composer.plus')}>
           <ActionGrid entries={plusEntries} onPick={() => onPanel(null)} />
         </section>
-        : <section className="plus-panel apps-panel" role="dialog" aria-label={t('composer.apps')}>
-          {appEntries.length > 0
-            ? <div className="apps-scroll">
-              <div className="panel-grid">
-                {appEntries.map(({ key, icon, tone, name, run }) => <button className="panel-cell" key={key} onClick={run}>
-                  <AppBadge icon={icon} tone={tone} size={46} />
-                  <span>{name}</span>
-                </button>)}
+        : panel === 'apps'
+          ? <section className="plus-panel apps-panel" role="dialog" aria-label={t('composer.apps')}>
+            {appEntries.length > 0
+              ? <div className="apps-scroll">
+                <div className="panel-grid">
+                  {appEntries.map(({ key, icon, tone, name, progress, active, run }) => <button className="panel-cell" key={key} onClick={run}>
+                    <AppBadge icon={icon} tone={tone} size={46} progress={progress} active={active} />
+                    <span>{name}</span>
+                  </button>)}
+                </div>
               </div>
-            </div>
-            : <p className="plus-empty">{t('apps.empty')}</p>}
-        </section>}
+              : <p className="plus-empty">{t('apps.empty')}</p>}
+          </section>
+          : <DevelopmentProgressPanel development={development} t={t} />}
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
       {voice === 'recording' ? <i className="voice-dot" /> : <LoaderCircle className="spin" size={15} />}
@@ -143,9 +207,28 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
             {voice === 'recording' ? <Square size={17} /> : <LoaderCircle className="spin" size={18} />}</button>
           : canSend
             ? <button className="send-button" aria-label={t('composer.send')} type="submit"><ArrowUp size={20} /></button>
-            : <button className={`send-button apps-button ${panel === 'apps' ? 'active' : ''}`} aria-label={t('composer.apps')}
-              aria-expanded={panel === 'apps'} aria-haspopup="dialog" type="button"
-              onPointerDown={(event) => event.preventDefault()} onClick={() => onPanel(panel === 'apps' ? null : 'apps')}><AppsGlyph /></button>}
+            : <button className={`send-button apps-button${panel === 'apps' || panel === 'progress' ? ' active' : ''}${showAppsProgress ? ' has-progress' : ''}${development.active ? ' is-developing' : ''}`}
+              aria-label={t('composer.apps')}
+              aria-expanded={panel === 'apps' || panel === 'progress'}
+              aria-haspopup="dialog"
+              title={t('composer.appsProgressHint')}
+              type="button"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                startLongPress()
+              }}
+              onPointerUp={finishLongPress}
+              onPointerCancel={cancelLongPressGesture}
+              onPointerLeave={() => { cancelLongPress(); longPressFired.current = false }}
+              onContextMenu={(event) => event.preventDefault()}
+              onClick={toggleApps}>
+              {showAppsProgress && <ProgressRing className="apps-ring"
+                progress={development.total > 0 ? development.percent : undefined}
+                active={development.active}
+                indeterminate={development.total === 0} />}
+              <AppsGlyph />
+            </button>}
     </form>
   </div>
 }

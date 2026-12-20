@@ -313,6 +313,69 @@ button.work-card:active { background: var(--soft); }
 .storage-screen > small { max-width: 390px; margin-top: 15px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
 .storage-screen > p.storage-error { color: var(--danger); }
 
+/* Development progress: the Apps button's outer ring, the Development checklist glyph, and the
+   long-press progress sheet. All colour comes from the tokens above. */
+.progress-ring { position: absolute; z-index: 0; pointer-events: none; overflow: visible; transform: rotate(-90deg); }
+.progress-ring-track, .progress-ring-value, .progress-ring-sweep { fill: none; vector-effect: non-scaling-stroke; }
+.progress-ring-track { stroke: var(--line-strong); stroke-width: 2px; opacity: .85; }
+.progress-ring-value { stroke: var(--accent); stroke-width: 2.4px; stroke-linecap: round; transition: stroke-dasharray .55s cubic-bezier(.22, .8, .24, 1); }
+.progress-ring-sweep { stroke: var(--focus); stroke-width: 2px; stroke-linecap: round; opacity: 0; }
+.progress-ring.active .progress-ring-sweep { opacity: .9; animation: progress-ring-sweep 1.6s linear infinite; }
+@keyframes progress-ring-sweep { to { stroke-dashoffset: -100; } }
+
+.send-button.apps-button { position: relative; overflow: visible; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.apps-button .apps-glyph { position: relative; z-index: 1; }
+.apps-button .apps-ring { inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); z-index: 0; }
+.send-button.apps-button.is-developing { animation: apps-button-breathe 2.2s ease-in-out infinite; }
+@keyframes apps-button-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 5%, transparent); }
+}
+
+.development-glyph .development-check { stroke-dasharray: 100; stroke-dashoffset: 0; }
+.development-glyph.active .development-check { stroke: currentColor; animation: development-check 1.8s ease-in-out infinite; }
+@keyframes development-check { 0% { stroke-dashoffset: 100; } 45%, 100% { stroke-dashoffset: 0; } }
+.development-glyph.active .development-row { animation: development-row 1.5s ease-in-out infinite; }
+.development-glyph.active .development-row.row-1 { animation-delay: .12s; }
+.development-glyph.active .development-row.row-2 { animation-delay: .28s; }
+.development-glyph.active .development-row.row-3 { animation-delay: .44s; }
+@keyframes development-row { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+.progress-panel { gap: 12px; padding: 12px; max-height: min(58dvh, 440px); }
+.progress-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 2px 2px 0; }
+.progress-head > div { display: grid; min-width: 0; gap: 4px; }
+.progress-head strong { font-size: 14px; font-weight: 650; }
+.progress-head small { color: var(--muted); font-size: 11.5px; }
+.progress-percent { flex: 0 0 auto; color: var(--accent-ink); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.progress-overall { padding: 0 2px; }
+.progress-overall .progress-bar { height: 5px; margin-top: 0; }
+.progress-list { display: grid; gap: 6px; }
+.progress-row { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); padding: 9px 10px; }
+.progress-row-main { display: grid; min-width: 0; flex: 1; gap: 4px; }
+.progress-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.progress-row-head strong { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.progress-row-head > span { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.progress-row-head .progress-row-status { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-ink); }
+.progress-row-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: progress-dot 1.2s ease-in-out infinite; }
+.progress-row.state-waiting .progress-row-status i { background: var(--dot-pending); animation: none; }
+.progress-row-main small { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.progress-row-main small em { flex: 0 0 auto; color: var(--accent-ink); font-style: normal; }
+.progress-row-main small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-row.state-done .progress-row-main small em { color: var(--dot-published); }
+.progress-bar { display: block; height: 4px; overflow: hidden; border-radius: 999px; background: var(--soft); margin-top: 2px; }
+.progress-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .5s cubic-bezier(.22, .8, .24, 1); }
+.progress-bar i.flow, .progress-row.state-working .progress-bar i, .progress-row.state-queued .progress-bar i {
+  background: linear-gradient(90deg, var(--accent), var(--focus), var(--accent)); background-size: 200% 100%; animation: progress-flow 1.5s linear infinite;
+}
+.progress-row.state-done .progress-bar i { background: var(--dot-published); }
+.progress-bar i.indeterminate { width: 35%; animation: progress-slide 1.4s ease-in-out infinite; }
+.progress-empty { display: grid; gap: 4px; padding: 12px 4px 10px; text-align: center; }
+.progress-empty strong { font-size: 12.5px; font-weight: 600; }
+.progress-empty p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+@keyframes progress-flow { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+@keyframes progress-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
+@keyframes progress-dot { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
