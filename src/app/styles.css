@@ -358,10 +358,19 @@ button.work-card:active { background: var(--soft); }
 .progress-row-head .progress-row-status { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-ink); }
 .progress-row-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: progress-dot 1.2s ease-in-out infinite; }
 .progress-row.state-waiting .progress-row-status i { background: var(--dot-pending); animation: none; }
+.progress-row.state-idle .progress-row-status i, .progress-row.state-done .progress-row-status i { background: var(--ink-3); animation: none; }
+.progress-row-versions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.progress-row-versions > span { color: var(--ink-3); font-size: 10.5px; }
+.version-switch { display: inline-flex; gap: 6px; }
+.version-chip { height: 26px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 0 10px; color: var(--ink-2); font-size: 11px; font-weight: 550; line-height: 1; }
+.version-chip:active { transform: scale(.97); }
+.version-chip.release { color: var(--dot-published); border-color: color-mix(in srgb, var(--dot-published) 32%, var(--line)); }
+.version-chip.draft { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); background: var(--accent-soft); }
 .progress-row-main small { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .progress-row-main small em { flex: 0 0 auto; color: var(--accent-ink); font-style: normal; }
 .progress-row-main small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-row.state-done .progress-row-main small em { color: var(--dot-published); }
+.progress-row.state-idle .progress-row-main small { color: var(--ink-3); }
 .progress-bar { display: block; height: 4px; overflow: hidden; border-radius: 999px; background: var(--soft); margin-top: 2px; }
 .progress-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .5s cubic-bezier(.22, .8, .24, 1); }
 .progress-bar i.flow, .progress-row.state-working .progress-bar i, .progress-row.state-queued .progress-bar i {

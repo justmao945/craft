@@ -8,21 +8,26 @@ function stateLabel(entry: DevelopmentEntry, t: Translator): string {
     case 'queued': return t('development.state.queued')
     case 'waiting': return t('development.state.waiting')
     case 'done': return t('development.state.done')
+    case 'idle': return t('development.state.idle')
     case 'paused': return t('development.state.paused')
   }
 }
 
 function detailLabel(entry: DevelopmentEntry, t: Translator): string {
   if (entry.state === 'queued' && entry.queued > 0) return t('development.queuedDetail', { count: entry.queued })
-  if (entry.total === 0) return t('development.waitingPlan')
+  if (entry.total === 0) return entry.state === 'idle' ? t('development.noPlan') : t('development.waitingPlan')
   if (entry.state === 'done' || !entry.current) return ''
   return entry.state === 'working'
     ? t('development.current', { task: entry.current })
     : t('development.next', { task: entry.current })
 }
 
-/** The long-press sheet on the Apps button: aggregate progress and one row per developing App. */
-export function DevelopmentProgressPanel({ development, t }: { development: DevelopmentProgress; t: Translator }) {
+/** The long-press sheet on the Apps button: aggregate progress and one row per App, with version switches. */
+export function DevelopmentProgressPanel({ development, t, onOpenApp }: {
+  development: DevelopmentProgress
+  t: Translator
+  onOpenApp: (appId: string, environment: 'release' | 'draft') => void
+}) {
   const { entries, total, completed, percent, active } = development
   const summary = total > 0
     ? t('development.overall', { completed, total })
@@ -60,6 +65,15 @@ export function DevelopmentProgressPanel({ development, t }: { development: Deve
                 {detail && <span>{detail}</span>}
               </small>
               {entry.total > 0 && <span className="progress-bar" aria-hidden="true"><i style={{ width: `${entry.percent}%` }} /></span>}
+              {(entry.hasRelease || entry.hasDraft) && <div className="progress-row-versions">
+                <span>{t('development.version')}</span>
+                <div className="version-switch" role="group" aria-label={t('development.version')}>
+                  {entry.hasRelease && <button type="button" className="version-chip release"
+                    onClick={() => onOpenApp(entry.id, 'release')}>{t('development.version.release')}</button>}
+                  {entry.hasDraft && <button type="button" className="version-chip draft"
+                    onClick={() => onOpenApp(entry.id, 'draft')}>{t('development.version.draft')}</button>}
+                </div>
+              </div>}
             </div>
           </div>
         })}

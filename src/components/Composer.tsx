@@ -46,7 +46,7 @@ const LONG_PRESS_MS = 450
  *  voice controls while recording, and opens Apps when input is blank. A ring around + fills as
  *  context approaches its compaction trigger; the Apps button's outer ring shows overall App
  *  development progress, and a long press opens the per-App progress sheet. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, onOpenApp, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -67,6 +67,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   plusEntries: ActionEntry[]
   appEntries: PlusAppEntry[]
   development: DevelopmentProgress
+  onOpenApp: (appId: string, environment: 'release' | 'draft') => void
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -158,7 +159,10 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               </div>
               : <p className="plus-empty">{t('apps.empty')}</p>}
           </section>
-          : <DevelopmentProgressPanel development={development} t={t} />}
+          : <DevelopmentProgressPanel development={development} t={t} onOpenApp={(appId, environment) => {
+          onPanel(null)
+          onOpenApp(appId, environment)
+        }} />}
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
       {voice === 'recording' ? <i className="voice-dot" /> : <LoaderCircle className="spin" size={15} />}

@@ -1,7 +1,7 @@
 import type { AppIcon, TodoItem } from '../shared/types'
 
-/** What an App's icon and the Apps progress panel need; only conversations with a plan or live work are included. */
-export type DevelopmentState = 'working' | 'queued' | 'waiting' | 'paused' | 'done'
+/** What an App's icon and the Apps progress sheet need; includes plans, live work and draft version switches. */
+export type DevelopmentState = 'working' | 'queued' | 'waiting' | 'paused' | 'idle' | 'done'
 
 export interface DevelopmentInput {
   id: string
@@ -12,6 +12,8 @@ export interface DevelopmentInput {
   busy: boolean
   queued: number
   waiting: boolean
+  hasRelease: boolean
+  hasDraft: boolean
 }
 
 export interface DevelopmentEntry {
@@ -27,6 +29,8 @@ export interface DevelopmentEntry {
   /** The in-progress step, or the next pending one. */
   current?: string
   queued: number
+  hasRelease: boolean
+  hasDraft: boolean
 }
 
 export interface DevelopmentProgress {
@@ -43,7 +47,8 @@ const STATE_ORDER: Record<DevelopmentState, number> = {
   queued: 1,
   waiting: 2,
   paused: 3,
-  done: 4,
+  idle: 4,
+  done: 5,
 }
 
 /** Aggregates every App's persisted plan plus a newly starting App whose plan is not written yet. */
@@ -51,7 +56,7 @@ export function summarizeDevelopment(inputs: readonly DevelopmentInput[]): Devel
   const entries: DevelopmentEntry[] = []
   for (const input of inputs) {
     const live = input.busy || input.queued > 0 || input.waiting
-    if (!input.todos.length && !live) continue
+    if (!input.todos.length && !live && !input.hasRelease && !input.hasDraft) continue
     const total = input.todos.length
     const completed = input.todos.reduce((count, item) => count + (item.status === 'completed' ? 1 : 0), 0)
     const current = input.todos.find((item) => item.status === 'in_progress') ?? input.todos.find((item) => item.status === 'pending')
@@ -61,9 +66,11 @@ export function summarizeDevelopment(inputs: readonly DevelopmentInput[]): Devel
         ? 'working'
         : input.queued > 0
           ? 'queued'
-          : total > 0 && completed === total
-            ? 'done'
-            : 'paused'
+          : total === 0
+            ? 'idle'
+            : completed === total
+              ? 'done'
+              : 'paused'
     entries.push({
       id: input.id,
       name: input.name,
@@ -75,6 +82,8 @@ export function summarizeDevelopment(inputs: readonly DevelopmentInput[]): Devel
       state,
       current: current?.content,
       queued: input.queued,
+      hasRelease: input.hasRelease,
+      hasDraft: input.hasDraft,
     })
   }
   entries.sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state])
@@ -92,6 +101,6 @@ export function summarizeDevelopment(inputs: readonly DevelopmentInput[]): Devel
 /** Cheap identity for useSyncExternalStore: changes only when visible progress changes. */
 export function developmentFingerprint(progress: DevelopmentProgress): string {
   const entries = progress.entries.map((entry) =>
-    `${entry.id}:${entry.completed}/${entry.total}:${entry.state}:${entry.queued}:${entry.current ?? ''}`)
+    `${entry.id}:${entry.completed}/${entry.total}:${entry.state}:${entry.queued}:${entry.hasRelease ? 1 : 0}${entry.hasDraft ? 1 : 0}:${entry.current ?? ''}`)
   return `${progress.active ? 1 : 0}:${progress.completed}/${progress.total}|${entries.join('|')}`
 }

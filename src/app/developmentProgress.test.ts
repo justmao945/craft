@@ -14,6 +14,8 @@ function input(overrides: Partial<DevelopmentInput> = {}): DevelopmentInput {
     busy: false,
     queued: 0,
     waiting: false,
+    hasRelease: false,
+    hasDraft: false,
     ...overrides,
   }
 }
@@ -52,14 +54,19 @@ describe('development progress', () => {
     assert.equal(queued.active, true)
   })
 
-  it('ignores idle Apps without plans and tracks a starting App with no plan yet', () => {
+  it('keeps runnable Apps with version switches and tracks a starting App with no plan yet', () => {
     const progress = summarizeDevelopment([
       input({ id: 'idle' }),
       input({ id: 'new', busy: true }),
+      input({ id: 'release-only', hasRelease: true }),
+      input({ id: 'both', hasRelease: true, hasDraft: true }),
     ])
-    assert.deepEqual(progress.entries.map((entry) => entry.id), ['new'])
+    assert.deepEqual(progress.entries.map((entry) => entry.id), ['new', 'release-only', 'both'])
     assert.equal(progress.total, 0)
     assert.equal(progress.entries[0].state, 'working')
+    assert.equal(progress.entries[1].state, 'idle')
+    assert.equal(progress.entries[2].hasRelease, true)
+    assert.equal(progress.entries[2].hasDraft, true)
     assert.equal(progress.active, true)
   })
 

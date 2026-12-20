@@ -37,12 +37,13 @@ function collectDevelopment(apps: AppInfo[], conversations: Conversations, newAp
     const busy = live?.busy ?? false
     const queued = live?.queued ?? 0
     const waiting = live?.waitingForConfirmation ?? false
-    if (!todos.length && !busy && !queued && !waiting) continue
+    const hasRelease = !!app.releaseSnapshotId
+    const hasDraft = app.hasDraft
+    // Release-only Apps without work need no progress row or version switch.
+    if (!todos.length && !busy && !queued && !waiting && !hasDraft) continue
     const { Icon, tone } = appearanceOf(app, apps)
-    const icon = typeof Icon === 'object' || typeof Icon === 'string'
-      ? Icon
-      : app.name.trim().slice(0, 1).toUpperCase() || '?'
-    items.push({ id: app.id, name: app.name, icon, tone, todos, busy, queued, waiting })
+    const icon = typeof Icon === 'object' || typeof Icon === 'string' ? Icon : app.name.trim().slice(0, 1).toUpperCase() || '?'
+    items.push({ id: app.id, name: app.name, icon, tone, todos, busy, queued, waiting, hasRelease, hasDraft })
   }
   const fresh = conversations.peek(NEW_APP_KEY)
   if (fresh) {
@@ -51,7 +52,10 @@ function collectDevelopment(apps: AppInfo[], conversations: Conversations, newAp
     const queued = fresh.queued
     const waiting = fresh.waitingForConfirmation
     if (todos.length || busy || queued || waiting) {
-      items.push({ id: NEW_APP_KEY, name: newAppName, icon: newAppInitial, tone: 'accent', todos, busy, queued, waiting })
+      items.push({
+        id: NEW_APP_KEY, name: newAppName, icon: newAppInitial, tone: 'accent',
+        todos, busy, queued, waiting, hasRelease: false, hasDraft: false,
+      })
     }
   }
   return items
@@ -333,6 +337,10 @@ export default function App() {
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries} development={development}
+        onOpenApp={(appId, environment) => {
+          const app = apps.find((item) => item.id === appId)
+          if (app) void runApp(app, environment)
+        }}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
