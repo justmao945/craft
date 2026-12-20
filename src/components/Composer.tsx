@@ -41,6 +41,8 @@ function AppsGlyph() {
 }
 
 const LONG_PRESS_MS = 450
+const CONTEXT_RING_SIZE = 38
+const APPS_RING_SIZE = 46
 
 /** Long-press arbitration shared by both composer buttons: holding opens a sheet, a short tap
  *  keeps the button's normal click and never fires both actions. */
@@ -207,6 +209,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
         onContextMenu={(event) => event.preventDefault()}
         onClick={togglePlus}>
         {voice === 'idle' && (contextPercent !== undefined || busy) && <ProgressRing className="context-ring"
+          size={CONTEXT_RING_SIZE}
           progress={contextPercent ?? 0}
           active={busy}
           indeterminate={contextPercent === undefined} />}
@@ -253,6 +256,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               onContextMenu={(event) => event.preventDefault()}
               onClick={toggleApps}>
               {showAppsProgress && <ProgressRing className="apps-ring"
+                size={APPS_RING_SIZE}
                 progress={development.total > 0 ? development.percent : undefined}
                 active={development.active}
                 indeterminate={development.total === 0} />}
