@@ -14,7 +14,7 @@ import org.json.JSONObject;
 /** Hosts the isolated native renderer that shows an App over the chat WebView, with the floating
  *  More/Exit capsule, bottom identity sheet and first-frame loading layer. Back closes the page;
  *  the App gets the chance to consume it on an inner page first. */
-public final class DesktopPreviewController {
+public final class VisiblePreviewController {
     private final MainActivity activity;
     private final WebView chatWebView;
     private final CraftStore store;
@@ -22,7 +22,7 @@ public final class DesktopPreviewController {
     private AppContainerView pane;
     private PreviewRenderer preview;
 
-    public DesktopPreviewController(MainActivity activity, WebView chatWebView,
+    public VisiblePreviewController(MainActivity activity, WebView chatWebView,
                                     CraftStore store, ChatHealthProbe chatHealth) {
         this.activity = activity;
         this.chatWebView = chatWebView;

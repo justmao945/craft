@@ -9,12 +9,11 @@ import java.io.IOException;
 /**
  * The single structured store, {@code files/craft-state/craft.db}: assistant conversation events,
  * the assistant model-context snapshot, the general memory FTS index and scheduled tasks/results.
- * App development contexts live in private files outside craft.db. Opened lazily; WAL, foreign keys
- * and schema migrations run once when the database file's user_version is behind.
+ * App development contexts live in private files outside craft.db. Opened lazily; WAL, foreign
+ * keys and the current schema are applied on open.
  */
 public final class CraftDatabase {
     static final String DB_FILE = "craft.db";
-    private static final int SCHEMA_VERSION = 1;
 
     private static final String CREATE_EVENTS =
             "CREATE TABLE IF NOT EXISTS events ("
@@ -92,47 +91,18 @@ public final class CraftDatabase {
             }
             // Applied to every pooled connection, not just the one that ran a pragma.
             opened.setForeignKeyConstraintsEnabled(true);
-            int version = opened.getVersion();
-            if (version < SCHEMA_VERSION) {
-                int previous = version;
-                opened.execSQL(CREATE_EVENTS);
-                opened.execSQL(CREATE_SNAPSHOTS);
-                opened.execSQL(CREATE_MEMORY);
-                opened.execSQL(CREATE_SETTINGS);
-                opened.execSQL(CREATE_SCHEDULES);
-                opened.execSQL(CREATE_SCHEDULE_LOG);
-                if (previous == 0) {
-                    ensureScheduleColumns(opened);
-                    // Tool results and reasoning were indexed before memory became dialogue-only.
-                    opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
-                }
-                opened.setVersion(SCHEMA_VERSION);
-            }
+            opened.execSQL(CREATE_EVENTS);
+            opened.execSQL(CREATE_SNAPSHOTS);
+            opened.execSQL(CREATE_MEMORY);
+            opened.execSQL(CREATE_SETTINGS);
+            opened.execSQL(CREATE_SCHEDULES);
+            opened.execSQL(CREATE_SCHEDULE_LOG);
         } catch (RuntimeException e) {
             opened.close();
             throw e;
         }
         db = opened;
         return db;
-    }
-
-    private static void ensureScheduleColumns(SQLiteDatabase db) {
-        boolean hasIntervalValue = false;
-        boolean hasIntervalUnit = false;
-        try (Cursor cursor = db.rawQuery("PRAGMA table_info(schedules)", null)) {
-            int nameColumn = cursor.getColumnIndexOrThrow("name");
-            while (cursor.moveToNext()) {
-                String name = cursor.getString(nameColumn);
-                if ("interval_value".equals(name)) hasIntervalValue = true;
-                if ("interval_unit".equals(name)) hasIntervalUnit = true;
-            }
-        }
-        if (!hasIntervalValue) {
-            db.execSQL("ALTER TABLE schedules ADD COLUMN interval_value INTEGER NOT NULL DEFAULT 0");
-        }
-        if (!hasIntervalUnit) {
-            db.execSQL("ALTER TABLE schedules ADD COLUMN interval_unit TEXT NOT NULL DEFAULT ''");
-        }
     }
 
     /** The stored JSON text for key, or null when unset. */

@@ -43,14 +43,9 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void getStorageStatus(PluginCall call) {
         boolean granted = CraftStore.hasStorageAccess(getContext());
-        try {
-            if (granted) store.migrateLegacyData(getContext());
-            call.resolve(new JSObject()
-                    .put("granted", granted)
-                    .put("path", store.rootPath()));
-        } catch (Exception e) {
-            call.reject("Could not migrate Kaiwu Craft data to shared storage: " + e.getMessage(), e);
-        }
+        call.resolve(new JSObject()
+                .put("granted", granted)
+                .put("path", store.rootPath()));
     }
 
     @PluginMethod

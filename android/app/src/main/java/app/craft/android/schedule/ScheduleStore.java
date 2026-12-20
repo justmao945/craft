@@ -146,7 +146,7 @@ public final class ScheduleStore {
 
     synchronized Task get(String id) throws IOException {
         try (Cursor cursor = database().rawQuery("SELECT " + COLUMNS + " FROM schedules WHERE id=?", new String[]{id})) {
-            return cursor.moveToFirst() ? normalizeDaily(task(cursor)) : null;
+            return cursor.moveToFirst() ? task(cursor) : null;
         }
     }
 
@@ -159,7 +159,7 @@ public final class ScheduleStore {
                 + " FROM schedules ORDER BY enabled DESC,next_run_at ASC,created_at DESC LIMIT 200", null)) {
             while (cursor.moveToNext()) tasks.add(task(cursor));
         }
-        for (Task task : tasks) out.put(normalizeDaily(task).toJson());
+        for (Task task : tasks) out.put(task.toJson());
         return out;
     }
 
@@ -212,22 +212,6 @@ public final class ScheduleStore {
         return SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < COLD_PROCESS_MS;
     }
 
-    /** Upgrade rows written by the old completion-time algorithm without waiting for another run.
-     *  Past rows stay overdue so startup can catch them up; future rows are re-armed by sync(). */
-    private Task normalizeDaily(Task task) throws IOException {
-        long now = System.currentTimeMillis();
-        if (task.enabled && task.intervalUnit.isEmpty() && task.intervalMinutes == 1440 && task.nextRunAt > now) {
-            long corrected = nextRunAt(task, now);
-            if (corrected != task.nextRunAt) {
-                ContentValues values = new ContentValues();
-                values.put("next_run_at", corrected);
-                database().update("schedules", values, "id=?", new String[]{task.id});
-                task.nextRunAt = corrected;
-            }
-        }
-        return task;
-    }
-
     /** Records a result only while the task still exists; cancellation wins a concurrent model call. */
     synchronized boolean finish(String id, String result, String error) throws IOException {
         Task current = get(id);
@@ -247,8 +231,7 @@ public final class ScheduleStore {
     }
 
     /** Day and month tasks advance from the original local-time anchor without accumulating calendar
-     *  drift. Legacy daily rows retain their normalized wall-clock behavior; other intervals retain
-     *  their fixed spacing. */
+     *  drift; other intervals retain their fixed spacing. */
     static long nextRunAt(ScheduleStore.Task task, long now) {
         if ("days".equals(task.intervalUnit) || "months".equals(task.intervalUnit)) {
             int field = "days".equals(task.intervalUnit) ? Calendar.DAY_OF_YEAR : Calendar.MONTH;
@@ -259,18 +242,6 @@ public final class ScheduleStore {
                 long nextRunAt = next.getTimeInMillis();
                 if (nextRunAt > now) return nextRunAt;
             }
-        }
-        if (task.intervalUnit.isEmpty() && task.intervalMinutes == 1440) {
-            Calendar anchor = Calendar.getInstance();
-            anchor.setTimeInMillis(task.runAt);
-            Calendar next = Calendar.getInstance();
-            next.setTimeInMillis(now);
-            next.set(Calendar.HOUR_OF_DAY, anchor.get(Calendar.HOUR_OF_DAY));
-            next.set(Calendar.MINUTE, anchor.get(Calendar.MINUTE));
-            next.set(Calendar.SECOND, 0);
-            next.set(Calendar.MILLISECOND, 0);
-            if (next.getTimeInMillis() <= now) next.add(Calendar.DAY_OF_YEAR, 1);
-            return next.getTimeInMillis();
         }
         long interval = task.intervalMinutes * 60_000L;
         long nextRunAt = task.nextRunAt;

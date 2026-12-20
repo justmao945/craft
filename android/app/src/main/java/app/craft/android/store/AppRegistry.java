@@ -55,24 +55,18 @@ public final class AppRegistry {
             if (manifest != null) systemIds.add(manifest.optString("id"));
         }
         List<CraftStore.AppInfo> out = new ArrayList<>();
-        boolean dated = false;
         if (apps != null) {
             for (int i = 0; i < apps.length(); i++) {
                 JSONObject entry = apps.optJSONObject(i);
                 if (entry == null) continue;
                 String id = entry.optString("id");
                 if (systemIds.contains(id)) continue;
-                if (isLegacyEntry(entry)) continue;
-                dated |= fillDates(entry);
                 out.add(appFromEntry(entry));
             }
         }
         for (int i = 0; i < manifests.length(); i++) {
             JSONObject manifest = manifests.optJSONObject(i);
             if (manifest != null) out.add(systemApp(manifest));
-        }
-        if (dated) {
-            StoreIo.atomicWriteString(registryFile(), registry.toString());
         }
         return out;
     }
@@ -94,7 +88,6 @@ public final class AppRegistry {
             for (int i = 0; i < apps.length(); i++) {
                 JSONObject entry = apps.optJSONObject(i);
                 if (entry != null && appId.equals(entry.optString("id"))) {
-                    if (isLegacyEntry(entry)) throw new IllegalArgumentException("Unknown app: " + appId);
                     return appFromEntry(entry);
                 }
             }
@@ -194,51 +187,6 @@ public final class AppRegistry {
         return new CraftStore.AppInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
                 entry.optLong("publishedAt"), entry.optLong("updatedAt"), hasDraft,
                 store.workspaceFiles.workspaceDir(id).isDirectory(), system, icon);
-    }
-
-    private static boolean isLegacyEntry(JSONObject entry) {
-        Object value = entry.opt("storeId");
-        return value instanceof String && !((String) value).isEmpty();
-    }
-
-    /**
-     * Entries saved before the registry kept dates get them once, and the registry is written back.
-     * A published App was created no later than its first snapshot and released at the snapshot the
-     * release points at; one in development keeps the creation time in updatedAt, which nothing
-     * changes before the first release.
-     */
-    private boolean fillDates(JSONObject entry) throws IOException {
-        boolean filled = false;
-        try {
-            String id = entry.optString("id");
-            if (!entry.has("createdAt")) {
-                long createdAt = entry.optLong("updatedAt");
-                try {
-                    List<CraftStore.SnapshotInfo> snapshots = store.artifacts.listSnapshots(id);
-                    if (!snapshots.isEmpty()) {
-                        createdAt = snapshots.get(snapshots.size() - 1).createdAt;
-                    }
-                } catch (JSONException e) {
-                    throw new IOException("Could not date app " + id, e);
-                }
-                entry.put("createdAt", createdAt);
-                filled = true;
-            }
-            boolean published = entry.has("releaseSnapshotId") && !entry.isNull("releaseSnapshotId");
-            if (published && !entry.has("publishedAt")) {
-                long publishedAt = 0;
-                try {
-                    publishedAt = store.artifacts.readSnapshotMeta(id, entry.optString("releaseSnapshotId")).optLong("createdAt");
-                } catch (IllegalArgumentException | IOException e) {
-                    // a release pointer without its snapshot file: the last change is the closest date
-                }
-                entry.put("publishedAt", publishedAt > 0 ? publishedAt : entry.optLong("updatedAt"));
-                filled = true;
-            }
-        } catch (JSONException e) {
-            throw new IOException("Could not date app entry", e);
-        }
-        return filled;
     }
 
     private static boolean containsApp(JSONArray apps, String appId) {

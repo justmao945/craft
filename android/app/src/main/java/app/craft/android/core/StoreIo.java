@@ -76,46 +76,9 @@ public final class StoreIo {
         }
     }
 
-    public static void copyMissing(File source, File target) throws IOException {
-        if (source.isDirectory()) {
-            if (!target.exists()) {
-                File temp = new File(target.getParentFile(), target.getName() + ".migrate-" + UUID.randomUUID());
-                try {
-                    copyTree(source, temp);
-                    if (!temp.renameTo(target)) throw new IOException("Could not move migrated data into " + target);
-                } finally {
-                    if (temp.exists()) deleteRecursively(temp);
-                }
-                return;
-            }
-            if (!target.isDirectory()) return; // Never replace an existing shared file.
-            File[] children = source.listFiles();
-            if (children != null) {
-                for (File child : children) copyMissing(child, new File(target, child.getName()));
-            }
-            return;
-        }
-        if (target.exists()) return;
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("Could not create migration directory: " + parent);
-        }
-        File temp = new File(parent, target.getName() + ".migrate-" + UUID.randomUUID());
-        try (FileInputStream input = new FileInputStream(source); FileOutputStream output = new FileOutputStream(temp)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.getFD().sync();
-            if (!temp.renameTo(target)) throw new IOException("Could not move migrated file into " + target);
-        } finally {
-            if (temp.exists()) //noinspection ResultOfMethodCallIgnored
-                temp.delete();
-        }
-    }
-
     public static void copyTree(File source, File target) throws IOException {
         if (source.isDirectory()) {
-            if (!target.mkdirs()) throw new IOException("Could not create migration directory: " + target);
+            if (!target.mkdirs()) throw new IOException("Could not create target directory: " + target);
             File[] children = source.listFiles();
             if (children != null) {
                 for (File child : children) copyTree(child, new File(target, child.getName()));

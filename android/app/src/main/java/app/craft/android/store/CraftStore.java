@@ -10,7 +10,6 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Environment;
-import android.util.Log;
 
 import androidx.core.content.ContextCompat;
 
@@ -45,7 +44,6 @@ import java.util.List;
  * development project. Uninstalling removes only the release, deleting the project leaves an
  * installed App runnable (its release snapshot is kept so history stays consistent).
  * Shared files survive uninstall and are never deleted by Craft except for an explicit App deletion.
- * Legacy <filesDir>/craft data and old public internal state are migrated once without overwriting.
  *
  * This class is the public facade. Storage helpers live in {@code core}; workspace collaborators
  * ({@link AppRegistry}, {@link WorkspaceFiles}, {@link AppArtifacts}, {@link StateFiles},
@@ -164,7 +162,6 @@ public class CraftStore {
     final Context appContext;
     public final File rootDir;
     private final File stateDir;
-    private boolean legacyMigrated;
     public final CraftDatabase database;
     public final ScheduleStore schedules;
     final AppRegistry registry;
@@ -185,22 +182,6 @@ public class CraftStore {
         appContext = context.getApplicationContext();
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
         stateDir = new File(appContext.getFilesDir(), STATE_DIR);
-        if (hasStorageAccess(appContext)) {
-            if (!rootDir.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                rootDir.mkdirs();
-            }
-            try {
-                migrateLegacyData(appContext);
-            } catch (IOException error) {
-                Log.w("CraftStore", "Could not migrate legacy data yet", error);
-                try {
-                    StateMigration.migrateShared(this);
-                } catch (IOException retryError) {
-                    Log.w("CraftStore", "Could not migrate internal state yet", retryError);
-                }
-            }
-        }
         database = new CraftDatabase(stateDir);
         schedules = new ScheduleStore(this);
         registry = new AppRegistry(this);
@@ -226,14 +207,6 @@ public class CraftStore {
 
     public Context context() {
         return appContext;
-    }
-
-    /** One-way, non-destructive upgrade from app-private storage plus internal state relocation;
-     *  safe to retry after an interrupted copy. */
-    public synchronized void migrateLegacyData(Context context) throws IOException {
-        if (legacyMigrated) return;
-        StateMigration.migrate(this, context);
-        legacyMigrated = true;
     }
 
     File stateDir() {

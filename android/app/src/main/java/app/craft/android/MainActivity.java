@@ -5,7 +5,7 @@ import app.craft.android.agent.CraftModelPlugin;
 import app.craft.android.bridge.CraftStorePlugin;
 import app.craft.android.device.CraftDevicePlugin;
 import app.craft.android.preview.CraftPreviewPlugin;
-import app.craft.android.preview.DesktopPreviewController;
+import app.craft.android.preview.VisiblePreviewController;
 import app.craft.android.preview.PreviewRenderer;
 import app.craft.android.schedule.CraftScheduler;
 import app.craft.android.store.CraftStore;
@@ -59,7 +59,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private ChatHealthProbe chatHealth;
     private WebView chatWebView;
     private boolean chatDestroyed;
-    private DesktopPreviewController desktopPreview;
+    private VisiblePreviewController visiblePreview;
     private CraftStore store;
     private ActivityResultLauncher<PickVisualMediaRequest> wallpaperPicker;
     private final Handler launchHandler = new Handler(Looper.getMainLooper());
@@ -112,11 +112,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         wallpaperPicker = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
             if (uri != null) savePickedWallpaper(uri);
         });
-        desktopPreview = new DesktopPreviewController(this, chatWebView, store, chatHealth);
+        visiblePreview = new VisiblePreviewController(this, chatWebView, store, chatHealth);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (desktopPreview != null && desktopPreview.handleBack()) return;
+                if (visiblePreview != null && visiblePreview.handleBack()) return;
                 dispatchShellBack();
             }
         });
@@ -177,13 +177,13 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     /** Opens an App over the chat; `onShown` runs once its page covers the chat, see
-     *  DesktopPreviewController.open. */
+     *  VisiblePreviewController.open. */
     public void openVisiblePreview(String appId, String environment, String title, String taskId, Runnable onShown) {
-        if (desktopPreview == null) {
+        if (visiblePreview == null) {
             if (onShown != null) onShown.run();
             return;
         }
-        desktopPreview.open(appId, environment, title, taskId, onShown);
+        visiblePreview.open(appId, environment, title, taskId, onShown);
     }
 
     /** The system hands the launch splash over at the first content draw, while the page is still
@@ -283,11 +283,11 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     public PreviewRenderer getVisiblePreview() {
-        return desktopPreview == null ? null : desktopPreview.renderer();
+        return visiblePreview == null ? null : visiblePreview.renderer();
     }
 
     public void closeVisiblePreview() {
-        if (desktopPreview != null) desktopPreview.close();
+        if (visiblePreview != null) visiblePreview.close();
     }
 
     /** The App launch extras describe one open only; a later recreation stays on the page shown. */
@@ -323,9 +323,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     public void onResume() {
         super.onResume();
         chatHealth.onResume();
-        if (desktopPreview != null) desktopPreview.onResume();
+        if (visiblePreview != null) visiblePreview.onResume();
         if (chatDestroyed || chatWebView == null) return;
-        if (desktopPreview != null && desktopPreview.isVisible()) return;
+        if (visiblePreview != null && visiblePreview.isVisible()) return;
         SystemBars.refreshChatInsets(chatWebView);
         chatWebView.requestLayout();
         chatWebView.invalidate();
@@ -344,7 +344,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public boolean previewVisible() {
-        return desktopPreview != null && desktopPreview.isVisible();
+        return visiblePreview != null && visiblePreview.isVisible();
     }
 
     @Override
@@ -360,14 +360,14 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (desktopPreview != null) desktopPreview.onConfigurationChanged();
-        if (desktopPreview == null || !desktopPreview.isVisible()) SystemBars.followTheme(this);
+        if (visiblePreview != null) visiblePreview.onConfigurationChanged();
+        if (visiblePreview == null || !visiblePreview.isVisible()) SystemBars.followTheme(this);
     }
 
     @Override
     public void onDestroy() {
         chatHealth.onPause();
-        if (desktopPreview != null) desktopPreview.destroy();
+        if (visiblePreview != null) visiblePreview.destroy();
         destroyChatWebView();
         if (currentRef != null && currentRef.get() == this) currentRef.clear();
         launchHandler.removeCallbacksAndMessages(null);

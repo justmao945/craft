@@ -15,7 +15,7 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String build(PreviewRenderer renderer, CraftStore.Build build, JSONObject migrated) {
+    static String build(PreviewRenderer renderer, CraftStore.Build build) {
         String runtimeJs = readAsset(renderer, RUNTIME_ASSET);
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
@@ -24,10 +24,6 @@ final class PreviewHtml {
         sb.append("<style>").append(escapeScript(BASE_CSS)).append("</style>");
         sb.append("<style>").append(escapeScript(build.css)).append("</style>");
         sb.append("</head><body><div id=\"root\"></div>");
-        if (migrated != null && migrated.length() > 0) {
-            sb.append("<script>(function(){var m=").append(escapeScript(migrated.toString()))
-                    .append(";try{for(var k in m){if(!localStorage.getItem(k))localStorage.setItem(k,m[k]);}}catch(e){}})();</script>");
-        }
         sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(renderer))).append(";</script>");
         sb.append("<script>").append(escapeScript(ERROR_HOOKS_JS)).append("</script>");
         sb.append("<script>").append(escapeScript(runtimeJs)).append("</script>");

@@ -28,7 +28,6 @@ import android.webkit.WebViewClient;
 import androidx.webkit.WebSettingsCompat;
 
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -52,9 +51,6 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
     private static final int MAX_LOGS = 500;
     private static final int SCREENSHOT_MAX_EDGE = 1280;
     private static final int SCREENSHOT_JPEG_QUALITY = 82;
-    /** Storage written by versions before per-App origins; consulted once per App/environment. */
-    private static final String LEGACY_ORIGIN = "https://craft.local/";
-    private static final String MIGRATION_PREFS = "craft-origin-migration";
 
     public final Context context;
     private final CraftStore store;
@@ -78,10 +74,6 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
     private boolean pageReady;
     private boolean rendererGone;
     private boolean destroyed;
-    private boolean awaitingMigration;
-    private CraftStore.Build pendingBuild;
-    private String pendingOrigin;
-    private String pendingEnvironment;
     public String appId;
     public String environment;
     /** Notification-selected schedule row; null for ordinary App launches. */
@@ -146,10 +138,6 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
                 // React commits after the page's scripts; a main-loop turn includes that commit.
                 mainHandler.post(() -> {
                     if (destroyed || rendererGone) return;
-                    if (awaitingMigration) {
-                        finishLegacyMigration();
-                        return;
-                    }
                     layoutForScreenshot();
                     pageReady = true;
                     flushReady();
@@ -178,10 +166,6 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         this.environment = environment;
         String origin = origin(appId, environment);
         pageReady = false;
-        awaitingMigration = false;
-        pendingBuild = null;
-        pendingOrigin = null;
-        pendingEnvironment = null;
         synchronized (logs) {
             logs.clear();
         }
@@ -202,59 +186,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
             webView.loadDataWithBaseURL(origin, PreviewHtml.error(this, message), "text/html", "utf-8", null);
             return;
         }
-        if (!legacyMigrated(appId, environment)) {
-            // Read the old shared-origin keys once in a throwaway page at that origin, then load
-            // the App on its own origin with the migrated entries seeded before its runtime runs.
-            awaitingMigration = true;
-            pendingBuild = build;
-            pendingOrigin = origin;
-            pendingEnvironment = environment;
-            webView.loadDataWithBaseURL(LEGACY_ORIGIN,
-                    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>",
-                    "text/html", "utf-8", null);
-            return;
-        }
-        webView.loadDataWithBaseURL(origin, PreviewHtml.build(this, build, null), "text/html", "utf-8", null);
-    }
-
-    private boolean legacyMigrated(String appId, String environment) {
-        return context.getSharedPreferences(MIGRATION_PREFS, Context.MODE_PRIVATE)
-                .getBoolean(appId + ":" + environment, false);
-    }
-
-    private void finishLegacyMigration() {
-        if (destroyed || rendererGone || !awaitingMigration) return;
-        String id = this.appId;
-        String environment = this.environment;
-        String origin = pendingOrigin;
-        CraftStore.Build build = pendingBuild;
-        pendingBuild = null;
-        pendingOrigin = null;
-        pendingEnvironment = null;
-        if (id == null || environment == null || origin == null || build == null) {
-            awaitingMigration = false;
-            return;
-        }
-        String prefix = "craft:" + id + ":" + environment + ":";
-        String script = "(function(){try{var p=" + JSONObject.quote(prefix) + ";"
-                + "var o={};for(var i=localStorage.length-1;i>=0;i--){var k=localStorage.key(i);"
-                + "if(k&&k.indexOf(p)===0){o[k]=localStorage.getItem(k);localStorage.removeItem(k);}}"
-                + "return JSON.stringify(o);}catch(e){return '{}';}})()";
-        webView.evaluateJavascript(script, value -> {
-            if (destroyed || rendererGone) return;
-            JSONObject migrated = new JSONObject();
-            try {
-                Object decoded = value == null || "null".equals(value) ? null : new JSONTokener(value).nextValue();
-                if (decoded instanceof String) migrated = new JSONObject((String) decoded);
-            } catch (Exception ignored) {
-                // A failed probe migrates nothing and still lets the App load on its own origin.
-            }
-            awaitingMigration = false;
-            context.getSharedPreferences(MIGRATION_PREFS, Context.MODE_PRIVATE)
-                    .edit().putBoolean(id + ":" + environment, true).apply();
-            webView.loadDataWithBaseURL(origin, PreviewHtml.build(PreviewRenderer.this, build, migrated),
-                    "text/html", "utf-8", null);
-        });
+        webView.loadDataWithBaseURL(origin, PreviewHtml.build(this, build), "text/html", "utf-8", null);
     }
 
     /** UI-thread capture. An off-screen page is laid out at display size before it is drawn. */
@@ -329,10 +261,6 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         firstFrameCallback = null;
         appId = null;
         environment = null;
-        awaitingMigration = false;
-        pendingBuild = null;
-        pendingOrigin = null;
-        pendingEnvironment = null;
         scheduleId = null;
         developmentTaskId = null;
         if (webView.getParent() instanceof ViewGroup) {

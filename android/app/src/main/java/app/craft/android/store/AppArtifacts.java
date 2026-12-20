@@ -69,8 +69,7 @@ final class AppArtifacts {
         if (entries != null) {
             for (File entry : entries) {
                 File meta = new File(entry, CraftStore.META_FILE);
-                // Snapshots recorded by older builds have no stored files and cannot be restored;
-                // the history lists only snapshots that carry a file copy.
+                // Only complete snapshots carrying a source copy are listed.
                 if (meta.isFile() && new File(entry, "files").isDirectory()) {
                     out.add(snapshotFromMeta(new JSONObject(StoreIo.readString(meta))));
                 }
