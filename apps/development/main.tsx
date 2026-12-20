@@ -8,7 +8,7 @@ const zh = navigator.language.toLowerCase().startsWith('zh')
 const LABELS = {
   title: zh ? '开发' : 'Development',
   empty: zh ? '没有进行中的开发任务' : 'No active development tasks',
-  emptyHint: zh ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu to build an App; its todos and latest progress will appear here.',
+  emptyHint: zh ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
   todos: zh ? 'Todo' : 'Todo',
   noTodos: zh ? '等待任务计划' : 'Waiting for a task plan',
   running: zh ? '进行中' : 'Running',

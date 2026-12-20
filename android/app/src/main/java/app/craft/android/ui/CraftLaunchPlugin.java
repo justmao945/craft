@@ -16,7 +16,7 @@ public final class CraftLaunchPlugin extends Plugin {
     public void ready(PluginCall call) {
         MainActivity activity = MainActivity.peek();
         if (activity == null) {
-            call.reject("Kaiwu has no window yet");
+            call.reject("Kaiwu Craft has no window yet");
             return;
         }
         getBridge().executeOnMainThread(activity::onPageSettled);

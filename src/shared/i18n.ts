@@ -123,7 +123,7 @@ const zh = {
 export type MessageKey = keyof typeof zh
 
 const en: Record<MessageKey, string> = {
-  brand: 'Kaiwu',
+  brand: 'Kaiwu Craft',
   'welcome.generalTitle': "What's on your mind?",
   'welcome.generalSubtitle': 'Chat, manage your Apps and look things up; conversations and files stay on this device.',
   'welcome.generalSuggestions': 'Try one of these',
@@ -141,13 +141,13 @@ const en: Record<MessageKey, string> = {
   'match.open': 'Open',
   'todo.title': 'Task progress',
   'storage.title': 'Keep data in shared storage',
-  'storage.body': 'Apps, conversations, builds and settings stay in Documents/Craft. Uninstalling Kaiwu never deletes them; only you manage or remove the files.',
+  'storage.body': 'Apps, conversations, builds and settings stay in Documents/Craft. Uninstalling Kaiwu Craft never deletes them; only you manage or remove the files.',
   'storage.authorize': 'Authorize and continue',
-  'storage.hint': 'Allow Kaiwu to access all files in system settings. Reauthorize after reinstalling; the old API key cannot be decrypted and must be entered again.',
-  'composer.generalPlaceholder': 'Message Kaiwu…',
-  'composer.tip.create': 'Say "build a water reminder" and Kaiwu makes it',
+  'storage.hint': 'Allow Kaiwu Craft to access all files in system settings. Reauthorize after reinstalling; the old API key cannot be decrypted and must be entered again.',
+  'composer.generalPlaceholder': 'Message Kaiwu Craft…',
+  'composer.tip.create': 'Say "build a water reminder" and Kaiwu Craft makes it',
   'composer.tip.voice': 'Use Voice in + and just talk',
-  'composer.tip.image': 'Send an image from + so Kaiwu can look at it',
+  'composer.tip.image': 'Send an image from + so Kaiwu Craft can look at it',
   'composer.send': 'Send message',
   'composer.attach': 'Photos',
   'composer.camera': 'Camera',

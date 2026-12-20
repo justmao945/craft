@@ -1,7 +1,7 @@
-# Kaiwu mini-App development guide
+# Kaiwu Craft mini-App development guide
 
 This document and the bundled `@craft/sdk` declarations are the authoritative development contract.
-They are injected automatically into every App development run. Do not ask for Kaiwu host source and
+They are injected automatically into every App development run. Do not ask for Kaiwu Craft host source and
 do not try to read host implementation files.
 
 ## Workspace and entry

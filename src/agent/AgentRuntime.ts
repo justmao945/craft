@@ -119,13 +119,13 @@ export class AgentRuntime {
   }
 
   async run(prompt: string, image?: string): Promise<void> {
-    if (this.running) throw new Error('Kaiwu is already working')
+    if (this.running) throw new Error('Kaiwu Craft is already working')
     this.running = true
     try {
       // Keep the visible request durable even when configuration or upload fails.
       this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
       const config = await appStore.getAgentConfig()
-      if (!config.apiKey) throw new Error('Add a model API key in Kaiwu settings first')
+      if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
         this.messages[0] = { role: 'system', content: this.appPrompt() }
@@ -250,7 +250,7 @@ export class AgentRuntime {
         const message: ModelMessage = {
           role: 'user',
           content: [
-            { type: 'text', text: 'Latest real Kaiwu preview screenshot. Use it to verify layout, then continue testing.' },
+            { type: 'text', text: 'Latest real Kaiwu Craft preview screenshot. Use it to verify layout, then continue testing.' },
             pendingScreenshot,
           ],
         }

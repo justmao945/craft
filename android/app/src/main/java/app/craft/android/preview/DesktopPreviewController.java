@@ -48,7 +48,7 @@ public final class DesktopPreviewController {
         }
         destroyCurrent();
         chatHealth.cancel();
-        String appTitle = title == null || title.trim().isEmpty() ? "Kaiwu Preview" : title.trim();
+        String appTitle = title == null || title.trim().isEmpty() ? "Kaiwu Craft Preview" : title.trim();
         JSONObject icon = null;
         try {
             icon = store.getBuildIconFor(appId, environment);

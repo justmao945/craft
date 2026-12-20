@@ -262,7 +262,7 @@ public class CraftPreviewPlugin extends Plugin {
         getBridge().executeOnMainThread(() -> {
             MainActivity activity = MainActivity.peek();
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
-                call.reject("Kaiwu is not showing");
+                call.reject("Kaiwu Craft is not showing");
                 return;
             }
             try {

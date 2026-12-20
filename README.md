@@ -1,16 +1,16 @@
-# Kaiwu
+# Kaiwu Craft
 
 **Put personal agents, apps, and information access back in individual hands.**
 
-Kaiwu (开物) is an open-source personal agent for Android. Talk to it directly to create your own tools, workflows, and app modules—called **Apps** in Kaiwu.
+Kaiwu Craft (开物) is an open-source personal agent for Android. Talk to it directly to create your own tools, workflows, and app modules—called **Apps** in Kaiwu Craft.
 
-## Why Kaiwu
+## Why Kaiwu Craft
 
 - **Personal agents should not belong to big tech.** Everyone should be able to own an open-source agent, understand what it stores and does, and modify it.
 - **Apps should not only come from big companies.** Anyone should be able to build an app for themselves, starting with an idea rather than a team or an app-store review.
 - **Attention and information distribution should not be controlled by platforms alone.** Everyone should be able to own a recommendation system and control their own information feed.
 
-Kaiwu is not another closed platform. It is a starting point for software that individuals can own and grow themselves.
+Kaiwu Craft is not another closed platform. It is a starting point for software that individuals can own and grow themselves.
 
 ## What You Can Do Today
 
@@ -21,14 +21,14 @@ Kaiwu is not another closed platform. It is a starting point for software that i
 - Inspect, modify, and share the source code of your Apps.
 - Give each created App a purpose-drawn icon that stays with its draft and release builds.
 
-Apps are app modules that run inside Kaiwu, not standalone APKs. Every App under `apps/<id>/` is precompiled and preinstalled with Kaiwu. Apps created by the coding agent are compiled on device, and their workspaces are stored as plain files under `Documents/Craft/apps/<id>/`.
+Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App under `apps/<id>/` is precompiled and preinstalled with Kaiwu Craft. Apps created by the coding agent are compiled on device, and their workspaces are stored as plain files under `Documents/Craft/apps/<id>/`.
 
 ## Getting Started
 
 1. Install `craft-release.apk`.
-2. Allow file access so Kaiwu can save conversations, source code, and builds.
+2. Allow file access so Kaiwu Craft can save conversations, source code, and builds.
 3. Add your DeepSeek API key in Model Settings.
-4. Tell Kaiwu what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
+4. Tell Kaiwu Craft what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
 
 ## Data and Boundaries
 

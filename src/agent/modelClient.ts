@@ -8,7 +8,7 @@ import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS
 /** The DeepSeek Chat Completions client: one native streaming request per round. No agent or tool
  *  logic lives here; native delivery keeps the round alive when the chat document is hidden. */
 
-export const STOP_MESSAGE = 'Kaiwu was stopped by the user'
+export const STOP_MESSAGE = 'Kaiwu Craft was stopped by the user'
 
 /** The provider's usage block; DeepSeek also reports the cached part of the prompt. */
 const UsageSchema = z.object({

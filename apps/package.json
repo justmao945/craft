@@ -2,7 +2,7 @@
   "name": "craft-apps",
   "private": true,
   "version": "1.0.0",
-  "description": "Preinstalled Apps bundled and compiled with Kaiwu",
+  "description": "Preinstalled Apps bundled and compiled with Kaiwu Craft",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

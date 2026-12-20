@@ -258,7 +258,7 @@ function SettingsApp() {
           <Chevron />
         </button>
       </div>
-      <p className="set-footnote">{zh ? '开物' : 'Kaiwu'} · {zh ? '系统应用' : 'System App'}</p>
+      <p className="set-footnote">{zh ? '开物' : 'Kaiwu Craft'} · {zh ? '系统应用' : 'System App'}</p>
     </div>
   </div>
 }

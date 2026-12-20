@@ -24,7 +24,7 @@ async function allowed<T>(name: DevicePermission, run: () => Promise<T>): Promis
     if (!denied(error)) throw error
     const answer = await device.request({ name })
     if (!answer.granted) {
-      throw new Error(answer.reason === 'foreground' ? `Open Kaiwu to let the user allow ${name} access.` : hint(name))
+      throw new Error(answer.reason === 'foreground' ? `Open Kaiwu Craft to let the user allow ${name} access.` : hint(name))
     }
     try {
       return await run()
