@@ -13,9 +13,13 @@ function Link({ href, children }: { href?: string; children?: ReactNode }) {
   return <a href={href} onClick={open}>{children}</a>
 }
 
+/** Tables scroll horizontally inside their own rounded frame instead of widening the message. */
+function Table({ children }: { children?: ReactNode }) {
+  return <div className="markdown-table"><table>{children}</table></div>
+}
 /** Markdown body of one message; memoized because a long conversation re-renders on every new message. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return <div className="markdown">
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: Link }}>{text}</ReactMarkdown>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: Link, table: Table }}>{text}</ReactMarkdown>
   </div>
 })
