@@ -8,11 +8,11 @@ export type VoiceState = 'idle' | 'recording' | 'transcribing'
 
 /** Speech in the conversation screen: assistant replies read aloud (DeepSeek TTS) and voice input
  *  transcribed into the composer (DeepSeek ASR). The recorder ends itself at its length limit. */
-export function useVoice({ apiKey, composerRef, setInput, setPlusOpen, notice, showError, t }: {
+export function useVoice({ apiKey, composerRef, setInput, closePanel, notice, showError, t }: {
   apiKey: string
   composerRef: RefObject<HTMLTextAreaElement | null>
   setInput: Dispatch<SetStateAction<string>>
-  setPlusOpen: (open: boolean) => void
+  closePanel: () => void
   /** A localized toast, for outcomes that are not errors (denied permission, silence). */
   notice: (text: string) => void
   showError: (error: unknown) => void
@@ -52,7 +52,7 @@ export function useVoice({ apiKey, composerRef, setInput, setPlusOpen, notice, s
   /** Opens the microphone for DeepSeek ASR. */
   const startVoice = async () => {
     if (recorderRef.current) return
-    setPlusOpen(false)
+    closePanel()
     composerRef.current?.blur()
     try {
       recorderRef.current = await VoiceRecorder.start(() => stopVoiceRef.current())

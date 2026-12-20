@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera'
-import { Camera, Check, ImagePlus } from 'lucide-react'
+import { Camera, Check, ImagePlus, Mic } from 'lucide-react'
 import { Conversations } from './conversations'
 import type { AppLayer } from '../agent/contracts'
 import type { Conversation } from './conversations'
@@ -9,7 +9,7 @@ import { useBackGesture } from './backGesture'
 import type { ActionEntry } from '../components/workViews'
 import { BootScreen, StorageGate } from '../components/Startup'
 import { Composer } from '../components/Composer'
-import type { PlusAppEntry, PlusAppSection } from '../components/Composer'
+import type { ComposerPanel, PlusAppEntry } from '../components/Composer'
 import { ConversationView } from '../components/Conversation'
 import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, runnable } from './appPresentation'
@@ -33,8 +33,8 @@ export default function App() {
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
   const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
-  /** The plus panel (image and camera actions) is on show above the composer. */
-  const [plusOpen, setPlusOpen] = useState(false)
+  /** The visible composer panel: Plus tools (photo, camera, voice) or Apps. */
+  const [panel, setPanel] = useState<ComposerPanel>(null)
   /** The image attached to the next message, as a data URL. */
   const [pendingImage, setPendingImage] = useState<string>()
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -44,7 +44,7 @@ export default function App() {
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
   const { voice, speakingId, speechBusyId, toggleSpeech, startVoice, stopVoice } = useVoice({
-    apiKey: config.apiKey, composerRef, setInput, setPlusOpen, notice: setNotice, showError, t,
+    apiKey: config.apiKey, composerRef, setInput, closePanel: () => setPanel(null), notice: setNotice, showError, t,
   })
 
   const refreshApps = useCallback(async () => {
@@ -82,7 +82,7 @@ export default function App() {
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPlusOpen(false)
+      if (event.key === 'Escape') setPanel(null)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
@@ -94,7 +94,7 @@ export default function App() {
 
   // Overlays consume Back before the system leaves the chat.
   useBackGesture(active?.confirmation !== undefined, () => active?.resolveConfirmation(false))
-  useBackGesture(plusOpen, () => setPlusOpen(false))
+  useBackGesture(panel !== null, () => setPanel(null))
 
   /** Persistent App mailbox: post returns immediately; completion reports arrive through Conversations. */
   const work = useCallback(async (action: 'start' | 'send' | 'status' | 'stop', brief?: string, app?: AppInfo) => {
@@ -204,7 +204,7 @@ export default function App() {
     : []
   /** Work cards open the standalone Development App, which presents the simplified live feed. */
   const openProgress = () => {
-    setPlusOpen(false)
+    setPanel(null)
     const development = apps.find((app) => app.id === 'development')
     if (development) void runApp(development)
   }
@@ -220,10 +220,11 @@ export default function App() {
       showError(error)
     }
   }
-  // The plus panel's actions attach an existing image or capture one with the camera.
+  // The Plus panel's tools attach/capture an image or start voice input.
   const plusEntries: ActionEntry[] = [
     { key: 'image', Icon: ImagePlus, tone: 'accent', name: t('composer.attach'), run: () => imageInputRef.current?.click() },
     { key: 'camera', Icon: Camera, tone: 'accent', name: t('composer.camera'), run: () => void takePhoto() },
+    { key: 'voice', Icon: Mic, tone: 'accent', name: t('composer.voice'), run: () => { if (voice === 'recording') void stopVoice(); else void startVoice() } },
   ]
   const launcherOf = (app: AppInfo): PlusAppEntry => {
     const { Icon, tone } = appearanceOf(app, apps)
@@ -233,10 +234,8 @@ export default function App() {
   const entriesById = new Map<string, PlusAppEntry>()
   for (const entry of launcherEntries) entriesById.set(entry.key, entry)
   const recentEntries = recentAppIds.map((id) => entriesById.get(id)).filter((entry): entry is PlusAppEntry => !!entry)
-  const appSections: PlusAppSection[] = [
-    { key: 'recent', title: t('composer.recent'), entries: recentEntries },
-    { key: 'own', title: t('apps.mine'), entries: launcherEntries },
-  ]
+  // One grid: recently launched Apps lead, newest first, then every other App in launcher order.
+  const appEntries = [...recentEntries, ...launcherEntries.filter((entry) => !recentAppIds.includes(entry.key))]
 
   /** A welcome suggestion fills the assistant's composer. */
   const startSuggestion = (prompt: string) => {
@@ -271,10 +270,10 @@ export default function App() {
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
         placeholder={composerPlaceholder}
-        tips={[t('composer.tip.create'), t('composer.tip.voice'), t('composer.tip.image')]} plusOpen={plusOpen} onPlusOpen={setPlusOpen}
+        tips={[t('composer.tip.create'), t('composer.tip.voice'), t('composer.tip.image')]} panel={panel} onPanel={setPanel}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
-        matches={quickMatches} plusEntries={plusEntries} appSections={appSections}
+        matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries}
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}

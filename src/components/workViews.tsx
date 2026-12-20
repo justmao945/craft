@@ -36,11 +36,11 @@ export function PlanCard({ items, t }: { items: TodoItem[]; t: Translator }) {
 /** A tile of the composer's plus panel, such as attaching or capturing an image. */
 export type ActionEntry = { key: string; Icon: LucideIcon; tone: string; name: string; run: () => void }
 
-/** Action tiles, four to a row. */
+/** Tool tiles sit on the same four-column grid as the Apps panel. */
 export function ActionGrid({ entries, onPick }: { entries: ActionEntry[]; onPick: () => void }) {
-  return <div className="action-grid">
-    {entries.map(({ key, Icon, tone, name, run }) => <button className="action-item" key={key} onClick={() => { onPick(); run() }}>
-      <span className={`action-item-icon tone-${tone}`}><Icon size={24} /></span>
+  return <div className="panel-grid">
+    {entries.map(({ key, Icon, tone, name, run }) => <button className="panel-cell" key={key} onClick={() => { onPick(); run() }}>
+      <span className={`panel-cell-icon tone-${tone}`}><Icon size={24} /></span>
       <span>{name}</span>
     </button>)}
   </div>

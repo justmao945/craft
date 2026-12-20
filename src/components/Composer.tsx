@@ -1,4 +1,4 @@
-import { ArrowUp, LayoutGrid, LoaderCircle, Mic, Play, Square, X } from 'lucide-react'
+import { ArrowUp, LoaderCircle, Play, Plus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
 import { AppBadge } from './AppBadge'
@@ -11,15 +11,26 @@ import type { ActionEntry } from './workViews'
 /** A work the text being typed would open, offered above the composer before anything is sent. */
 type MatchEntry = { key: string; Icon: AppBadgeIcon; tone: string; name: string; hint: string; run: () => void }
 
-/** An App shortcut and one labelled, horizontally scrollable group in the plus panel. */
+/** An App shortcut in the Apps panel grid. */
 export type PlusAppEntry = { key: string; icon: AppBadgeIcon; tone: string; name: string; run: () => void }
-export type PlusAppSection = { key: string; title: string; entries: PlusAppEntry[] }
+export type ComposerPanel = 'plus' | 'apps' | null
 
-/** The composer and what sits above it: typed-work matches, attachment and App shortcuts,
- * the voice status and the attachment. The trailing button stops the agent while one runs, sends
- * when there is something to send, and records voice input while the input is blank. A ring around
- * the leading circle fills as the context approaches its compaction trigger. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, plusOpen, onPlusOpen, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appSections, contextPercent, composerRef, imageInputRef, t }: {
+/** Four rounded App tiles drawn in the same hand as the neighbouring + (same stroke, round joins);
+ *  one step smaller, because a filled grid reads heavier than a bare cross at equal size. */
+function AppsGlyph() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
+    <rect width="7" height="7" x="3" y="3" rx="2" />
+    <rect width="7" height="7" x="14" y="3" rx="2" />
+    <rect width="7" height="7" x="3" y="14" rx="2" />
+    <rect width="7" height="7" x="14" y="14" rx="2" />
+  </svg>
+}
+
+/** The composer and what sits above it: typed-work matches, the Plus tools panel, the Apps panel,
+ *  voice status and attachment. The leading + opens tools (photo, camera, voice); the trailing
+ *  button stops a run, sends non-empty input, keeps voice controls while recording, and opens Apps
+ *  when input is blank. A ring around + fills as context approaches its compaction trigger. */
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -28,8 +39,8 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   placeholder: string
   /** Hints that take turns as the placeholder while the input is empty. */
   tips: readonly string[]
-  plusOpen: boolean
-  onPlusOpen: (open: boolean) => void
+  panel: ComposerPanel
+  onPanel: (panel: ComposerPanel) => void
   voice: VoiceState
   /** Starts a recording, or ends the one in progress. */
   onVoice: () => void
@@ -38,7 +49,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   onRemoveImage: () => void
   matches: MatchEntry[]
   plusEntries: ActionEntry[]
-  appSections: PlusAppSection[]
+  appEntries: PlusAppEntry[]
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -66,20 +77,24 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
         <Play size={14} fill="currentColor" />
       </button>)}
     </div>}
-    {plusOpen && <>
-      <button className="plus-dismiss" aria-label={t('menu.close')} onClick={() => onPlusOpen(false)} />
-      <section className="plus-panel" role="dialog" aria-label={t('composer.plus')}>
-        <ActionGrid entries={plusEntries} onPick={() => onPlusOpen(false)} />
-        {appSections.map((section) => section.entries.length > 0 && <section className="plus-app-section" key={section.key} aria-label={section.title}>
-          <h3>{section.title}</h3>
-          <div className="plus-app-row">
-            {section.entries.map(({ key, icon, tone, name, run }) => <button className="plus-app" key={key} onClick={() => { onPlusOpen(false); run() }}>
-              <AppBadge icon={icon} tone={tone} size={46} />
-              <span>{name}</span>
-            </button>)}
-          </div>
-        </section>)}
-      </section>
+    {panel !== null && <>
+      <button className="plus-dismiss" aria-label={t('menu.close')} onClick={() => onPanel(null)} />
+      {panel === 'plus'
+        ? <section className="plus-panel" role="dialog" aria-label={t('composer.plus')}>
+          <ActionGrid entries={plusEntries} onPick={() => onPanel(null)} />
+        </section>
+        : <section className="plus-panel apps-panel" role="dialog" aria-label={t('composer.apps')}>
+          {appEntries.length > 0
+            ? <div className="apps-scroll">
+              <div className="panel-grid">
+                {appEntries.map(({ key, icon, tone, name, run }) => <button className="panel-cell" key={key} onClick={() => { onPanel(null); run() }}>
+                  <AppBadge icon={icon} tone={tone} size={46} />
+                  <span>{name}</span>
+                </button>)}
+              </div>
+            </div>
+            : <p className="plus-empty">{t('apps.empty')}</p>}
+        </section>}
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
       {voice === 'recording' ? <i className="voice-dot" /> : <LoaderCircle className="spin" size={15} />}
@@ -90,17 +105,19 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
       <button aria-label={t('composer.removeAttachment')} onClick={onRemoveImage}><X size={14} /></button>
     </div>}
     <form className="composer" onSubmit={onSend}>
-      <button type="button" className={`composer-plus ${plusOpen ? 'active' : ''} ${voice === 'recording' ? 'recording' : ''}`}
-        aria-label={t(voice === 'recording' ? 'voice.stop' : 'composer.plus')}
-        aria-expanded={plusOpen}
+      <button type="button" className={`composer-plus ${panel === 'plus' ? 'active' : ''}`}
+        aria-label={t('composer.plus')}
+        aria-expanded={panel === 'plus'}
+        aria-haspopup="dialog"
+        disabled={voice !== 'idle'}
         onPointerDown={(event) => event.preventDefault()}
-        onClick={() => { if (voice === 'recording') onVoice(); else onPlusOpen(!plusOpen) }}>
-        {contextPercent !== undefined && voice !== 'recording' && voice !== 'transcribing' && <svg className="context-ring" viewBox="0 0 38 38" aria-hidden="true">
+        onClick={() => onPanel(panel === 'plus' ? null : 'plus')}>
+        {contextPercent !== undefined && voice === 'idle' && <svg className="context-ring" viewBox="0 0 38 38" aria-hidden="true">
           <circle className="context-ring-track" cx="19" cy="19" r="17" />
           <circle className="context-ring-value" cx="19" cy="19" r="17" pathLength="100"
             strokeDasharray={`${Math.min(100, contextPercent)} 100`} />
         </svg>}
-        {voice === 'recording' ? <Mic size={20} /> : voice === 'transcribing' ? <LoaderCircle className="spin" size={20} /> : <LayoutGrid size={20} />}
+        <Plus size={21} strokeWidth={2.2} />
       </button>
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
         onChange={(event) => { onPickImage(event.target.files?.[0] ?? undefined); event.target.value = '' }} />
@@ -110,7 +127,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
         {!input && <span className="composer-hint" aria-hidden>{hint}</span>}
         <textarea ref={composerRef} aria-label={placeholder} value={input} rows={1}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          onChange={(event) => { onInput(event.target.value); onPlusOpen(false) }}
+          onChange={(event) => { onInput(event.target.value); onPanel(null) }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault()
@@ -126,8 +143,9 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
             {voice === 'recording' ? <Square size={17} /> : <LoaderCircle className="spin" size={18} />}</button>
           : canSend
             ? <button className="send-button" aria-label={t('composer.send')} type="submit"><ArrowUp size={20} /></button>
-            : <button className="send-button mic" aria-label={t('voice.input')} type="button"
-              onPointerDown={(event) => event.preventDefault()} onClick={onVoice}><Mic size={20} /></button>}
+            : <button className={`send-button apps-button ${panel === 'apps' ? 'active' : ''}`} aria-label={t('composer.apps')}
+              aria-expanded={panel === 'apps'} aria-haspopup="dialog" type="button"
+              onPointerDown={(event) => event.preventDefault()} onClick={() => onPanel(panel === 'apps' ? null : 'apps')}><AppsGlyph /></button>}
     </form>
   </div>
 }
