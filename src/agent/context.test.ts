@@ -14,19 +14,27 @@ describe('model context codec and recovery', () => {
     assert.deepEqual(decodeContextJsonl(encodeContextJsonl(messages)), messages)
   })
 
-  it('keeps ISO timestamps in JSONL and strips them from provider messages', () => {
+  it('keeps ISO timestamps and round usage in JSONL and strips them from provider messages', () => {
     const at = '2026-12-20T11:22:33.000Z'
     const messages: ModelMessage[] = [
       stampMessage({ role: 'system', content: 'system' }, at),
       stampMessage({ role: 'user', content: 'hello' }, at),
+      stampMessage({
+        role: 'assistant', content: 'hi',
+        usage: { input: 1000, output: 20, cache: 950, cacheRate: 95, cost: 0.00029 },
+      }, at),
       stampMessage({ role: 'latest_reminder', content: '2026-12-20,星期日,,App,中文' }, at),
     ]
     const jsonl = encodeContextJsonl(messages)
     assert.match(jsonl, /"at":"2026-12-20T11:22:33.000Z"/)
+    assert.match(jsonl, /"cacheRate":95/)
     const decoded = decodeContextJsonl(jsonl)
     assert.equal(decoded[1].at, at)
+    assert.equal(decoded[2].role, 'assistant')
+    if (decoded[2].role === 'assistant') assert.equal(decoded[2].usage?.cache, 950)
     const wire = decoded.map(stripMessageMetadata)
     assert.ok(wire.every((message) => !('at' in message)))
+    assert.ok(wire.every((message) => !('usage' in message)))
     assert.equal(decoded[1].at, at)
   })
 

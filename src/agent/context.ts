@@ -29,7 +29,24 @@ export interface TimestampedMessage {
   at?: string
 }
 
-export type AssistantMessage = TimestampedMessage & { role: 'assistant'; content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCall[] }
+/** Provider usage for one assistant round, kept in context JSONL for cache/cost audits and stripped on the wire. */
+export interface ContextUsage {
+  input: number
+  output: number
+  cache: number
+  /** Cached share of input prompt tokens, 0-100. */
+  cacheRate: number
+  /** Estimated CNY cost of this round at list prices. */
+  cost: number
+}
+
+export type AssistantMessage = TimestampedMessage & {
+  role: 'assistant'
+  content?: string | null
+  reasoning_content?: string | null
+  tool_calls?: ToolCall[]
+  usage?: ContextUsage
+}
 
 export type ModelMessage =
   | TimestampedMessage & { role: 'system' | 'user'; content: string | ContentPart[] }
@@ -48,6 +65,7 @@ export function stampMessage<T extends ModelMessage>(message: T, at = new Date()
 export function stripMessageMetadata<T extends ModelMessage>(message: T): T {
   const wire = { ...message }
   delete wire.at
+  if (wire.role === 'assistant') delete wire.usage
   return wire
 }
 

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildContextBreakdown, wireSystemContent } from './contextBreakdown.ts'
+import { buildContextBreakdown, wireMessagesWithPlan, wireSystemContent } from './contextBreakdown.ts'
 import type { ModelMessage } from './context.ts'
 
 const tools = [
@@ -42,11 +42,21 @@ describe('context breakdown', () => {
     assert.equal(buildContextBreakdown([], tools, undefined, -5), undefined)
   })
 
-  it('builds the exact wire system prompt used by model requests', () => {
-    const content = wireSystemContent('base', tools, '0/1 completed\n- [pending] one')
+  it('sends a stable wire system prompt and appends the plan at the request tail', () => {
+    const content = wireSystemContent('base', tools)
     assert.ok(content.startsWith('base\n\n<available_tools>\n'))
     assert.ok(content.includes('- web: Search the web'))
-    assert.ok(content.includes('<todo>\nCurrent shared task plan.'))
-    assert.ok(content.endsWith('</todo>'))
+    assert.ok(!content.includes('<todo>'))
+    const messages: ModelMessage[] = [{ role: 'system', content }, { role: 'user', content: 'hello' }]
+    const wire = wireMessagesWithPlan(messages, '0/1 completed\n- [pending] one')
+    assert.equal(wire.length, 2)
+    assert.equal(messages[1].content, 'hello')
+    const last = wire[1]
+    assert.equal(last.role, 'user')
+    if (last.role === 'user' && typeof last.content === 'string') {
+      assert.ok(last.content.startsWith('hello\n\n<todo>'))
+      assert.ok(last.content.endsWith('</todo>'))
+    }
+    assert.equal(wireMessagesWithPlan(messages, undefined), messages)
   })
 })

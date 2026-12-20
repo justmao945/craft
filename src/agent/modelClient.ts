@@ -4,7 +4,7 @@ import { ModelErrorSchema } from '../shared/modelError'
 import { ModelStreamError, openModelStream } from '../platform/modelStream'
 import { stripMessageMetadata } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
-import { wireSystemContent } from './contextBreakdown'
+import { wireMessagesWithPlan, wireSystemContent } from './contextBreakdown'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
 /** The DeepSeek Chat Completions client: one native streaming request per round. No agent or tool
@@ -100,8 +100,8 @@ function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolLis
   const wire = messages.map(toProviderMessage)
   const system = wire[0]
   if (system?.role !== 'system' || typeof system.content !== 'string') return wire
-  wire[0] = { ...system, content: wireSystemContent(system.content, activeTools, plan) }
-  return wire
+  wire[0] = { ...system, content: wireSystemContent(system.content, activeTools) }
+  return wireMessagesWithPlan(wire, plan)
 }
 
 function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, plan?: string) {

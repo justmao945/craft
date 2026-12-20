@@ -16,14 +16,32 @@ export function availableToolsBlock(tools: readonly ContextTool[]): string {
   return `\n\n<available_tools>\nThis is the complete, current tool list, generated from the tools attached to this request. Total tools: ${tools.length}. When asked what tools or capabilities you have, answer from this list and use this total instead of recounting; ignore earlier claims about tool availability.\n${manifest}\n</available_tools>`
 }
 
-/** The shared task plan appended after the tool manifest when one exists. */
+/** The shared task plan; appended to the tail of the request rather than the system prefix so
+ * a plan update never invalidates the provider's cached conversation prefix. */
 export function todoBlock(plan?: string): string {
-  return plan ? `\n\n<todo>\nCurrent shared task plan. Keep it current with the todo tool after verified steps; never infer progress from old messages.\n${plan}\n</todo>` : ''
+  return plan ? `\n\n<todo>\nInternal context (not a new user request). Current shared task plan. Keep it current with the todo tool after verified steps; never infer progress from old messages.\n${plan}\n</todo>` : ''
 }
 
-/** Exact system content sent on the wire, with the live tool manifest and task plan appended. */
-export function wireSystemContent(base: string, tools: readonly ContextTool[], plan?: string): string {
-  return `${base}${availableToolsBlock(tools)}${todoBlock(plan)}`
+/** Stable system content sent on the wire; only the tool manifest is included here. */
+export function wireSystemContent(base: string, tools: readonly ContextTool[]): string {
+  return `${base}${availableToolsBlock(tools)}`
+}
+
+/** Appends the live plan block at the very end of the wire request, leaving the cached prefix intact. */
+export function wireMessagesWithPlan(messages: ModelMessage[], plan?: string): ModelMessage[] {
+  const block = todoBlock(plan).trim()
+  if (!block || !messages.length) return messages
+  const last = messages[messages.length - 1]
+  if (last.role === 'tool') {
+    return [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${block}` }]
+  }
+  if (last.role === 'user') {
+    if (typeof last.content === 'string') {
+      return [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${block}` }]
+    }
+    return [...messages.slice(0, -1), { ...last, content: [...last.content, { type: 'text', text: block }] }]
+  }
+  return [...messages, { role: 'user', content: block }]
 }
 
 const CATEGORY_ORDER: ContextCategory[] = ['system', 'tools', 'plan', 'dialogue', 'calls', 'results', 'compaction', 'attachments', 'other']

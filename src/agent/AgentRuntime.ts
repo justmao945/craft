@@ -283,15 +283,23 @@ export class AgentRuntime {
       assistant = stampMessage(assistant)
       if (usage.reported && turnUsage) {
         if (!subagent) this.lastContextTokens = usage.promptTokens
-        turnUsage.input += usage.promptTokens
-        turnUsage.output += usage.completionTokens
-        turnUsage.cache += usage.cacheHitTokens
-        turnUsage.requests = (turnUsage.requests ?? 0) + 1
-        turnUsage.cost = (turnUsage.cost ?? 0) + modelCostCny({
+        const roundCost = modelCostCny({
           promptTokens: usage.promptTokens,
           cacheHitTokens: usage.cacheHitTokens,
           completionTokens: usage.completionTokens,
         }, roundStartedAt)
+        assistant.usage = {
+          input: usage.promptTokens,
+          output: usage.completionTokens,
+          cache: usage.cacheHitTokens,
+          cacheRate: usage.promptTokens > 0 ? usage.cacheHitTokens / usage.promptTokens * 100 : 0,
+          cost: roundCost,
+        }
+        turnUsage.input += usage.promptTokens
+        turnUsage.output += usage.completionTokens
+        turnUsage.cache += usage.cacheHitTokens
+        turnUsage.requests = (turnUsage.requests ?? 0) + 1
+        turnUsage.cost = (turnUsage.cost ?? 0) + roundCost
         if (!subagent) {
           // The final round's prompt is the context the next reply starts from.
           turnUsage.context = usage.promptTokens
