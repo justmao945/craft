@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect } from 'react'
 import { appState, byDate, statusText } from './appPresentation'
 import { developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
@@ -20,19 +20,24 @@ function developmentProjects(apps: AppInfo[], conversations: Conversations): App
   })
 }
 
-/** Only the newest model prose is shared; history, tool results and reasoning stay in the host. */
+const tail = (text: string) => text.trim().split('\n').slice(-OUTPUT_LINES).join('\n')
+
+/** Only the newest model text is shared, capped to a small tail window. Tool calls often have no
+ *  prose content, so streamed reasoning is the live text; history and tool results stay in the host. */
 function latestOutput(conversation: Conversation | undefined): string {
   if (!conversation) return ''
-  let lastText = ''
+  const live = (conversation.liveText || conversation.liveReasoning).trim()
+  if (live) return tail(live)
   for (let index = conversation.messages.length - 1; index >= 0; index--) {
     const message = conversation.messages[index]
-    if (message.role === 'assistant') {
-      lastText = message.text
-      break
-    }
+    if (message.role === 'assistant' && message.text.trim()) return tail(message.text)
   }
-  const text = (conversation.liveText || lastText).trim()
-  return text.split('\n').slice(-OUTPUT_LINES).join('\n')
+  for (let index = conversation.steps.length - 1; index >= 0; index--) {
+    const step = conversation.steps[index]
+    if (step.kind === 'note' && step.note?.trim()) return tail(step.note)
+    if (step.kind === 'round' && step.reasoning?.trim()) return tail(step.reasoning)
+  }
+  return ''
 }
 
 function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) {
@@ -46,6 +51,7 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) 
         name: app.name,
         state: live?.busy ? 'running' : live?.queued ? 'queued' : 'idle',
         queued: live?.queued ?? 0,
+        startedAt: live?.startedAt ?? 0,
         latestAction: live ? statusText(live.status || latestStep?.name || '', t) : '',
         output: latestOutput(live),
         todos: live?.todos ?? [],
@@ -62,14 +68,36 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
   enabled: boolean
   showError: (error: unknown) => void
 }) {
-  const revision = useSyncExternalStore(conversations.subscribe, () => conversations.revision)
   useEffect(() => {
     if (!enabled) return
-    const timer = window.setTimeout(() => {
+    let timer: number | undefined
+    let active = true
+    const publish = () => {
+      timer = undefined
+      if (!active) return
       void developmentFeed.publish(snapshot(apps, conversations, t)).catch(showError)
-    }, 120)
-    return () => window.clearTimeout(timer)
-  }, [revision, apps, conversations, t, enabled, showError])
+    }
+    const schedule = () => {
+      if (!active) return
+      if (document.visibilityState === 'hidden') {
+        // Hidden WebViews freeze timers; publish immediately on the throttled stream change.
+        if (timer !== undefined) {
+          window.clearTimeout(timer)
+          timer = undefined
+        }
+        publish()
+        return
+      }
+      if (timer === undefined) timer = window.setTimeout(publish, 120)
+    }
+    const unsubscribe = conversations.subscribe(schedule)
+    schedule()
+    return () => {
+      active = false
+      unsubscribe()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [apps, conversations, t, enabled, showError])
 
   return useCallback(async () => {
     await Promise.all(developmentProjects(apps, conversations).map((app) => conversations.forApp(app).load()))

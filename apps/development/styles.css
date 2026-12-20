@@ -29,8 +29,19 @@ html, body, #root { height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
 .dev-root { display: flex; flex-direction: column; height: 100%; }
 .dev-nav { position: relative; flex: 0 0 52px; background: var(--dev-bg); }
-.dev-nav h1 { position: absolute; top: 10px; right: 96px; left: 96px; display: flex; height: 32px; align-items: center; justify-content: center; margin: 0; font-size: 16px; font-weight: 650; }
-.dev-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 16px 14px 28px; }
+ .dev-nav h1 { position: absolute; top: 10px; right: 96px; left: 96px; display: flex; height: 32px; align-items: center; justify-content: center; margin: 0; overflow: hidden; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+ .dev-back { position: absolute; top: 10px; left: 10px; display: grid; width: 32px; height: 32px; place-items: center; border: 0; background: transparent; color: var(--dev-ink); padding: 0; }
+ .dev-back svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+ .dev-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 16px 14px 28px; }
+ .dev-task { display: flex; width: 100%; align-items: center; gap: 10px; margin: 0 0 10px; border: 1px solid var(--dev-line); border-radius: 16px; background: var(--dev-card); padding: 14px 13px 14px 15px; color: inherit; font: inherit; text-align: left; }
+ .dev-task:active { opacity: .72; }
+ .dev-task-body { min-width: 0; flex: 1; }
+ .dev-task-title { display: flex; align-items: center; gap: 10px; }
+ .dev-task-title > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 15.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+ .dev-task-meta { display: flex; align-items: center; gap: 8px; margin-top: 7px; color: var(--dev-muted); font-size: 12px; line-height: 1.4; }
+ .dev-task-meta > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .dev-task-meta time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+ .dev-chevron { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: var(--dev-muted); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .dev-card { margin-bottom: 12px; border: 1px solid var(--dev-line); border-radius: 18px; background: var(--dev-card); padding: 15px; }
 .dev-card-head { display: flex; align-items: center; gap: 10px; }
 .dev-card-head > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -39,7 +50,7 @@ body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
 .dev-state.running { color: var(--dev-accent); }
 .dev-state.running i { animation: dev-pulse 1.2s ease-in-out infinite; }
 .dev-state.queued { color: var(--dev-success); }
-.dev-section { margin-top: 15px; border-top: 1px solid var(--dev-line); padding-top: 13px; }
+.dev-section { margin-top: 15px; padding-top: 2px; }
 .dev-section h2 { display: flex; align-items: center; margin: 0 0 9px; color: var(--dev-muted); font-size: 11.5px; font-weight: 650; letter-spacing: .02em; }
 .dev-section h2 span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dev-todos { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -53,8 +64,12 @@ body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
 .dev-todos li.in_progress .dev-todo-mark { border-color: var(--dev-accent); }
 .dev-todo-mark i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .dev-muted { margin: 0; color: var(--dev-muted); font-size: 12.5px; }
-.dev-latest p { margin: 0; font-size: 13px; line-height: 1.5; }
-.dev-output { max-height: 220px; overflow: auto; margin: 0; border-radius: 12px; background: var(--dev-code); padding: 12px; color: var(--dev-ink); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dev-activity { margin-top: 14px; padding-top: 0; }
+.dev-activity-head { display: flex; align-items: baseline; gap: 10px; }
+.dev-action { min-width: 0; flex: 1; color: var(--dev-ink); font-size: 13px; font-weight: 600; line-height: 1.5; }
+.dev-action.running { color: var(--dev-accent); }
+.dev-timer { flex: 0 0 auto; color: var(--dev-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dev-output { margin: 6px 0 0; padding: 0; border: 0; background: transparent; color: var(--dev-ink); font: 12.5px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dev-empty { display: grid; justify-items: center; margin: 22vh 24px 0; text-align: center; }
 .dev-empty-mark { display: flex; width: 52px; height: 52px; align-items: center; justify-content: center; gap: 4px; margin-bottom: 15px; border-radius: 16px; background: var(--dev-soft); }
 .dev-empty-mark i { width: 5px; height: 5px; border-radius: 50%; background: var(--dev-muted); }

@@ -9,8 +9,10 @@ export interface DevelopmentProject {
   name: string
   state: 'running' | 'queued' | 'idle'
   queued: number
+  /** When the current run was requested, in epoch milliseconds. */
+  startedAt: number
   latestAction: string
-  /** Latest model prose only, already capped by the host; never reasoning or tool history. */
+  /** Latest model text stream (content or reasoning), already capped by the host; no tool history. */
   output: string
   todos: DevelopmentTodo[]
 }
