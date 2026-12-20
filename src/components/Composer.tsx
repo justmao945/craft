@@ -87,7 +87,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
           {appEntries.length > 0
             ? <div className="apps-scroll">
               <div className="panel-grid">
-                {appEntries.map(({ key, icon, tone, name, run }) => <button className="panel-cell" key={key} onClick={() => { onPanel(null); run() }}>
+                {appEntries.map(({ key, icon, tone, name, run }) => <button className="panel-cell" key={key} onClick={run}>
                   <AppBadge icon={icon} tone={tone} size={46} />
                   <span>{name}</span>
                 </button>)}

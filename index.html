@@ -3,29 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#4f46e5" />
-    <title>Craft</title>
+    <meta name="theme-color" content="#5947d6" />
+    <title>Kaiwu</title>
   </head>
   <body>
-    <div id="root"><div id="boot-splash">
-      <div class="boot-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"/><rect x="14" y="2" width="8" height="8" rx="1"/></svg></div>
-      <div class="boot-dots"><i></i><i></i><i></i></div>
-    </div></div>
+    <div id="root"><div id="boot-splash"><span class="boot-tile"></span></div></div>
     <style>
-      #boot-splash { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #f8f9fc; }
-      .boot-mark { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 30px; background: #5b55e7; color: #fff; box-shadow: 0 5px 14px rgba(91,85,231,.18); }
-      .boot-mark svg { width: 48px; height: 48px; }
-      .boot-dots { display: flex; gap: 7px; }
-      .boot-dots i { width: 7px; height: 7px; border-radius: 50%; background: #b4b1f2; animation: boot-bounce 1s ease-in-out infinite; }
-      .boot-dots i:nth-child(2) { animation-delay: .15s; }
-      .boot-dots i:nth-child(3) { animation-delay: .3s; }
-      @keyframes boot-bounce { 0%, 100% { opacity: .35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
-      /* Same mark and colours as the system splash, which follows the system theme. */
-      @media (prefers-color-scheme: dark) {
-        #boot-splash { background: #101116; }
-        .boot-mark { background: #8a84ff; color: #15142a; box-shadow: 0 5px 14px rgba(0,0,0,.4); }
-        .boot-dots i { background: #8a84ff; }
-      }
+      /* The system launch splash's twin (the Craft tile on the page colour), for a page that reloads
+         without one. On a cold start the native splash covers this until the chat is restored. */
+      #boot-splash { position: fixed; inset: 0; display: grid; place-items: center; background: #f8f9fc; }
+      .boot-tile { width: 128px; height: 128px; border-radius: 27%; background: url(/src/brand/craft-icon.svg) center / cover no-repeat; }
+      @media (prefers-color-scheme: dark) { #boot-splash { background: #101116; } }
     </style>
     <script type="module" src="/src/main.tsx"></script>
   </body>

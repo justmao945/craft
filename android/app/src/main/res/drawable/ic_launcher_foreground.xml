@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open Form: an idea folded into an open space. The launcher foreground and monochrome layer;
+     all geometry mirrors src/brand/craft-icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M78,37L54,24L30,37L30,69L54,83L78,69"
+        android:strokeColor="#FFFFF9F0"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M30,38L54,52L78,38M54,52L54,81"
+        android:strokeColor="#FFFFF9F0"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M30,38L54,52L78,38"
+        android:strokeColor="#FFC9C1FF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

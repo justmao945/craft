@@ -59,7 +59,7 @@ export function projectPlugin(files: Record<string, string>): Plugin {
           }
           return { path: resolved, namespace: 'craft-file' }
         }
-        return { errors: [{ text: `Package "${args.path}" is not included in this Craft runtime` }] }
+        return { errors: [{ text: `Package "${args.path}" is not included in this Kaiwu runtime` }] }
       })
       build.onLoad({ filter: /.*/, namespace: 'craft-runtime' }, (args) => ({
         contents: virtualModules[args.path],

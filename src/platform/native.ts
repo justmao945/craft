@@ -137,11 +137,24 @@ export interface CraftPreviewPlugin {
   logs(options?: Record<string, never>): Promise<{ logs: string[] }>
 }
 
-/** The two native plugins. */
+/** The page's half of the launch handshake: `ready` releases the native launch splash over the restored chat. */
+export interface CraftLaunchPlugin {
+  ready(): Promise<void>
+}
+
+/** The native host plugins. */
 export const bridge = {
   store: registerPlugin<CraftStorePlugin>('CraftStore'),
   preview: registerPlugin<CraftPreviewPlugin>('CraftPreview'),
   foreground: registerPlugin<CraftForegroundPlugin>('CraftForeground'),
+  launch: registerPlugin<CraftLaunchPlugin>('CraftLaunch'),
+}
+
+/** Reports that the restored chat has drawn; MainActivity fades the launch splash out over it. */
+export const launch = {
+  ready(): Promise<void> {
+    return bridge.launch.ready()
+  },
 }
 
 /** The page's hold on background execution; see CraftForegroundPlugin. */

@@ -45,7 +45,7 @@ export function dialogueBlocks(messages: ModelMessage[]): string[] {
   return messages.flatMap((message) => {
     if (message.role !== 'user' && message.role !== 'assistant') return []
     const text = messageText(message).trim()
-    if (!text || text.startsWith(COMPACTION_NOTE) || text.startsWith('Latest real Craft preview screenshot')) return []
+    if (!text || text.startsWith(COMPACTION_NOTE) || text.startsWith('Latest real Kaiwu preview screenshot')) return []
     return [`[${message.role}]\n${text}`]
   })
 }

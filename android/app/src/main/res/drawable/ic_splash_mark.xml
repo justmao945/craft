@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open Form at 128dp in Android's 288dp splash box. The central 84 units of the launcher artwork
+     map exactly to the tile, and boot_window.xml centres this same drawable under the page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:pathData="M114,80h60c18.78,0 34,15.22 34,34v60c0,18.78 -15.22,34 -34,34h-60c-18.78,0 -34,-15.22 -34,-34v-60c0,-18.78 15.22,-34 34,-34z"
+        android:fillColor="#FF5947D6"/>
+    <group
+        android:translateX="61.714"
+        android:translateY="61.714"
+        android:scaleX="1.5238"
+        android:scaleY="1.5238">
+        <path
+            android:pathData="M78,37L54,24L30,37L30,69L54,83L78,69"
+            android:strokeColor="#FFFFF9F0"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path
+            android:pathData="M30,38L54,52L78,38M54,52L54,81"
+            android:strokeColor="#FFFFF9F0"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path
+            android:pathData="M30,38L54,52L78,38"
+            android:strokeColor="#FFC9C1FF"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+    </group>
+</vector>

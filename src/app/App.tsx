@@ -15,7 +15,7 @@ import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, runnable } from './appPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from '../shared/i18n'
 import type { Language, MessageKey } from '../shared/i18n'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appManifest, foreground, appStore, preview } from '../platform/native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appManifest, foreground, appStore, launch, preview } from '../platform/native'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useRecentApps } from './useRecentApps'
@@ -69,10 +69,11 @@ export default function App() {
     input, conversations, setActive, setInput, setApps, setConfig, showError,
   })
   const { recentAppIds, rememberRecentApp } = useRecentApps(showError, storageStatus?.granted === true)
-  const { wallpaper, setWallpaper } = useChatWallpaper(storageStatus?.granted === true, showError)
+  const { wallpaper, setWallpaper, ready: wallpaperReady } = useChatWallpaper(storageStatus?.granted === true, showError)
   const loadDevelopment = useDevelopmentFeed({ apps, conversations, t, enabled: storageStatus?.granted === true, showError })
 
   useEffect(() => followSystemLanguage(() => setLanguage(detectLanguage())), [])
+  useEffect(() => { document.title = t('brand') }, [t])
 
   useEffect(() => {
     if (!notice) return
@@ -186,6 +187,10 @@ export default function App() {
       rememberRecentApp(app.id)
     } catch (error) {
       showError(error)
+    } finally {
+      // Native resolves once the App covers the chat, so the panel it was launched from is only closed
+      // then, under cover, and never blinks out ahead of it.
+      setPanel(null)
     }
   }, [loadDevelopment, rememberRecentApp, showError])
 
@@ -204,7 +209,6 @@ export default function App() {
     : []
   /** Work cards open the standalone Development App, which presents the simplified live feed. */
   const openProgress = () => {
-    setPanel(null)
     const development = apps.find((app) => app.id === 'development')
     if (development) void runApp(development)
   }
@@ -243,11 +247,20 @@ export default function App() {
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
-  // Storage state unknown on cold start or the saved session not applied yet: show the plain page
-  // background instead of flashing a default screen or the authorize gate for the bridge round-trips.
-  if (!restored && !storageError && storageStatus?.granted !== false) return <BootScreen />
-
-  if (!storageStatus?.granted) return <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
+  // Storage state unknown on cold start or the saved session not applied yet: the brand tile covers the
+  // page, so no default screen or authorize gate flashes for the bridge round-trips.
+  const booted = restored || !!storageError || storageStatus?.granted === false
+  const [bootGone, setBootGone] = useState(false)
+  const finishBoot = useCallback(() => setBootGone(true), [])
+  // The native launch splash fades out only over finished content: the chat under its wallpaper, or the
+  // authorization gate. Two frames in, that content has been submitted; the native side times out too.
+  const settled = bootGone && wallpaperReady
+  useEffect(() => {
+    if (!settled) return
+    let second = 0
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => void launch.ready()) })
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second) }
+  }, [settled])
 
   // How close the context is to its compaction trigger after the latest completed reply.
   const lastContextTokens = active
@@ -259,7 +272,11 @@ export default function App() {
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
 
-  return <div className="app-shell">
+  return <>
+    {!bootGone && <BootScreen leaving={booted} onGone={finishBoot} />}
+    {!booted ? null : !storageStatus?.granted
+      ? <StorageGate status={storageStatus} error={storageError} onAuthorize={() => void requestSharedStorage()} t={t} />
+      : <div className="app-shell">
     {active && <main className={`screen craft-screen wallpaper-${typeof wallpaper === 'string' ? wallpaper : 'image'}`}
       style={typeof wallpaper === 'object' ? { backgroundImage: `url("${wallpaper.uri}")` } : undefined}>
       <ConversationView active={active} apps={apps} locale={locale}
@@ -277,5 +294,6 @@ export default function App() {
         contextPercent={contextPercent} composerRef={composerRef} imageInputRef={imageInputRef} t={t} />
     </main>}
     {notice && <div className="toast"><Check size={16} />{notice}</div>}
-  </div>
+  </div>}
+  </>
 }

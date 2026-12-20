@@ -36,14 +36,17 @@ public final class DesktopPreviewController {
         return preview != null;
     }
 
-    /** Opens an App over the chat page. */
-    public void open(String appId, String environment, String title) {
-        if (appId == null || appId.isEmpty()) return;
+    /** Opens an App over the chat page. `onShown` runs once the page covers the chat, and also when the
+     *  open is replaced or closed before that, so a caller can close what it showed over the chat
+     *  without that change ever being visible. */
+    public void open(String appId, String environment, String title, Runnable onShown) {
+        if (appId == null || appId.isEmpty() || !(chatWebView.getParent() instanceof ViewGroup parent)) {
+            if (onShown != null) onShown.run();
+            return;
+        }
         destroyCurrent();
         chatHealth.cancel();
-        String appTitle = title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim();
-        if (!(chatWebView.getParent() instanceof ViewGroup)) return;
-        ViewGroup parent = (ViewGroup) chatWebView.getParent();
+        String appTitle = title == null || title.trim().isEmpty() ? "Kaiwu Preview" : title.trim();
         AppContainerView container = new AppContainerView(activity, appId, appTitle, this::handleBack);
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
@@ -60,7 +63,8 @@ public final class DesktopPreviewController {
         }
         activity.setTitle(appTitle);
         SystemBars.usePreviewAppearance(activity);
-        container.setVisibility(View.VISIBLE);
+        container.setOnRevealed(onShown);
+        container.startLoadingReveal();
         preview.load(appId, environment);
     }
 
@@ -114,7 +118,7 @@ public final class DesktopPreviewController {
         String environment = renderer.environment;
         String title = activity.getTitle().toString();
         destroyCurrent();
-        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, title);
+        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, title, null);
     }
 
     private void destroyCurrent() {
@@ -123,6 +127,7 @@ public final class DesktopPreviewController {
         if (current != null) current.destroy();
         AppContainerView currentPane = pane;
         pane = null;
+        if (currentPane != null) currentPane.cancelReveal();
         if (currentPane != null && currentPane.getParent() instanceof ViewGroup parent) {
             parent.removeView(currentPane);
         }

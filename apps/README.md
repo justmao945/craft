@@ -1,6 +1,6 @@
-# Craft Apps
+# Kaiwu Apps
 
-Every App in this directory is preinstalled with Craft. The host build precompiles each manifest
+Every App in this directory is preinstalled with Kaiwu. The host build precompiles each manifest
 and its sources into the APK; users open Apps directly, with no catalog, download or installation
 step. Host code lives under `src/` and Android code under `android/`.
 

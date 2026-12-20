@@ -1,11 +1,18 @@
 import { ChevronRight } from 'lucide-react'
+import { useEffect } from 'react'
 import type { Translator } from '../shared/i18n'
 import type { StorageStatus } from '../shared/types'
 
-/** Plain page background while the saved session and the storage state load: no default screen
- *  may flash. */
-export function BootScreen() {
-  return <div className="app-shell" />
+/** The Craft tile on the page colour while the saved session and the storage state load, so no default
+ *  screen flashes. Once `leaving`, it fades out over the content that replaced it and reports `onGone`.
+ *  A timer, not the animation's end event, ends it: the launch splash must never wait on CSS. */
+export function BootScreen({ leaving, onGone }: { leaving: boolean; onGone: () => void }) {
+  useEffect(() => {
+    if (!leaving) return
+    const timeout = setTimeout(onGone, 240)
+    return () => clearTimeout(timeout)
+  }, [leaving, onGone])
+  return <div className={`boot-screen${leaving ? ' boot-leave' : ''}`}><span className="boot-tile" /></div>
 }
 
 /** The gate shown until shared storage is authorized, or when the bridge reports a hard error. */

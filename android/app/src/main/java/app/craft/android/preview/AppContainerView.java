@@ -5,6 +5,7 @@ import app.craft.android.system.SystemAppManifest;
 import app.craft.android.ui.SystemBars;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -31,6 +32,11 @@ public final class AppContainerView extends FrameLayout {
     private static final int MARGIN_DP = 10;
     private static final int SEGMENT_DP = 42;
     private static final int DISMISS_DP = 96;
+    /** The page fades in over the chat this long once the App has painted. */
+    private static final long REVEAL_MS = 220L;
+    /** Only an open still without a painted frame after this long shows the loading mark. */
+    private static final long LOADING_AFTER_MS = 350L;
+    private static final long LOADING_FADE_MS = 160L;
 
     private final String appId;
     private final FrameLayout insetHost;
@@ -43,10 +49,15 @@ public final class AppContainerView extends FrameLayout {
     private final List<TextView> menuPrimaryText = new ArrayList<>();
     private final List<TextView> menuSecondaryText = new ArrayList<>();
     private boolean contentShown;
+    private boolean revealed;
+    private Runnable onRevealed;
+    private final Runnable loadingReveal = this::revealLoading;
 
     public AppContainerView(Context context, String appId, String title, Runnable onExit) {
         super(context);
         this.appId = appId == null ? "" : appId;
+        // Nothing shows until the App has painted, or has taken too long to: the chat beneath never blinks.
+        setVisibility(INVISIBLE);
         int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
         setBackgroundColor(ContextCompat.getColor(context, R.color.boot_bg));
 
@@ -64,10 +75,10 @@ public final class AppContainerView extends FrameLayout {
         loadingLayer.setClickable(true);
         loadingLayer.setContentDescription(context.getString(R.string.app_loading));
         insetHost.addView(loadingLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        AppMark loadingMark = new AppMark(context, this.appId, title, 56, 16);
+        AppMark loadingMark = new AppMark(context, this.appId, title, 56);
         loadingLayer.addView(loadingMark.tile, new LinearLayout.LayoutParams(dp(56), dp(56)));
         ProgressBar loadingSpinner = new ProgressBar(context, null, android.R.attr.progressBarStyleSmall);
-        loadingSpinner.getIndeterminateDrawable().mutate().setTint(ContextCompat.getColor(context, toneInk(this.appId)));
+        loadingSpinner.getIndeterminateDrawable().mutate().setTint(ContextCompat.getColor(context, toneDeep(this.appId)));
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(22), dp(22));
         spinnerParams.gravity = Gravity.CENTER_HORIZONTAL;
         spinnerParams.topMargin = dp(16);
@@ -142,7 +153,7 @@ public final class AppContainerView extends FrameLayout {
         menuPanel.addView(menuHeader, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        menuMark = new AppMark(context, this.appId, title, 46, 13);
+        menuMark = new AppMark(context, this.appId, title, 46);
         menuMark.tile.setContentDescription(null);
         menuHeader.addView(menuMark.tile, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
@@ -196,17 +207,55 @@ public final class AppContainerView extends FrameLayout {
         contentHost.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
-    /** Fades from the loading mark to the App's first painted frame. */
+    /** Runs once the page covers the chat, on its first show. */
+    public void setOnRevealed(Runnable callback) {
+        onRevealed = callback;
+    }
+
+    /** Starts the clock: an App still without a painted frame after LOADING_AFTER_MS gets the loading mark. */
+    public void startLoadingReveal() {
+        postDelayed(loadingReveal, LOADING_AFTER_MS);
+    }
+
+    /** The App's first painted frame. A fast open puts the content straight up and fades the page in over
+     *  the chat; a slow one has the loading mark up already, so only that mark fades out. */
     public void showContent() {
         if (contentShown) return;
         contentShown = true;
+        removeCallbacks(loadingReveal);
         contentHost.animate().cancel();
-        loadingLayer.animate().cancel();
-        contentHost.animate().alpha(1f).setDuration(180L).start();
-        loadingLayer.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
+        contentHost.setAlpha(1f);
+        if (revealed) {
+            loadingLayer.animate().alpha(0f).setDuration(LOADING_FADE_MS)
+                    .withEndAction(() -> loadingLayer.setVisibility(GONE)).start();
+        } else {
             loadingLayer.setVisibility(GONE);
-            loadingLayer.setAlpha(1f);
-        }).start();
+            reveal(REVEAL_MS);
+        }
+    }
+
+    /** No caller may keep waiting on a page that was replaced or closed before it showed. */
+    public void cancelReveal() {
+        removeCallbacks(loadingReveal);
+        animate().cancel();
+        deliverRevealed();
+    }
+
+    private void revealLoading() {
+        if (!contentShown) reveal(LOADING_FADE_MS);
+    }
+
+    private void reveal(long duration) {
+        revealed = true;
+        setVisibility(VISIBLE);
+        setAlpha(0f);
+        animate().alpha(1f).setDuration(duration).withEndAction(this::deliverRevealed).start();
+    }
+
+    private void deliverRevealed() {
+        Runnable callback = onRevealed;
+        onRevealed = null;
+        if (callback != null) callback.run();
     }
 
     /** Back dismisses the sheet before the App or the host handles it. */
@@ -270,26 +319,25 @@ public final class AppContainerView extends FrameLayout {
         int ink = ContextCompat.getColor(context, R.color.app_shell_ink);
         ((GradientDrawable) menuPanel.getBackground()).setColor(ContextCompat.getColor(context, R.color.app_sheet_bg));
         menuHandle.getBackground().setTint(ContextCompat.getColor(context, R.color.app_sheet_handle));
-        menuMark.applyTheme(context, appId);
         for (TextView text : menuPrimaryText) text.setTextColor(ink);
         for (TextView text : menuSecondaryText) text.setTextColor(ContextCompat.getColor(context, R.color.preview_ink_2));
     }
 
-    /** One rounded App mark; built-in Apps get their own glyph, other Apps their initial. */
+    /** One App tile, the page's AppBadge in native form: the same tone and geometric glyph as the
+     *  web component for built-in Apps, or the initial for other Apps. */
     private static final class AppMark {
         final FrameLayout tile;
         final ImageView icon;
         final TextView initial;
-        private final float cornerRadius;
 
-        AppMark(Context context, String appId, String title, int sizeDp, float cornerRadiusDp) {
+        AppMark(Context context, String appId, String title, int sizeDp) {
             float density = context.getResources().getDisplayMetrics().density;
-            cornerRadius = cornerRadiusDp * density;
             tile = new FrameLayout(context);
             icon = new ImageView(context);
-            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setContentDescription(null);
             initial = new TextView(context);
+            initial.setTextColor(Color.WHITE);
             initial.setGravity(Gravity.CENTER);
             initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeDp >= 52 ? 22 : 18);
             initial.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -298,23 +346,17 @@ public final class AppContainerView extends FrameLayout {
             int iconResource = builtInIcon(appId);
             if (iconResource != 0) {
                 icon.setImageResource(iconResource);
-                int glyphSize = Math.round(sizeDp * 0.56f * density);
+                int glyphSize = Math.round(sizeDp * density);
                 tile.addView(icon, new FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER));
             } else {
                 tile.addView(initial, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             }
-            applyTheme(context, appId);
-        }
-
-        void applyTheme(Context context, String appId) {
-            GradientDrawable background = new GradientDrawable();
-            background.setCornerRadius(cornerRadius);
-            background.setColor(ContextCompat.getColor(context, toneBackground(appId)));
+            GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                    ContextCompat.getColor(context, toneLight(appId)),
+                    ContextCompat.getColor(context, toneDeep(appId))});
+            background.setCornerRadius(sizeDp * 0.27f * density);
             tile.setBackground(background);
-            int ink = ContextCompat.getColor(context, toneInk(appId));
-            if (icon.getParent() != null) icon.setColorFilter(ink);
-            if (initial.getParent() != null) initial.setTextColor(ink);
         }
     }
 
@@ -325,18 +367,18 @@ public final class AppContainerView extends FrameLayout {
         return 0;
     }
 
-    private static int toneBackground(String appId) {
-        if ("settings".equals(appId)) return R.color.app_tone_settings_bg;
-        if ("schedules".equals(appId)) return R.color.app_tone_schedules_bg;
-        if ("development".equals(appId)) return R.color.app_tone_development_bg;
-        return R.color.app_tone_default_bg;
+    private static int toneLight(String appId) {
+        if ("settings".equals(appId)) return R.color.app_tone_settings_hi;
+        if ("schedules".equals(appId)) return R.color.app_tone_schedules_hi;
+        if ("development".equals(appId)) return R.color.app_tone_development_hi;
+        return R.color.app_tone_default_hi;
     }
 
-    private static int toneInk(String appId) {
-        if ("settings".equals(appId)) return R.color.app_tone_settings_ink;
-        if ("schedules".equals(appId)) return R.color.app_tone_schedules_ink;
-        if ("development".equals(appId)) return R.color.app_tone_development_ink;
-        return R.color.app_tone_default_ink;
+    private static int toneDeep(String appId) {
+        if ("settings".equals(appId)) return R.color.app_tone_settings_lo;
+        if ("schedules".equals(appId)) return R.color.app_tone_schedules_lo;
+        if ("development".equals(appId)) return R.color.app_tone_development_lo;
+        return R.color.app_tone_default_lo;
     }
 
     private ImageButton capsuleButton(Context context, int icon, int label, int ink) {

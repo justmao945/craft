@@ -82,7 +82,7 @@ public final class CraftDatabase {
             return db;
         }
         if (!rootDir.isDirectory() && !rootDir.mkdirs() && !rootDir.isDirectory()) {
-            throw new IOException("Could not create Craft directory: " + rootDir);
+            throw new IOException("Could not create Kaiwu directory: " + rootDir);
         }
         SQLiteDatabase opened = SQLiteDatabase.openOrCreateDatabase(new File(rootDir, DB_FILE), null);
         try {

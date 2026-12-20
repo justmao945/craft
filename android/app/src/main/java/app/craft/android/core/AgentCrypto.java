@@ -73,7 +73,7 @@ public final class AgentCrypto {
         }
         SecretKey key = (SecretKey) keyStore.getKey(KEY_ALIAS, null);
         if (key == null) {
-            throw new GeneralSecurityException("Craft agent keystore key is unavailable");
+            throw new GeneralSecurityException("Kaiwu agent keystore key is unavailable");
         }
         return key;
     }

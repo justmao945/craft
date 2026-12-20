@@ -1,4 +1,4 @@
-import { Blocks, Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
+import { Check, ChevronRight, ListTodo, LoaderCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { AppState } from '../app/appPresentation'
 import { AppBadge } from './AppBadge'
@@ -6,8 +6,9 @@ import type { AppBadgeIcon } from './AppBadge'
 import type { Translator } from '../shared/i18n'
 import type { TodoItem } from '../shared/types'
 
+/** The Craft tile: the launcher icon's artwork (src/brand/craft-icon.svg) in a rounded square. */
 export function CraftMark({ size = 'normal' }: { size?: 'small' | 'normal' | 'large' }) {
-  return <span className={`craft-mark ${size}`}><Blocks strokeWidth={2.2} /></span>
+  return <span className={`craft-mark ${size}`} />
 }
 
 /** State of a conversation whose agent is still working; `waiting` when only the user can move it on. */

@@ -1,5 +1,5 @@
-import { AlarmClock, ListTodo, Settings } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { DevelopmentGlyph, SchedulesGlyph, SettingsGlyph } from '../components/AppGlyph'
+import type { AppGlyphComponent } from '../components/AppGlyph'
 import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from '../agent/contracts'
 import { COMPACTION_STATUS } from '../agent/context'
 import type { Conversation } from './conversations'
@@ -11,10 +11,10 @@ import type { AppInfo, TodoItem } from '../shared/types'
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
 
 /** Preinstalled and previously installed first-party Apps keep a stable identity. */
-const builtInAppearance: Record<string, { Icon: LucideIcon; tone: string }> = {
-  development: { Icon: ListTodo, tone: 'accent' },
-  schedules: { Icon: AlarmClock, tone: 'cyan' },
-  settings: { Icon: Settings, tone: 'settings' },
+const builtInAppearance: Record<string, { Icon: AppGlyphComponent; tone: string }> = {
+  development: { Icon: DevelopmentGlyph, tone: 'accent' },
+  schedules: { Icon: SchedulesGlyph, tone: 'cyan' },
+  settings: { Icon: SettingsGlyph, tone: 'settings' },
 }
 
 /** A first-party identity when one exists, otherwise the App's initial and a cycling colour. */

@@ -2,7 +2,7 @@
   "name": "craft",
   "private": true,
   "version": "0.1.0",
-  "description": "Craft: an on-device Android host that grows its own Apps (feature modules) with a self-developed coding agent",
+  "description": "Kaiwu: an on-device Android host that grows its own Apps (feature modules) with a self-developed coding agent",
   "type": "module",
   "scripts": {
     "runtime:build": "node scripts/build-runtime.mjs",
@@ -17,7 +17,6 @@
     "@capacitor/browser": "^7.0.5",
     "@capacitor/camera": "^7.0.5",
     "@capacitor/core": "^7.6.10",
-    "@capacitor/splash-screen": "^7.0.5",
     "esbuild-wasm": "^0.28.2",
     "lucide-react": "^1.72.0",
     "react": "^19.3.1",

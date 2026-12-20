@@ -49,7 +49,7 @@ public class CraftStorePlugin extends Plugin {
                     .put("granted", granted)
                     .put("path", store.rootPath()));
         } catch (Exception e) {
-            call.reject("Could not migrate Craft data to shared storage: " + e.getMessage(), e);
+            call.reject("Could not migrate Kaiwu data to shared storage: " + e.getMessage(), e);
         }
     }
 

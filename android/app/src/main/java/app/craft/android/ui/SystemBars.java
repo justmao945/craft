@@ -35,8 +35,8 @@ public final class SystemBars {
     /**
      * Lets the window draw behind the system bars: the chat WebView stays full-size and the page's
      * own wallpaper reaches the screen edges. Transparent, scrim-free bars keep Android from painting
-     * a native strip over that wallpaper. The window background (boot icon during startup) is left
-     * alone so the splash flow is unchanged.
+     * a native strip over that wallpaper. The window background is left alone: it is the page colour
+     * the launch splash is drawn on.
      */
     public static void applyEdgeToEdge(Activity activity) {
         Window window = activity.getWindow();
@@ -143,8 +143,7 @@ public final class SystemBars {
         // Dark icons on the light page, light icons on the dark one, read from the night-qualified
         // theme items. The bars themselves stay transparent so the page wallpaper shows through.
         applyIconAppearance(activity);
-        // A window that is already up carries the boot drawable only until its page shows, so from here
-        // a flat page colour is all the background needs to be.
+        // Behind transparent bars the window background is what shows; the flat page colour is all it needs.
         window.setBackgroundDrawable(new ColorDrawable(ContextCompat.getColor(activity, R.color.boot_bg)));
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);

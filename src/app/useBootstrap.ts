@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import { SplashScreen } from '@capacitor/splash-screen'
 import { GENERAL_KEY } from './conversations'
 import type { Conversation, Conversations } from './conversations'
 import { appStore } from '../platform/native'
 import type { AgentConfig, AppInfo, SessionState, StorageStatus } from '../shared/types'
 
 /** Cold start and the UI session: storage authorization is polled until granted, then the saved
- *  apps, model settings and assistant draft are restored; the launch splash hides only over
- *  settled content (the assistant, the authorization gate, or a hard error). */
+ *  apps, model settings, assistant draft and history are restored. `restored` means the assistant's
+ *  saved messages are in hand, so the first frame that replaces the boot screen is the finished chat. */
 export function useBootstrap({ input, conversations, setActive, setInput, setApps, setConfig, showError }: {
   input: string
   conversations: Conversations
@@ -25,11 +24,6 @@ export function useBootstrap({ input, conversations, setActive, setInput, setApp
   // The UI session, written outside render only: unsent assistant text.
   const sessionRef = useRef<SessionState>({ drafts: {} })
   const sessionReady = useRef(false)
-
-  useEffect(() => {
-    if (!(restored || storageError || (storageStatus && !storageStatus.granted))) return
-    void SplashScreen.hide({ fadeOutDuration: 0 }).catch(() => {})
-  }, [restored, storageStatus, storageError])
 
   const persistSession = useCallback(() => {
     if (sessionReady.current) void appStore.saveSession(sessionRef.current)
@@ -73,7 +67,9 @@ export function useBootstrap({ input, conversations, setActive, setInput, setApp
       const home = conversations.general()
       setActive(home)
       setInput(drafts[GENERAL_KEY] ?? '')
-      void home.load().catch(showError)
+      // History before the first frame of chat: the welcome screen never flashes ahead of saved messages.
+      await home.load().catch(showError)
+      if (!alive) return
       setRestored(true)
     })().catch((error) => {
       // The app continues from its defaults; the toast carries what went wrong.

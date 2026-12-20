@@ -1,10 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="title_activity_main">Craft</string>
+    <string name="app_name">开物</string>
+    <string name="title_activity_main">开物</string>
     <string name="app_nav_more">更多</string>
     <string name="app_nav_close">退出</string>
-    <string name="app_menu_builtin">Craft 内置应用</string>
-    <string name="app_menu_custom_detail">由 Craft 创建的应用</string>
+    <string name="app_menu_builtin">开物内置应用</string>
+    <string name="app_menu_custom_detail">由开物创建的应用</string>
     <string name="app_loading">正在打开…</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>

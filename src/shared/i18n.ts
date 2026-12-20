@@ -16,6 +16,7 @@ export function localeOf(language: Language): string {
 }
 
 const zh = {
+  brand: '开物',
   'welcome.generalTitle': '今天想聊点什么？',
   'welcome.generalSubtitle': '聊天、管理应用、查找资料；对话和文件都保存在本机。',
   'welcome.generalSuggestions': '可以试试',
@@ -35,9 +36,9 @@ const zh = {
   'storage.title': '把数据保存在系统目录',
   'storage.body': '应用、会话、构建和设置将保存在 Documents/Craft。卸载 App 不会删除这些文件，只有你手动管理或删除。',
   'storage.authorize': '授权并继续',
-  'storage.hint': '请在系统设置中允许 Craft 访问所有文件。重装后需重新授权；原 API Key 因加密密钥随卸载删除，需要重新填写。',
-  'composer.generalPlaceholder': '给 Craft 发消息…',
-  'composer.tip.create': '说「做一个喝水提醒」，Craft 就能做出来',
+  'storage.hint': '请在系统设置中允许开物访问所有文件。重装后需重新授权；原 API Key 因加密密钥随卸载删除，需要重新填写。',
+  'composer.generalPlaceholder': '给开物发消息…',
+  'composer.tip.create': '说「做一个喝水提醒」，开物就能做出来',
   'composer.tip.voice': '点 + 里的语音，直接说',
   'composer.tip.image': '点 + 发图片，让它看图做事',
   'composer.send': '发送消息',
@@ -122,6 +123,7 @@ const zh = {
 export type MessageKey = keyof typeof zh
 
 const en: Record<MessageKey, string> = {
+  brand: 'Kaiwu',
   'welcome.generalTitle': "What's on your mind?",
   'welcome.generalSubtitle': 'Chat, manage your Apps and look things up; conversations and files stay on this device.',
   'welcome.generalSuggestions': 'Try one of these',
@@ -139,13 +141,13 @@ const en: Record<MessageKey, string> = {
   'match.open': 'Open',
   'todo.title': 'Task progress',
   'storage.title': 'Keep data in shared storage',
-  'storage.body': 'Apps, conversations, builds and settings stay in Documents/Craft. Uninstalling Craft never deletes them; only you manage or remove the files.',
+  'storage.body': 'Apps, conversations, builds and settings stay in Documents/Craft. Uninstalling Kaiwu never deletes them; only you manage or remove the files.',
   'storage.authorize': 'Authorize and continue',
-  'storage.hint': 'Allow Craft to access all files in system settings. Reauthorize after reinstalling; the old API key cannot be decrypted and must be entered again.',
-  'composer.generalPlaceholder': 'Message Craft…',
-  'composer.tip.create': 'Say "build a water reminder" and Craft makes it',
+  'storage.hint': 'Allow Kaiwu to access all files in system settings. Reauthorize after reinstalling; the old API key cannot be decrypted and must be entered again.',
+  'composer.generalPlaceholder': 'Message Kaiwu…',
+  'composer.tip.create': 'Say "build a water reminder" and Kaiwu makes it',
   'composer.tip.voice': 'Use Voice in + and just talk',
-  'composer.tip.image': 'Send an image from + so Craft can look at it',
+  'composer.tip.image': 'Send an image from + so Kaiwu can look at it',
   'composer.send': 'Send message',
   'composer.attach': 'Photos',
   'composer.camera': 'Camera',

@@ -3,8 +3,6 @@ package app.craft.android.preview;
 import app.craft.android.MainActivity;
 import app.craft.android.store.CraftStore;
 
-import android.app.Activity;
-import android.content.Intent;
 import android.webkit.WebView;
 
 import com.getcapacitor.JSArray;
@@ -242,7 +240,7 @@ public class CraftPreviewPlugin extends Plugin {
         }
         boolean offscreen = call.getBoolean("background") != null && call.getBoolean("background");
         if (!offscreen) {
-            show(call, previewIntent(appId, environment, call.getString("title")));
+            openVisible(call, appId, environment, call.getString("title"));
             return;
         }
         getBridge().executeOnMainThread(() -> {
@@ -258,24 +256,22 @@ public class CraftPreviewPlugin extends Plugin {
         });
     }
 
-    private Intent previewIntent(String appId, String environment, String title) {
-        Intent intent = new Intent(getContext(), MainActivity.class);
-        intent.putExtra(MainActivity.EXTRA_APP_ID, appId);
-        intent.putExtra(MainActivity.EXTRA_ENVIRONMENT, environment);
-        intent.putExtra(MainActivity.EXTRA_TITLE,
-                title == null || title.trim().isEmpty() ? "Craft Preview" : title.trim());
-        return intent;
-    }
-
-    private void show(PluginCall call, Intent intent) {
-        Activity activity = getActivity();
-        if (activity != null && !activity.isFinishing()) {
-            activity.startActivity(intent);
-        } else {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-        }
-        call.resolve(new JSObject().put("ok", true));
+    /** Opens the App on the main thread and resolves once its page covers the chat. (An Activity intent
+     *  used to carry this through the system first, which left the chat uncovered for several frames.) */
+    private void openVisible(PluginCall call, String appId, String environment, String title) {
+        getBridge().executeOnMainThread(() -> {
+            MainActivity activity = MainActivity.peek();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                call.reject("Kaiwu is not showing");
+                return;
+            }
+            try {
+                activity.openVisiblePreview(appId, environment, title,
+                        () -> call.resolve(new JSObject().put("ok", true)));
+            } catch (Exception e) {
+                call.reject(e.getMessage(), e);
+            }
+        });
     }
 
     @PluginMethod

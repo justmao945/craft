@@ -10,15 +10,16 @@
     <!-- Preview page ink tones. -->
     <color name="preview_ink_2">#656976</color>
     <color name="app_float_stroke">#D8DBE6</color>
-    <!-- Bottom-sheet identity card and per-App icon tones. -->
+    <!-- Bottom-sheet identity card, and the App marks' flat built-in tones under a white glyph (the
+         page's .tone-* rules carry the same pairs). -->
     <color name="app_sheet_bg">#FFFFFF</color>
     <color name="app_sheet_handle">#D5D7DE</color>
-    <color name="app_tone_settings_bg">#EAECEF</color>
-    <color name="app_tone_settings_ink">#4A4D57</color>
-    <color name="app_tone_schedules_bg">#DFF1F3</color>
-    <color name="app_tone_schedules_ink">#257D87</color>
-    <color name="app_tone_development_bg">#EBEAFF</color>
-    <color name="app_tone_development_ink">#4741C4</color>
-    <color name="app_tone_default_bg">#EBEAFF</color>
-    <color name="app_tone_default_ink">#4741C4</color>
+    <color name="app_tone_settings_hi">#C6D0DE</color>
+    <color name="app_tone_settings_lo">#C6D0DE</color>
+    <color name="app_tone_schedules_hi">#38B6A4</color>
+    <color name="app_tone_schedules_lo">#38B6A4</color>
+    <color name="app_tone_development_hi">#7165E3</color>
+    <color name="app_tone_development_lo">#7165E3</color>
+    <color name="app_tone_default_hi">#8F83FF</color>
+    <color name="app_tone_default_lo">#4B41DC</color>
 </resources>

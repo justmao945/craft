@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Craft mark's glyph alone, white on transparent: the status bar's form of the icon, which
-     the system tints itself. -->
+<!-- The Craft mark's glyph alone, white on transparent: the status bar's form of the icon, which the
+     system tints itself. Same paths as ic_launcher_foreground.xml, scaled so the mark spans 18dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <group
-        android:scaleX="0.8"
-        android:scaleY="0.8"
-        android:translateX="2.4"
-        android:translateY="2.4">
+        android:translateX="-3.474"
+        android:translateY="-3.366"
+        android:scaleX="0.2846"
+        android:scaleY="0.2846">
         <path
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="2"
+            android:pathData="M78,37L54,24L30,37L30,69L54,83L78,69"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="8"
             android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2" />
+            android:strokeLineJoin="round"/>
         <path
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="2"
+            android:pathData="M30,38L54,52L78,38M54,52L54,81"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="8"
             android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M15 2h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" />
+            android:strokeLineJoin="round"/>
     </group>
 </vector>

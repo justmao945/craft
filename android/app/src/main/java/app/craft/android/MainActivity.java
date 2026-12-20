@@ -10,6 +10,7 @@ import app.craft.android.schedule.CraftScheduler;
 import app.craft.android.store.CraftStore;
 import app.craft.android.system.WallpaperStore;
 import app.craft.android.ui.ChatHealthProbe;
+import app.craft.android.ui.CraftLaunchPlugin;
 import app.craft.android.ui.SystemBars;
 
 import android.content.Context;
@@ -17,6 +18,8 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
@@ -28,6 +31,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.splashscreen.SplashScreen;
+import androidx.core.splashscreen.SplashScreenViewProvider;
 import androidx.webkit.WebSettingsCompat;
 
 import org.json.JSONObject;
@@ -45,6 +50,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     public static final String EXTRA_SCHEDULE_ID = "scheduleId";
 
     private static final String TAG = "CraftChat";
+    /** A page that never reports back cannot pin the launch splash for longer than this. */
+    private static final long LAUNCH_HOLD_MS = 3500L;
+    private static final long LAUNCH_FADE_MS = 240L;
 
     private static volatile WeakReference<MainActivity> currentRef;
     private ChatHealthProbe chatHealth;
@@ -53,6 +61,10 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     private DesktopPreviewController desktopPreview;
     private CraftStore store;
     private ActivityResultLauncher<PickVisualMediaRequest> wallpaperPicker;
+    private final Handler launchHandler = new Handler(Looper.getMainLooper());
+    private final Runnable launchTimeout = this::onPageSettled;
+    private SplashScreenViewProvider launchSplash;
+    private boolean launchSettled;
 
     public static MainActivity peek() {
         return currentRef == null ? null : currentRef.get();
@@ -76,11 +88,17 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // First: the launch theme gives way to the page theme here, and the splash the system drew (the
+        // Craft tile on the page colour) is handed over at the first content draw, while the page is
+        // still blank. Keep it until the page has restored the chat, then fade it out over that.
+        SplashScreen.installSplashScreen(this).setOnExitAnimationListener(this::holdLaunchSplash);
+        launchHandler.postDelayed(launchTimeout, LAUNCH_HOLD_MS);
         chatHealth = new ChatHealthProbe(this, this);
         registerPlugin(CraftStorePlugin.class);
         registerPlugin(CraftPreviewPlugin.class);
         registerPlugin(CraftForegroundPlugin.class);
         registerPlugin(CraftDevicePlugin.class);
+        registerPlugin(CraftLaunchPlugin.class);
         // Before super.onCreate: AppCompat builds the decor and its system-bar padding there, so
         // setting it afterwards leaves a recreated activity inset by the status and nav bars.
         SystemBars.applyEdgeToEdge(this);
@@ -135,7 +153,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         Intent intent = getIntent();
         if (intent != null && intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
-                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE));
+                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null);
         }
     }
 
@@ -146,7 +164,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         if (chatWebView == null) return;
         if (intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
-                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE));
+                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null);
         } else if (!chatDestroyed) {
             chatWebView.requestLayout();
             chatWebView.invalidate();
@@ -154,8 +172,37 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         }
     }
 
-    private void openVisiblePreview(String appId, String environment, String title) {
-        if (desktopPreview != null) desktopPreview.open(appId, environment, title);
+    /** Opens an App over the chat; `onShown` runs once its page covers the chat, see
+     *  DesktopPreviewController.open. */
+    public void openVisiblePreview(String appId, String environment, String title, Runnable onShown) {
+        if (desktopPreview == null) {
+            if (onShown != null) onShown.run();
+            return;
+        }
+        desktopPreview.open(appId, environment, title, onShown);
+    }
+
+    /** The system hands the launch splash over at the first content draw, while the page is still
+     *  blank: hold it. A page that settled before that hands it straight back. */
+    private void holdLaunchSplash(SplashScreenViewProvider provider) {
+        launchSplash = provider;
+        releaseLaunchSplash();
+    }
+
+    /** The page has restored the chat (CraftLaunchPlugin.ready), or has had long enough. Idempotent. */
+    public void onPageSettled() {
+        if (launchSettled) return;
+        launchSettled = true;
+        launchHandler.removeCallbacks(launchTimeout);
+        releaseLaunchSplash();
+    }
+
+    /** Fades the held splash out over the page that has been drawing beneath it. */
+    private void releaseLaunchSplash() {
+        SplashScreenViewProvider provider = launchSplash;
+        if (provider == null || !launchSettled) return;
+        launchSplash = null;
+        provider.getView().animate().alpha(0f).setDuration(LAUNCH_FADE_MS).withEndAction(provider::remove).start();
     }
 
     /** Sends a host action to the React shell; only manifest-gated system Apps reach this. */
@@ -319,6 +366,8 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         if (desktopPreview != null) desktopPreview.destroy();
         destroyChatWebView();
         if (currentRef != null && currentRef.get() == this) currentRef.clear();
+        launchHandler.removeCallbacksAndMessages(null);
+        if (launchSplash != null) launchSplash.remove();
         super.onDestroy();
     }
 }

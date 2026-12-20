@@ -140,7 +140,7 @@ public final class ScheduledTaskWorker extends Worker {
     }
 
     static String agentSystemPrompt(ZonedDateTime now) {
-        return "You are running a scheduled Craft task. Complete the request now in the user's language. "
+        return "You are running a scheduled Kaiwu task. Complete the request now in the user's language. "
                 + "The current device local date and time is " + now + ", timezone "
                 + now.getZone().getId() + ". Use this device time for today, tomorrow and every relative date. "
                 + "No tools or follow-up questions are available. Answer directly and concisely; "

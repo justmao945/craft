@@ -236,7 +236,7 @@ export function ConversationView({ active, apps, locale, speakingId, speechBusyI
               onOpen={target === 'progress' ? () => onAppProgress(app) : target === 'run' ? () => onRunApp(app) : undefined} /></Fragment>
           }
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
-            {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>}
+            {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>{t('brand')}</strong></div>}
             {message.role === 'user'
               ? <div className="message-content">{message.image && <img className="message-image" src={message.image} alt={t('composer.attachment')} loading="lazy" decoding="async" />}{message.text}</div>
               : <>
@@ -255,7 +255,7 @@ export function ConversationView({ active, apps, locale, speakingId, speechBusyI
           </article></Fragment>
         })}
         {active.liveText && <article className="message assistant">
-          <div className="assistant-label"><CraftMark size="small" /><strong>Craft</strong></div>
+          <div className="assistant-label"><CraftMark size="small" /><strong>{t('brand')}</strong></div>
           <Markdown text={active.liveText} />
         </article>}
         {active.status && <div className="working"><LoaderCircle className="spin" size={17} /><span>{statusText(active.status, t)}</span></div>}

@@ -10,7 +10,7 @@ import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS
  * request as the fallback. No agent or tool logic lives here.
  */
 
-export const STOP_MESSAGE = 'Craft was stopped by the user'
+export const STOP_MESSAGE = 'Kaiwu was stopped by the user'
 const STALLED_MESSAGE = 'Model stream stalled: no data arrived for too long'
 
 const AssistantMessageSchema = z.object({

@@ -9,7 +9,7 @@ const dict = {
   refreshing: ['正在刷新…', 'Refreshing…'],
   summary: ['{upcoming} 个待运行 · {finished} 个已结束', '{upcoming} upcoming · {finished} finished'],
   emptyTitle: ['还没有定时任务', 'No scheduled tasks yet'],
-  emptyHint: ['对 Craft 说「每天早上 8 点提醒我喝水」，任务和每次运行的结果就会出现在这里。', 'Ask Craft to remind you or run something at a set time; tasks and their latest result show up here.'],
+  emptyHint: ['对开物说「每天早上 8 点提醒我喝水」，任务和每次运行的结果就会出现在这里。', 'Ask Kaiwu to remind you or run something at a set time; tasks and their latest result show up here.'],
   errorTitle: ['无法读取定时任务', "Couldn't read scheduled tasks"],
   retry: ['重试', 'Retry'],
   sectionUpcoming: ['待运行', 'Upcoming'],

@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Craft</string>
-    <string name="title_activity_main">Craft</string>
+    <string name="app_name">Kaiwu</string>
+    <string name="title_activity_main">Kaiwu</string>
     <string name="app_nav_more">More</string>
     <string name="app_nav_close">Exit</string>
-    <string name="app_menu_builtin">Craft built-in app</string>
-    <string name="app_menu_custom_detail">App created with Craft</string>
+    <string name="app_menu_builtin">Kaiwu built-in app</string>
+    <string name="app_menu_custom_detail">App created with Kaiwu</string>
     <string name="app_loading">Opening…</string>
     <!-- The foreground service that keeps an agent working in the background. -->
     <string name="agent_channel">Background work</string>

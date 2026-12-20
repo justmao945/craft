@@ -1,18 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Same colour as the page's dark theme background, so the boot window never flashes light. -->
+    <!-- Within a step of the page's dark theme background, so the launch window never flashes light. -->
     <color name="boot_bg">#101116</color>
     <color name="app_shell_ink">#F2F3F7</color>
     <color name="preview_ink_2">#b3b6c1</color>
     <color name="app_float_stroke">#3A3D4A</color>
     <color name="app_sheet_bg">#1C1C1E</color>
     <color name="app_sheet_handle">#56575E</color>
-    <color name="app_tone_settings_bg">#272A33</color>
-    <color name="app_tone_settings_ink">#B9BCC7</color>
-    <color name="app_tone_schedules_bg">#193237</color>
-    <color name="app_tone_schedules_ink">#79D0D6</color>
-    <color name="app_tone_development_bg">#28264E</color>
-    <color name="app_tone_development_ink">#B8B4FF</color>
-    <color name="app_tone_default_bg">#28264E</color>
-    <color name="app_tone_default_ink">#B8B4FF</color>
 </resources>

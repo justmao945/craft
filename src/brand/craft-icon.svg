@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 12 84 84">
+  <!-- Open Form: one continuous line folds an idea into an open space for Apps. The artwork lives in
+       the launcher's 108-unit space, mirrored by Android's launcher foreground and background. The
+       viewBox keeps the central 84 units, about what a launcher mask shows, so its size stays stable. -->
+  <path fill="#5947D6" d="M0 0h108v108H0z"/>
+  <g fill="none" stroke="#FFF9F0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M78 37 54 24 30 37v32l24 14 24-14"/>
+    <path d="m30 38 24 14 24-14M54 52v29"/>
+    <path stroke="#C9C1FF" d="m30 38 24 14 24-14"/>
+  </g>
+</svg>
