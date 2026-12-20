@@ -37,10 +37,11 @@ is stored with each draft/release build; old Apps without one keep their initial
 ## API layering
 
 Apps use only `@craft/sdk` for platform functionality. Never touch `Capacitor`, `CraftSystem`,
-`CraftSchedule`, native action strings, or other `window.Craft*` bridge objects.
+native action strings, or other `window.Craft*` bridge objects.
 
-- `storage.get/set/remove`: available to every App. JSON values are isolated by App id and by
-  Draft/Release environment. Use it for all durable App data; do not use localStorage or indexedDB.
+- `storage.get/set/remove`: available to every App. Every App and environment runs on its own
+  origin, so its durable data is isolated by App id and by Draft/Release environment. Use it for
+  all durable App data; do not use localStorage or indexedDB.
 - `schedules.list`: read-only and restricted to the Tasks system App.
 - `settings`: restricted to the Settings system App; it manages model configuration and wallpapers.
 - `development.snapshot`: restricted to the Development system App; it reads the host's current,
@@ -71,4 +72,5 @@ payloads or inventing native APIs.
 3. Run `build`; fix every diagnostic.
 4. Use `preview` screenshot/inspect plus real click/input flows for the changed behavior.
 5. Update the Todo plan and report only checks actually executed. Publish only after build and the
-   main flow succeed and the user approves.
+   main flow succeed and the user approves. A later change request starts a fresh plan; completed
+   steps from the previous request are archived when the new request begins.

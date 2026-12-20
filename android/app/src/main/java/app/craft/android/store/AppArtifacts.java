@@ -246,6 +246,19 @@ final class AppArtifacts {
         return number;
     }
 
+    /** True when the environment pointer resolves to a build directory with both bundle files. */
+    boolean hasBuild(String appId, String environment) throws IOException, JSONException {
+        store.registry.requireApp(appId);
+        String env = environment == null ? "" : environment;
+        if (!"draft".equals(env) && !"release".equals(env)) {
+            throw new IllegalArgumentException("Unknown environment: " + env);
+        }
+        String buildId = pointerBuildId(appId, env);
+        if (buildId == null || !buildId.matches(CraftStore.SAFE_SEGMENT_PATTERN)) return false;
+        File buildDir = new File(buildsDir(appId), buildId);
+        return new File(buildDir, CraftStore.BUILD_JS).isFile() && new File(buildDir, CraftStore.BUILD_CSS).isFile();
+    }
+
     public CraftStore.Build getBuildFor(String appId, String environment) throws IOException, JSONException {
         store.registry.requireApp(appId);
         String env = environment == null ? "" : environment;
@@ -286,6 +299,7 @@ final class AppArtifacts {
             throw new IllegalStateException("Snapshot " + snapshotId
                     + " has no stored build. Save a build with this snapshotId before publishing.");
         }
+        getBuild(appId, buildId);
         JSONObject pointer = new JSONObject();
         pointer.put("buildId", buildId);
         StoreIo.atomicWriteString(new File(store.appDir(appId), CraftStore.RELEASE_POINTER), pointer.toString());
@@ -297,8 +311,10 @@ final class AppArtifacts {
     }
 
     /**
-     * Replaces the workspace with the target snapshot's stored files, then creates a new snapshot
-     * ("Rollback to <id>") associated with the target build and makes it the release.
+     * Restores the target snapshot's files into the workspace without exposing a half-copied
+     * directory, deletes the stale draft pointer, and records a new rollback snapshot. A snapshot
+     * whose attached build was removed restores sources only and leaves the release untouched; a
+     * source-only checkpoint likewise never changes the release.
      */
     public CraftStore.RollbackResult rollback(String appId, String snapshotId) throws IOException, JSONException {
         store.registry.requireApp(appId);
@@ -306,14 +322,22 @@ final class AppArtifacts {
         String targetBuildId = targetMeta.has("buildId") && !targetMeta.isNull("buildId")
                 ? targetMeta.optString("buildId")
                 : null;
+        if (targetBuildId != null && targetBuildId.isEmpty()) targetBuildId = null;
         File storedFiles = snapshotFilesDir(appId, snapshotId);
         if (!storedFiles.isDirectory()) {
             throw new IOException("Snapshot " + snapshotId + " has no stored source files");
         }
+        if (targetBuildId != null) {
+            try {
+                getBuild(appId, targetBuildId);
+            } catch (IllegalArgumentException missing) {
+                // Uninstall removes a release build while old snapshots still name it; rebuild instead.
+                targetBuildId = null;
+            }
+        }
 
         File workspace = store.workspaceFiles.workspaceDir(appId);
-        StoreIo.deleteRecursively(workspace);
-        StoreIo.copyTree(storedFiles, workspace);
+        replaceWorkspace(storedFiles, workspace);
         // The draft was built from the rolled-back code and no longer describes the workspace.
         //noinspection ResultOfMethodCallIgnored
         new File(store.appDir(appId), CraftStore.DRAFT_POINTER).delete();
@@ -323,9 +347,35 @@ final class AppArtifacts {
             JSONObject pointer = new JSONObject();
             pointer.put("buildId", targetBuildId);
             StoreIo.atomicWriteString(new File(store.appDir(appId), CraftStore.RELEASE_POINTER), pointer.toString());
+            CraftStore.AppInfo app = store.registry.updateAppRelease(appId, snapshot.id);
+            return new CraftStore.RollbackResult(app, snapshot);
         }
-        CraftStore.AppInfo app = store.registry.updateAppRelease(appId, snapshot.id);
-        return new CraftStore.RollbackResult(app, snapshot);
+        return new CraftStore.RollbackResult(store.registry.requireApp(appId), snapshot);
+    }
+
+    /** Replaces the workspace with the snapshot files after a complete staged copy, keeping the old
+     *  directory as a backup until the staged directory is in place. */
+    private static void replaceWorkspace(File source, File target) throws IOException {
+        File parent = target.getParentFile();
+        if (parent == null) throw new IOException("Workspace has no parent directory: " + target);
+        File staged = new File(parent, target.getName() + ".restore-" + UUID.randomUUID());
+        File backup = new File(parent, target.getName() + ".old-" + UUID.randomUUID());
+        try {
+            StoreIo.copyTree(source, staged);
+            boolean movedOld = false;
+            if (target.exists()) {
+                if (!target.renameTo(backup)) throw new IOException("Could not replace workspace: " + target);
+                movedOld = true;
+            }
+            if (!staged.renameTo(target)) {
+                if (movedOld) //noinspection ResultOfMethodCallIgnored
+                    backup.renameTo(target);
+                throw new IOException("Could not move restored workspace into place");
+            }
+            if (movedOld) StoreIo.deleteRecursively(backup);
+        } finally {
+            if (staged.exists()) StoreIo.deleteRecursively(staged);
+        }
     }
 
     File buildsDir(String appId) {

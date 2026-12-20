@@ -31,6 +31,8 @@ final class AppLifecycle {
         store.registry.updateAppRelease(appId, null);
         if (!store.workspaceFiles.workspaceDir(appId).isDirectory()) {
             store.registry.deleteApp(appId);
+            store.stateFiles.deleteAppState(appId);
+            StoreIo.deleteRecursively(store.appDir(appId));
         }
     }
 
@@ -48,14 +50,42 @@ final class AppLifecycle {
             StoreIo.deleteRecursively(new File(store.artifacts.buildsDir(appId), draftBuild));
         }
         File dir = store.appDir(appId);
-        StoreIo.deleteRecursively(store.workspaceFiles.workspaceDir(appId));
-        StoreIo.deleteRecursively(new File(dir, CraftStore.SNAPSHOTS_DIR));
+        File workspace = store.workspaceFiles.workspaceDir(appId);
+        File snapshots = new File(dir, CraftStore.SNAPSHOTS_DIR);
+        if (app.releaseSnapshotId != null) {
+            // Keep exactly the installed release's source snapshot so its id, history entry and
+            // rollback stay valid after the project history is gone.
+            String keptId = app.releaseSnapshotId;
+            boolean valid = keptId.matches(CraftStore.SAFE_SEGMENT_PATTERN);
+            File keep = valid ? new File(snapshots, keptId) : null;
+            if (keep == null || !new File(keep, CraftStore.META_FILE).isFile()) {
+                try {
+                    CraftStore.SnapshotInfo recreated = store.artifacts.createSnapshot(
+                            appId, "Release before project deletion", releaseBuild);
+                    store.registry.updateAppRelease(appId, recreated.id);
+                    keep = new File(snapshots, recreated.id);
+                } catch (Exception error) {
+                    throw new IOException("Could not preserve the release snapshot for " + appId, error);
+                }
+            }
+            File[] entries = snapshots.listFiles();
+            if (entries != null) {
+                for (File entry : entries) {
+                    if (!entry.equals(keep)) StoreIo.deleteRecursively(entry);
+                }
+            }
+        } else {
+            StoreIo.deleteRecursively(snapshots);
+        }
+        StoreIo.deleteRecursively(workspace);
         //noinspection ResultOfMethodCallIgnored
         new File(dir, CraftStore.DRAFT_POINTER).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(dir, CraftStore.MODEL_CONTEXT_FILE).delete();
+        store.stateFiles.deleteAppState(appId);
         if (app.releaseSnapshotId == null) {
             store.registry.deleteApp(appId);
+            StoreIo.deleteRecursively(dir);
         }
     }
 }

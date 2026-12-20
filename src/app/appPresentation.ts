@@ -71,7 +71,7 @@ function currentTask(todos: TodoItem[]): TodoItem | undefined {
 /** What the list shows for a conversation whose agent is still working. */
 export function workingLabel(conversation: Conversation, t: Translator): { text: string; waiting: boolean } | undefined {
   if (!conversation.busy) return undefined
-  if (conversation.confirmation) return { text: t('status.awaitingConfirm'), waiting: true }
+  if (conversation.waitingForConfirmation) return { text: t('status.awaitingConfirm'), waiting: true }
   const current = currentTask(conversation.todos)
   if (current) {
     const completed = conversation.todos.filter((item) => item.status === 'completed').length

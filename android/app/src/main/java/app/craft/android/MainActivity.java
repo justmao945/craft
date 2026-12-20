@@ -108,7 +108,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
         currentRef = new WeakReference<>(this);
         chatWebView = getBridge().getWebView();
-        store = new CraftStore(getApplicationContext());
+        store = CraftStore.get(getApplicationContext());
         wallpaperPicker = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
             if (uri != null) savePickedWallpaper(uri);
         });
@@ -151,7 +151,9 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         chatWebView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         WebSettingsCompat.setAlgorithmicDarkeningAllowed(chatWebView.getSettings(), false);
         SystemBars.useChatInsets(chatWebView);
-        new Thread(() -> CraftScheduler.sync(getApplicationContext()), "craft-schedule-sync").start();
+        if (CraftStore.hasStorageAccess(getApplicationContext())) {
+            new Thread(() -> CraftScheduler.sync(getApplicationContext()), "craft-schedule-sync").start();
+        }
         Intent intent = getIntent();
         if (intent != null && intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),

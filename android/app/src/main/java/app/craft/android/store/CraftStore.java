@@ -10,6 +10,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Environment;
+import android.util.Log;
 
 import androidx.core.content.ContextCompat;
 
@@ -23,28 +24,28 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 
 /**
- * File-backed storage for Craft apps, all under the public Documents directory:
+ * File-backed storage for Craft apps. User-visible project data lives under the public Documents
+ * directory, while private agent state lives under the App's private files directory:
  *
  *   Documents/Craft/apps.json                       app registry ({ id, name, createdAt, publishedAt?, releaseSnapshotId?, updatedAt })
- *   Documents/Craft/craft.db                         assistant structured store: conversation
- *                                                    events, model context snapshot, general memory index, app settings
  *   Documents/Craft/apps/<appId>/                    an App's plain-file workspace, flat (entry main.tsx)
- *   Documents/Craft/<appId>/context.jsonl            App development model context (JSONL)
  *   Documents/Craft/<appId>/snapshots/<id>/          { meta.json, files/** } a plain copy of the workspace
  *   Documents/Craft/<appId>/builds/<id>/{app.js,app.css,icon.json?}  immutable builds
  *   Documents/Craft/<appId>/draft.json               { buildId }
  *   Documents/Craft/<appId>/release.json             { buildId }
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
- *   Documents/Craft/session.json                     UI session: { drafts }
- *   Documents/Craft/todos.json                      shared task plans keyed by conversation or App id
- *   Documents/Craft/agent-config.json                { apiKey(encrypted), baseUrl, model, reasoningEffort }
+ *   files/craft-state/craft.db                       assistant events, model snapshot, memory index, schedules, settings
+ *   files/craft-state/contexts/<appId>.jsonl         App development model context
+ *   files/craft-state/work/{<appId>|new}.json        App work mailbox and latest report
+ *   files/craft-state/session.json                   UI session: { drafts }
+ *   files/craft-state/todos.json                     shared task plans keyed by conversation or App id
+ *   files/craft-state/agent-config.json              { apiKey(encrypted), reasoningEffort, compactionPercent }
  *
  * Layers: release.json + builds/<id> are the installed App; workspace/ and snapshots/ are the
- * development project; its model context lives in
- * <appId>/context.jsonl, while craft.db holds assistant state only.
- * Uninstalling removes only the release, deleting the project leaves an installed App runnable.
+ * development project. Uninstalling removes only the release, deleting the project leaves an
+ * installed App runnable (its release snapshot is kept so history stays consistent).
  * Shared files survive uninstall and are never deleted by Craft except for an explicit App deletion.
- * Legacy <filesDir>/craft data is copied without overwriting existing shared files after authorization.
+ * Legacy <filesDir>/craft data and old public internal state are migrated once without overwriting.
  *
  * This class is the public facade. Storage helpers live in {@code core}; workspace collaborators
  * ({@link AppRegistry}, {@link WorkspaceFiles}, {@link AppArtifacts}, {@link StateFiles},
@@ -60,6 +61,8 @@ public class CraftStore {
     public static final String SYSTEM_RELEASE = "system";
 
     static final String REGISTRY_FILE = "apps.json";
+    /** App-private state (database, config, plans, mailboxes, model contexts); never in Documents. */
+    static final String STATE_DIR = "craft-state";
     static final String WORKSPACE_DIR = "workspace";
     /** Plain-file App workspaces; one directory per App. */
     public static final String APPS_DIR = "apps";
@@ -82,6 +85,8 @@ public class CraftStore {
 
     /** App ids are generated slugs; anything else is rejected. */
     public static final String APP_ID_PATTERN = "[a-z0-9]+(-[a-z0-9]+)*";
+    /** Work mailbox slot used before the new App exists (matches NEW_APP_PLAN_KEY in TS). */
+    public static final String NEW_APP_WORK_KEY = "__new__";
     /** File/dir segments we ever store under an app dir (uuids, generated file names). */
     static final String SAFE_SEGMENT_PATTERN = "[A-Za-z0-9][A-Za-z0-9._-]*";
 
@@ -155,8 +160,11 @@ public class CraftStore {
         }
     }
 
+    private static CraftStore instance;
     final Context appContext;
     public final File rootDir;
+    private final File stateDir;
+    private boolean legacyMigrated;
     public final CraftDatabase database;
     public final ScheduleStore schedules;
     final AppRegistry registry;
@@ -167,10 +175,33 @@ public class CraftStore {
     final EventStore events;
     final AppLifecycle lifecycle;
 
+    /** One process-wide store: a single database connection and one lock for every caller. */
+    public static synchronized CraftStore get(Context context) {
+        if (instance == null) instance = new CraftStore(context.getApplicationContext());
+        return instance;
+    }
+
     public CraftStore(Context context) {
         appContext = context.getApplicationContext();
         rootDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Craft");
-        database = new CraftDatabase(rootDir);
+        stateDir = new File(appContext.getFilesDir(), STATE_DIR);
+        if (hasStorageAccess(appContext)) {
+            if (!rootDir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                rootDir.mkdirs();
+            }
+            try {
+                migrateLegacyData(appContext);
+            } catch (IOException error) {
+                Log.w("CraftStore", "Could not migrate legacy data yet", error);
+                try {
+                    StateMigration.migrateShared(this);
+                } catch (IOException retryError) {
+                    Log.w("CraftStore", "Could not migrate internal state yet", retryError);
+                }
+            }
+        }
+        database = new CraftDatabase(stateDir);
         schedules = new ScheduleStore(this);
         registry = new AppRegistry(this);
         workspaceFiles = new WorkspaceFiles(this);
@@ -179,10 +210,6 @@ public class CraftStore {
         memory = new AssistantMemory(this);
         events = new EventStore(this);
         lifecycle = new AppLifecycle(this);
-        if (hasStorageAccess(context) && !rootDir.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            rootDir.mkdirs();
-        }
     }
 
     public static boolean hasStorageAccess(Context context) {
@@ -201,14 +228,20 @@ public class CraftStore {
         return appContext;
     }
 
-    /** One-way, non-destructive upgrade from app-private storage; safe to retry after an interrupted copy. */
+    /** One-way, non-destructive upgrade from app-private storage plus internal state relocation;
+     *  safe to retry after an interrupted copy. */
     public synchronized void migrateLegacyData(Context context) throws IOException {
-        File legacyRoot = new File(context.getFilesDir(), "craft");
-        if (!legacyRoot.isDirectory()) return;
-        if (!rootDir.exists() && !rootDir.mkdirs()) {
-            throw new IOException("Could not create shared storage directory: " + rootDir);
-        }
-        StoreIo.copyMissing(legacyRoot, rootDir);
+        if (legacyMigrated) return;
+        StateMigration.migrate(this, context);
+        legacyMigrated = true;
+    }
+
+    File stateDir() {
+        return stateDir;
+    }
+
+    File stateFile(String name) {
+        return new File(stateDir, name);
     }
 
     File appDir(String appId) {
@@ -250,33 +283,33 @@ public class CraftStore {
     // ------------------------------------------------------------ workspace
 
     /** All workspace files as {relativePath -> content}. Includes app.json if present. */
-    public JSONObject workspaceFiles(String appId) throws IOException, JSONException {
+    public synchronized JSONObject workspaceFiles(String appId) throws IOException, JSONException {
         return workspaceFiles.workspaceFiles(appId);
     }
 
     /** Sorted relative workspace paths. */
-    public List<String> listWorkspaceFiles(String appId) throws IOException {
+    public synchronized List<String> listWorkspaceFiles(String appId) throws IOException {
         return workspaceFiles.listWorkspaceFiles(appId);
     }
 
-    public String readFile(String appId, String path) throws IOException {
+    public synchronized String readFile(String appId, String path) throws IOException {
         return workspaceFiles.readFile(appId, path);
     }
 
     /** Atomic write (temp file + rename) of a single workspace file. Path traversal is rejected. */
-    public void writeFile(String appId, String path, String content) throws IOException {
+    public synchronized void writeFile(String appId, String path, String content) throws IOException {
         workspaceFiles.writeFile(appId, path, content);
     }
 
-    public List<String> listGeneralFiles() throws IOException {
+    public synchronized List<String> listGeneralFiles() throws IOException {
         return workspaceFiles.listGeneralFiles();
     }
 
-    public String readGeneralFile(String path) throws IOException {
+    public synchronized String readGeneralFile(String path) throws IOException {
         return workspaceFiles.readGeneralFile(path);
     }
 
-    public void writeGeneralFile(String path, String content) throws IOException {
+    public synchronized void writeGeneralFile(String path, String content) throws IOException {
         workspaceFiles.writeGeneralFile(path, content);
     }
 
@@ -315,6 +348,15 @@ public class CraftStore {
     /** Atomically replaces an App's development model context file. */
     public synchronized void saveAppModelContext(String appId, String jsonl) throws IOException {
         stateFiles.writeAppContext(appId, jsonl);
+    }
+
+    /** Durable mailbox JSON of an App work session (or the new-App slot). */
+    public synchronized String readWorkState(String key) throws IOException {
+        return stateFiles.readWorkState(key);
+    }
+
+    public synchronized void writeWorkState(String key, String json) throws IOException, JSONException {
+        stateFiles.writeWorkState(key, json);
     }
 
     /** Searches assistant event memories and notes. */
@@ -361,38 +403,43 @@ public class CraftStore {
 
     // ------------------------------------------------------------ snapshots
 
-    public SnapshotInfo createSnapshot(String appId, String message, String buildId) throws IOException, JSONException {
+    public synchronized SnapshotInfo createSnapshot(String appId, String message, String buildId) throws IOException, JSONException {
         return artifacts.createSnapshot(appId, message, buildId);
     }
 
     /** Snapshots (commits), newest first. */
-    public List<SnapshotInfo> listSnapshots(String appId) throws IOException, JSONException {
+    public synchronized List<SnapshotInfo> listSnapshots(String appId) throws IOException, JSONException {
         return artifacts.listSnapshots(appId);
     }
 
     // --------------------------------------------------------------- builds
 
-    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft, String icon)
+    public synchronized String saveBuild(String appId, String snapshotId, String js, String css, boolean draft, String icon)
             throws IOException, JSONException {
         return artifacts.saveBuild(appId, snapshotId, js, css, draft, icon);
     }
 
     /** draft/release build; rejects clearly when the pointer is missing. */
-    public Build getBuildFor(String appId, String environment) throws IOException, JSONException {
+    public synchronized Build getBuildFor(String appId, String environment) throws IOException, JSONException {
         return artifacts.getBuildFor(appId, environment);
     }
 
+    /** Whether an environment pointer resolves to a complete build directory, without reading its files. */
+    public synchronized boolean hasBuild(String appId, String environment) throws IOException, JSONException {
+        return artifacts.hasBuild(appId, environment);
+    }
+
     /** Requested environment's build icon, or null when absent/invalid; null for system Apps. */
-    public JSONObject getBuildIconFor(String appId, String environment) throws IOException {
+    public synchronized JSONObject getBuildIconFor(String appId, String environment) throws IOException {
         return artifacts.getBuildIconFor(appId, environment);
     }
 
     /** Publishes a snapshot: requires a stored build, updates the release pointer. */
-    public AppInfo publish(String appId, String snapshotId) throws IOException, JSONException {
+    public synchronized AppInfo publish(String appId, String snapshotId) throws IOException, JSONException {
         return artifacts.publish(appId, snapshotId);
     }
 
-    public RollbackResult rollback(String appId, String snapshotId) throws IOException, JSONException {
+    public synchronized RollbackResult rollback(String appId, String snapshotId) throws IOException, JSONException {
         return artifacts.rollback(appId, snapshotId);
     }
 
@@ -410,11 +457,11 @@ public class CraftStore {
     // -------------------------------------------------------- app settings (craft.db)
 
     /** Small JSON values under a caller-chosen key; null when never set. */
-    public String getAppSetting(String key) throws IOException {
+    public synchronized String getAppSetting(String key) throws IOException {
         return database.getSetting(key);
     }
 
-    public void setAppSetting(String key, String value) throws IOException {
+    public synchronized void setAppSetting(String key, String value) throws IOException {
         database.setSetting(key, value);
     }
 }

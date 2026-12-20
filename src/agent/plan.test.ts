@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { settleTodoItems } from './planState.ts'
+import { beginTodoItems, settleTodoItems } from './planState.ts'
 import type { TodoItem } from '../shared/types.ts'
 
 describe('development plan recovery', () => {
@@ -24,5 +24,17 @@ describe('development plan recovery', () => {
     ]
     assert.equal(settleTodoItems(items), items)
     assert.deepEqual(settleTodoItems([]), [])
+  })
+
+  it('archives a completed plan when the next request starts', () => {
+    const done: TodoItem[] = [
+      { id: 'a', content: 'A', status: 'completed' },
+      { id: 'b', content: 'B', status: 'completed' },
+    ]
+    assert.deepEqual(beginTodoItems(done), [])
+    const unfinished: TodoItem[] = [done[0], { id: 'c', content: 'C', status: 'pending' }]
+    assert.equal(beginTodoItems(unfinished), unfinished)
+    const empty: TodoItem[] = []
+    assert.equal(beginTodoItems(empty), empty)
   })
 })

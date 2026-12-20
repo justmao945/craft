@@ -269,4 +269,30 @@ public final class AppBridge {
             call.reject("Could not delete workspace: " + e.getMessage(), e);
         }
     }
+
+    static void getWorkState(CraftStore store, PluginCall call) {
+        String appId = AppBridgeSupport.requiredString(call, "appId", "appId");
+        if (appId == null) return;
+        try {
+            call.resolve(new JSObject().put("json", store.readWorkState(appId)));
+        } catch (Exception e) {
+            call.reject("Could not read App work state: " + e.getMessage(), e);
+        }
+    }
+
+    static void saveWorkState(CraftStore store, PluginCall call) {
+        String appId = AppBridgeSupport.requiredString(call, "appId", "appId");
+        if (appId == null) return;
+        String json = call.getString("json");
+        if (json == null) {
+            call.reject("json is required");
+            return;
+        }
+        try {
+            store.writeWorkState(appId, json);
+            call.resolve(new JSObject().put("ok", true));
+        } catch (Exception e) {
+            call.reject("Could not save App work state: " + e.getMessage(), e);
+        }
+    }
 }

@@ -27,7 +27,7 @@ public final class ScheduleBridge {
             call.resolve(new JSObject()
                     .put("task", task.toJson().toString())
                     .put("health", ScheduleHealth.json(store.context(), store.schedules).toString()));
-            ScheduleAlarms.requestAccess(activity);
+            if (activity != null) ScheduleAlarms.requestAccess(activity);
         } catch (Exception error) {
             call.reject("Could not create scheduled task: " + error.getMessage(), error);
         }

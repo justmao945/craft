@@ -112,7 +112,7 @@ export default function App() {
         status: conversation.busy ? 'running' as const : conversation.queued ? 'queued' as const : 'idle' as const,
         appId: target.id, app: target.name, queued: conversation.queued,
         todos: conversation.todos,
-        report: conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
+        report: conversation.lastReport || conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
       }
     }
     let target = app

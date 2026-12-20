@@ -14,6 +14,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 
 /**
  * Preview bridge for the native App runtime. Dispatches to the MainActivity's WebView on
@@ -24,8 +28,8 @@ public class CraftPreviewPlugin extends Plugin {
 
     private static final String ENV_DRAFT = "draft";
     private static final String ENV_RELEASE = "release";
-    /** Off-screen page used by agent probes; independent of any preview the user has open. */
-    private volatile PreviewRenderer background;
+    /** Off-screen pages used by agent probes, keyed by App id; independent of the user's visible page. */
+    private final Map<String, PreviewRenderer> backgrounds = new ConcurrentHashMap<>();
     // Semantic summary of the visible DOM: testid, role, labels, text, input types.
     private static final String INSPECT_JS = "(function(){"
             + "var SKIP={SCRIPT:1,STYLE:1,HEAD:1,META:1,LINK:1,TITLE:1,NOSCRIPT:1,TEMPLATE:1};"
@@ -230,10 +234,10 @@ public class CraftPreviewPlugin extends Plugin {
             call.reject("appId is required");
             return;
         }
-        CraftStore store = new CraftStore(getContext());
+        CraftStore store = CraftStore.get(getContext());
         try {
             store.requireApp(appId);
-            if (!store.isSystemApp(appId)) store.getBuildFor(appId, environment);
+            if (!store.isSystemApp(appId) && !store.hasBuild(appId, environment)) store.getBuildFor(appId, environment);
         } catch (Exception e) {
             call.reject(e.getMessage(), e);
             return;
@@ -245,10 +249,11 @@ public class CraftPreviewPlugin extends Plugin {
         }
         getBridge().executeOnMainThread(() -> {
             try {
-                destroyBackground();
-                background = new PreviewRenderer(getContext(), new WebView(getContext()), store,
+                destroyBackground(appId);
+                PreviewRenderer renderer = new PreviewRenderer(getContext(), new WebView(getContext()), store,
                         this::onBackgroundRendererGone);
-                background.load(appId, environment);
+                backgrounds.put(appId, renderer);
+                renderer.load(appId, environment);
                 call.resolve(new JSObject().put("ok", true));
             } catch (Exception e) {
                 call.reject("Could not start background preview: " + e.getMessage(), e);
@@ -277,7 +282,7 @@ public class CraftPreviewPlugin extends Plugin {
     @PluginMethod
     public void closePreview(PluginCall call) {
         getBridge().executeOnMainThread(() -> {
-            destroyBackground();
+            // Only the user's visible page closes; background previews belong to their work sessions.
             MainActivity activity = MainActivity.peek();
             if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
                 activity.closeVisiblePreview();
@@ -288,26 +293,36 @@ public class CraftPreviewPlugin extends Plugin {
 
     @PluginMethod
     public void closeBackgroundPreview(PluginCall call) {
+        String appId = call.getString("appId");
+        if (appId == null || appId.isEmpty()) {
+            call.reject("appId is required");
+            return;
+        }
         getBridge().executeOnMainThread(() -> {
-            destroyBackground();
+            destroyBackground(appId);
             call.resolve(new JSObject().put("ok", true));
         });
     }
 
-    private void destroyBackground() {
-        PreviewRenderer renderer = background;
-        background = null;
+    private void destroyBackground(String appId) {
+        PreviewRenderer renderer = backgrounds.remove(appId);
         if (renderer != null) renderer.destroy();
     }
 
+    private void destroyAllBackgrounds() {
+        for (String appId : new ArrayList<>(backgrounds.keySet())) destroyBackground(appId);
+    }
+
     private void onBackgroundRendererGone(PreviewRenderer renderer) {
-        if (background == renderer) background = null;
+        for (Map.Entry<String, PreviewRenderer> entry : backgrounds.entrySet()) {
+            if (entry.getValue() == renderer) backgrounds.remove(entry.getKey(), renderer);
+        }
         renderer.destroy();
     }
 
     @Override
     protected void handleOnDestroy() {
-        destroyBackground();
+        destroyAllBackgrounds();
         super.handleOnDestroy();
     }
 
@@ -403,15 +418,17 @@ public class CraftPreviewPlugin extends Plugin {
 
     // -------------------------------------------------------------- helpers
 
+    /** Agent probes address only the requesting App's off-screen preview; the visible page is never
+     *  a fallback, so one work session can never click or type into the App the user is using. */
     private PreviewRenderer requirePreview(PluginCall call) {
-        PreviewRenderer renderer = background;
-        if (renderer == null) {
-            MainActivity activity = MainActivity.peek();
-            renderer = activity == null || activity.isFinishing() || activity.isDestroyed()
-                    ? null : activity.getVisiblePreview();
+        String appId = call.getString("appId");
+        if (appId == null || appId.isEmpty()) {
+            call.reject("appId is required");
+            return null;
         }
+        PreviewRenderer renderer = backgrounds.get(appId);
         if (renderer == null) {
-            call.reject("No preview is available. Build the App first or open a preview.");
+            call.reject("No background preview for this App. Build the App before running preview checks.");
             return null;
         }
         return renderer;

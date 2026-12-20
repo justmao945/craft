@@ -15,14 +15,19 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String build(PreviewRenderer renderer, CraftStore.Build build) {
+    static String build(PreviewRenderer renderer, CraftStore.Build build, JSONObject migrated) {
         String runtimeJs = readAsset(renderer, RUNTIME_ASSET);
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">");
+        sb.append(csp(renderer));
         sb.append("<style>").append(escapeScript(BASE_CSS)).append("</style>");
         sb.append("<style>").append(escapeScript(build.css)).append("</style>");
         sb.append("</head><body><div id=\"root\"></div>");
+        if (migrated != null && migrated.length() > 0) {
+            sb.append("<script>(function(){var m=").append(escapeScript(migrated.toString()))
+                    .append(";try{for(var k in m){if(!localStorage.getItem(k))localStorage.setItem(k,m[k]);}}catch(e){}})();</script>");
+        }
         sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(renderer))).append(";</script>");
         sb.append("<script>").append(escapeScript(ERROR_HOOKS_JS)).append("</script>");
         sb.append("<script>").append(escapeScript(runtimeJs)).append("</script>");
@@ -35,12 +40,28 @@ final class PreviewHtml {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">");
+        sb.append(csp(renderer));
         sb.append("<style>body{background:#101418;color:#f28b82;font-family:monospace;padding:24px;white-space:pre-wrap;}</style>");
         sb.append("</head><body><div id=\"root\"></div>");
         sb.append("<script>window.CRAFT_CONTEXT=").append(escapeScript(contextJson(renderer))).append(";</script>");
         sb.append("<pre id=\"craft-error\">").append(escapeHtml(message)).append("</pre>");
         sb.append("</body></html>");
         return sb.toString();
+    }
+
+    /** Mini-Apps are offline client-side modules: no network leaves the page. System Apps may read
+     *  the DeepSeek balance and the wallpaper image through the host's intercepted URLs. */
+    private static String csp(PreviewRenderer renderer) {
+        boolean system;
+        try {
+            system = SystemAppManifest.isSystemApp(renderer.context, renderer.appId);
+        } catch (Exception e) {
+            system = false;
+        }
+        String connect = system ? "connect-src https://api.deepseek.com;" : "connect-src 'none';";
+        return "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+                + "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                + "img-src data: https://craft.local; font-src data:; " + connect + "\">";
     }
 
     private static String contextJson(PreviewRenderer renderer) {

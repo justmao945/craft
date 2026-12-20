@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { App } from '@capacitor/app'
 import { GENERAL_KEY } from './conversations'
 import type { Conversation, Conversations } from './conversations'
 import { appStore } from '../platform/native'
@@ -40,13 +41,24 @@ export function useBootstrap({ input, conversations, setActive, setInput, setApp
 
   useEffect(() => {
     if (storageStatus?.granted) return
+    let disposed = false
+    let handle: { remove(): Promise<void> } | undefined
     const initial = window.setTimeout(() => void checkStorage(), 0)
-    const interval = window.setInterval(() => void checkStorage(), 100)
+    // Returning from the system all-files page resumes the Activity; polling is only a fallback.
+    void App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void checkStorage()
+    }).then((registered) => {
+      if (disposed) void registered.remove()
+      else handle = registered
+    })
+    const interval = window.setInterval(() => void checkStorage(), 1000)
     window.addEventListener('focus', checkStorage)
     return () => {
+      disposed = true
       window.clearTimeout(initial)
       window.clearInterval(interval)
       window.removeEventListener('focus', checkStorage)
+      void handle?.remove()
     }
   }, [checkStorage, storageStatus?.granted])
 
@@ -71,6 +83,8 @@ export function useBootstrap({ input, conversations, setActive, setInput, setApp
       await home.load().catch(showError)
       if (!alive) return
       setRestored(true)
+      // Resume any App work session whose briefs survived process death before its UI is opened.
+      void conversations.resumePending(initialApps).catch(showError)
     })().catch((error) => {
       // The app continues from its defaults; the toast carries what went wrong.
       showError(error)

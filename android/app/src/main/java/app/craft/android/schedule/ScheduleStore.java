@@ -109,6 +109,7 @@ public final class ScheduleStore {
             }
         }
         long now = System.currentTimeMillis();
+        if (runAt <= now) throw new IllegalArgumentException("Scheduled time must be in the future");
         Task task = new Task();
         task.id = UUID.randomUUID().toString();
         task.title = title == null || title.trim().isEmpty()

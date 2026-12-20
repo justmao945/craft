@@ -7,13 +7,14 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * The single structured store, {@code Documents/Craft/craft.db}: assistant conversation events,
- * the single assistant model-context snapshot, the general memory FTS index and scheduled tasks/results. App development
- * conversations live outside craft.db, in {@code <appId>/context.jsonl}. Opened lazily; WAL,
- * foreign keys and the schema are applied once per process.
+ * The single structured store, {@code files/craft-state/craft.db}: assistant conversation events,
+ * the assistant model-context snapshot, the general memory FTS index and scheduled tasks/results.
+ * App development contexts live in private files outside craft.db. Opened lazily; WAL, foreign keys
+ * and schema migrations run once when the database file's user_version is behind.
  */
 public final class CraftDatabase {
     static final String DB_FILE = "craft.db";
+    private static final int SCHEMA_VERSION = 1;
 
     private static final String CREATE_EVENTS =
             "CREATE TABLE IF NOT EXISTS events ("
@@ -70,36 +71,43 @@ public final class CraftDatabase {
                     + "source TEXT NOT NULL, "
                     + "cold INTEGER NOT NULL)";
 
-    private final File rootDir;
+    private final File stateDir;
     private SQLiteDatabase db;
 
-    public CraftDatabase(File rootDir) {
-        this.rootDir = rootDir;
+    public CraftDatabase(File stateDir) {
+        this.stateDir = stateDir;
     }
 
     public synchronized SQLiteDatabase database() throws IOException {
         if (db != null && db.isOpen()) {
             return db;
         }
-        if (!rootDir.isDirectory() && !rootDir.mkdirs() && !rootDir.isDirectory()) {
-            throw new IOException("Could not create Kaiwu Craft directory: " + rootDir);
+        if (!stateDir.isDirectory() && !stateDir.mkdirs() && !stateDir.isDirectory()) {
+            throw new IOException("Could not create Kaiwu Craft state directory: " + stateDir);
         }
-        SQLiteDatabase opened = SQLiteDatabase.openOrCreateDatabase(new File(rootDir, DB_FILE), null);
+        SQLiteDatabase opened = SQLiteDatabase.openOrCreateDatabase(new File(stateDir, DB_FILE), null);
         try {
             try (Cursor cursor = opened.rawQuery("PRAGMA journal_mode=WAL", null)) {
                 cursor.moveToFirst();
             }
             // Applied to every pooled connection, not just the one that ran a pragma.
             opened.setForeignKeyConstraintsEnabled(true);
-            opened.execSQL(CREATE_EVENTS);
-            opened.execSQL(CREATE_SNAPSHOTS);
-            opened.execSQL(CREATE_MEMORY);
-            opened.execSQL(CREATE_SETTINGS);
-            opened.execSQL(CREATE_SCHEDULES);
-            opened.execSQL(CREATE_SCHEDULE_LOG);
-            ensureScheduleColumns(opened);
-            // Tool results and reasoning were indexed before memory became dialogue-only.
-            opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
+            int version = opened.getVersion();
+            if (version < SCHEMA_VERSION) {
+                int previous = version;
+                opened.execSQL(CREATE_EVENTS);
+                opened.execSQL(CREATE_SNAPSHOTS);
+                opened.execSQL(CREATE_MEMORY);
+                opened.execSQL(CREATE_SETTINGS);
+                opened.execSQL(CREATE_SCHEDULES);
+                opened.execSQL(CREATE_SCHEDULE_LOG);
+                if (previous == 0) {
+                    ensureScheduleColumns(opened);
+                    // Tool results and reasoning were indexed before memory became dialogue-only.
+                    opened.execSQL("DELETE FROM memory_fts WHERE role='tool'");
+                }
+                opened.setVersion(SCHEMA_VERSION);
+            }
         } catch (RuntimeException e) {
             opened.close();
             throw e;

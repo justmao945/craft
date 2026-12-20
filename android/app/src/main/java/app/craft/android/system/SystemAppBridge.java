@@ -34,6 +34,7 @@ public final class SystemAppBridge {
         String body = payload == null ? "" : payload;
         if ("settings".equals(capability)) return SettingsCapability.invoke(this, action, body);
         if ("development".equals(capability)) return DevelopmentCapability.invoke(this, action, body);
+        if ("schedules".equals(capability)) return SchedulesCapability.invoke(this, action);
         throw new IllegalArgumentException("Unknown capability: " + capability);
     }
 

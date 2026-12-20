@@ -45,7 +45,7 @@ public final class ScheduledTaskWorker extends Worker {
         ScheduleStore.Task task = null;
         if (id != null) {
             try {
-                task = new CraftStore(getApplicationContext()).schedules.get(id);
+                task = CraftStore.get(getApplicationContext()).schedules.get(id);
             } catch (IOException ignored) {
                 // The worker still reports its storage error from doWork().
             }
@@ -63,7 +63,7 @@ public final class ScheduledTaskWorker extends Worker {
     public Result doWork() {
         String id = getInputData().getString(TASK_ID);
         if (id == null) return Result.failure();
-        CraftStore store = new CraftStore(getApplicationContext());
+        CraftStore store = CraftStore.get(getApplicationContext());
         ScheduleStore.Task task;
         try {
             task = store.schedules.get(id);
@@ -122,8 +122,8 @@ public final class ScheduledTaskWorker extends Worker {
         JSONObject config = store.getAgentConfig();
         String apiKey = config.getString("apiKey");
         if (apiKey.isEmpty()) throw new IllegalStateException("Configure the model API key before running scheduled AI tasks");
-        String endpoint = config.getString("baseUrl");
-        if (!endpoint.startsWith("https://")) throw new IOException("Model endpoint must use HTTPS");
+        // DeepSeek is the only provider; never send the decrypted key to an endpoint read from disk.
+        String endpoint = CraftStore.DEFAULT_AGENT_BASE_URL;
         JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content",
                         agentSystemPrompt(ZonedDateTime.now())))

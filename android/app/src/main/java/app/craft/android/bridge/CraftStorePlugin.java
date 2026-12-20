@@ -32,7 +32,7 @@ public class CraftStorePlugin extends Plugin {
 
     @Override
     public void load() {
-        store = new CraftStore(getContext());
+        store = CraftStore.get(getContext());
     }
 
     @Override
@@ -227,6 +227,16 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void saveAppModelContext(PluginCall call) {
         AssistantBridge.saveAppModelContext(store, call);
+    }
+
+    @PluginMethod
+    public void getWorkState(PluginCall call) {
+        AppBridge.getWorkState(store, call);
+    }
+
+    @PluginMethod
+    public void saveWorkState(PluginCall call) {
+        AppBridge.saveWorkState(store, call);
     }
 
     @PluginMethod

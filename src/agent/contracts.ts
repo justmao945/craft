@@ -55,4 +55,6 @@ export interface AgentHooks {
   onWorkOpened?: (app: AppInfo) => void
   /** Removes an approved layer; rejects while the App's own conversation is still working. */
   onManageApp?: (app: AppInfo, layer: AppLayer) => Promise<void>
+  /** Rejects snapshot/rollback work while the App's asynchronous session is running. */
+  assertAppIdle?: (app: AppInfo) => void
 }

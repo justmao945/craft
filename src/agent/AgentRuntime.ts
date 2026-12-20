@@ -1,14 +1,12 @@
 import { compileProject } from '../compiler/compiler'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, generalStore, appStore, preview } from '../platform/native'
+import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appStore, preview } from '../platform/native'
 import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { executeAppTool } from './appTools'
-import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { uploadImage } from './imageClient'
 import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../shared/types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
-import {
-  applyFileEdit, decodeContextJsonl, encodeContextJsonl, repairModelContext, sliceFileLines,
-} from './context'
+import { decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext } from './context'
+import { runFileTool, runMemoryTool, runPreviewTool } from './toolRunners'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { readUrl, webSearch } from './webTools'
@@ -18,9 +16,10 @@ import { executeDeviceTool } from './deviceTools'
 import { appSystemPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
 import { currentPersona, personaInstruction } from './personas'
 import { noProject, resolveApp } from './apps'
-import { generalTools, optionalNumber, optionalString, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
+import { generalTools, optionalNumber, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { endStep, startStep } from './steps'
+import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
 import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './contracts'
 import type { AgentHooks } from './contracts'
@@ -37,9 +36,13 @@ export class AgentRuntime {
   private currentAppId: string | undefined
   private currentAppName = ''
   private developmentGuide = ''
-  private lastBuild: { appId: string; artifact: BuildArtifact } | undefined
+  private lastBuild: { appId: string; artifact: BuildArtifact; sourcesHash: string } | undefined
   private running = false
   private lastSeq = 0
+  /** Reports that arrived while a run was mid-round, flushed only at safe message boundaries. */
+  private readonly externalQueue: { models: ModelMessage[]; seq: number }[] = []
+  /** Serializes derived context writes so an older snapshot can never overwrite a newer one. */
+  private saveChain: Promise<void> = Promise.resolve()
   private abortRequested = false
   /** Aborts the run's requests and retry waits the moment `abort()` is called; renewed for each run. */
   private abortController = new AbortController()
@@ -107,23 +110,49 @@ export class AgentRuntime {
     this.lastSeq = lastSeq
   }
 
-  /** The host already appended both UI and model payloads; advance the derived snapshot. */
+  /** The host already appended both UI and model payloads; an active run receives them at its
+   *  next round boundary instead of in the middle of a tool-call batch. */
   async acceptExternalMessage(models: ModelMessage[], seq: number): Promise<void> {
+    if (this.running) {
+      this.externalQueue.push({ models, seq })
+      return
+    }
     this.messages.push(...models)
-    this.lastSeq = seq
+    this.lastSeq = Math.max(this.lastSeq, seq)
     await this.saveContext()
   }
 
-  private async saveContext(): Promise<void> {
-    await this.hooks.onContext?.(this.serializeContext(), this.lastSeq)
+  /** Appends queued external messages after all tool results of the current round are in place. */
+  private flushExternalMessages(): void {
+    if (!this.externalQueue.length) return
+    for (const item of this.externalQueue.splice(0)) {
+      this.messages.push(...item.models)
+      this.lastSeq = Math.max(this.lastSeq, item.seq)
+    }
   }
 
-  async run(prompt: string, image?: string): Promise<void> {
+  private async saveContext(): Promise<void> {
+    const jsonl = this.serializeContext()
+    const lastSeq = this.lastSeq
+    const write = this.saveChain.then(() => this.hooks.onContext?.(jsonl, lastSeq))
+    this.saveChain = write.then(() => undefined, () => undefined)
+    await write
+  }
+
+  /** True when a recovered brief is already the trailing user message of the saved context. */
+  private endsWithPrompt(prompt: string): boolean {
+    const last = this.messages.at(-1)
+    return last?.role === 'user' && messageText(last) === prompt
+  }
+
+  async run(prompt: string, image?: string, options?: { reuseTrailingPrompt?: boolean }): Promise<void> {
     if (this.running) throw new Error('Kaiwu Craft is already working')
     this.running = true
+    let failed = false
+    let failure: unknown
     try {
       // Keep the visible request durable even when configuration or upload fails.
-      this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } })
+      this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } }))
       const config = await appStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
       if (this.mode !== 'general' && !this.developmentGuide) {
@@ -139,33 +168,57 @@ export class AgentRuntime {
         ? [{ type: 'text', text: prompt }, imagePart]
         : prompt
       const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
-      this.messages.push(...userModels)
-      this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: userModels })
+      const reusePrompt = options?.reuseTrailingPrompt === true && this.endsWithPrompt(prompt)
+      if (!reusePrompt) {
+        this.messages.push(...userModels)
+        this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), models: userModels }))
+      }
+      // App work has no event log: persist before the first model request so process death during a
+      // long round cannot lose the brief. The assistant's events are durable on their own; it saves
+      // its derived snapshot once per finished run instead of rewriting it on every round.
+      if (this.mode !== 'general') await this.saveContext()
       // Billed usage of this reply, summed over every model round it took (tool calls included).
       const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0 }
       const assistant = await this.runLoop(config, this.messages, () => this.tools(), '', async (newModels) => {
         if (newModels.length) {
-          this.lastSeq = await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels })
+          this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels }))
         }
-        await this.saveContext()
+        if (this.mode !== 'general') await this.saveContext()
       }, turnUsage)
-      this.lastSeq = await this.hooks.onEvent({
+      this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({
         id: crypto.randomUUID(), models: [assistant],
         ui: {
           role: 'assistant', text: assistant.content ?? 'Done',
           usage: turnUsage.input || turnUsage.output ? turnUsage : undefined,
         },
-      })
+      }))
+    } catch (error) {
+      failed = true
+      failure = error
     } finally {
       this.running = false
-      if (this.mode === 'app') await preview.closeBackground().catch(() => {})
-      await this.saveContext()
+      this.flushExternalMessages()
+      if (this.mode === 'app' && this.currentAppId) {
+        await preview.closeBackground(this.currentAppId).catch(() => {})
+      }
+      try {
+        await this.saveContext()
+      } catch (error) {
+        // A failed save must not mask the run's own error or leave the runtime stuck aborted.
+        if (!failed) {
+          failed = true
+          failure = error
+        } else {
+          console.error('Could not save Kaiwu Craft model context', error)
+        }
+      }
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run. A stop aborts this run's controller; the next run
       // starts with a fresh one.
       this.abortRequested = false
       this.abortController = new AbortController()
     }
+    if (failed) throw failure
   }
 
   /**
@@ -195,6 +248,8 @@ export class AgentRuntime {
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
       await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus, this.compacted)
+      // Reports wait until the previous round's tool results are complete, then join the context.
+      this.flushExternalMessages()
       const plan = todoPrompt(await readTodo(this.planKey()))
       this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
@@ -303,32 +358,9 @@ export class AgentRuntime {
       }
       case 'file': {
         const target = this.fileTarget()
-        switch (stringArgument(args, 'action')) {
-          case 'list':
-            return { files: target.appId ? await appStore.listFiles(target.appId) : await generalStore.listFiles() }
-          case 'read': {
-            const path = stringArgument(args, 'path')
-            const content = target.appId ? await appStore.readFile(target.appId, path) : await generalStore.readFile(path)
-            return { path, workspace: target.name, ...sliceFileLines(content, optionalNumber(args, 'offset'), optionalNumber(args, 'limit')) }
-          }
-          case 'write': {
-            const path = stringArgument(args, 'path')
-            const content = stringArgument(args, 'content', true)
-            if (target.appId) await appStore.writeFile(target.appId, path, content)
-            else await generalStore.writeFile(path, content)
-            return { ok: true, path, workspace: target.name }
-          }
-          case 'edit': {
-            const path = stringArgument(args, 'path')
-            const current = target.appId ? await appStore.readFile(target.appId, path) : await generalStore.readFile(path)
-            const edit = applyFileEdit(current, stringArgument(args, 'old_string'), stringArgument(args, 'new_string', true), args.replace_all === true)
-            if (target.appId) await appStore.writeFile(target.appId, path, edit.content)
-            else await generalStore.writeFile(path, edit.content)
-            return { ok: true, path, workspace: target.name, replacements: edit.replacements }
-          }
-          default:
-            throw new Error('Unknown file action')
-        }
+        return runFileTool(args, target, () => {
+          if (target.appId && this.lastBuild?.appId === target.appId) this.lastBuild = undefined
+        })
       }
       case 'build': {
         const app = await this.projectApp()
@@ -336,22 +368,7 @@ export class AgentRuntime {
         return this.buildApp(app)
       }
       case 'preview':
-        switch (stringArgument(args, 'action')) {
-          case 'inspect':
-            return preview.inspect()
-          case 'screenshot':
-            return preview.screenshot()
-          case 'click':
-            await preview.click({ testId: optionalString(args, 'testId'), text: optionalString(args, 'text') })
-            return { ok: true }
-          case 'input':
-            await preview.input({ testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
-            return { ok: true }
-          case 'logs':
-            return { logs: await preview.logs() }
-          default:
-            throw new Error('Unknown preview action')
-        }
+        return runPreviewTool(args, this.subagentApp?.id ?? this.appId())
       case 'todo': {
         const action = stringArgument(args, 'action')
         if (action !== 'read' && action !== 'write') throw new Error('Unknown todo action')
@@ -367,24 +384,7 @@ export class AgentRuntime {
       }
       case 'memory':
         if (this.mode !== 'general') throw new Error('Long-term memory belongs only to the assistant')
-        switch (stringArgument(args, 'action')) {
-          case 'search':
-            return { results: await searchMemory(stringArgument(args, 'query')) }
-          case 'read':
-            return args.key === undefined
-              ? readMemory(Math.floor(optionalNumber(args, 'seq') ?? 0), optionalNumber(args, 'limit') ?? 12)
-              : readMemoryKey(stringArgument(args, 'key'))
-          case 'write':
-            return args.key === undefined
-              ? writeMemory(stringArgument(args, 'text'), optionalString(args, 'id'))
-              : writeMemoryKey(stringArgument(args, 'key'), args.value)
-          case 'list':
-            return listMemory()
-          case 'remove':
-            return removeMemory(stringArgument(args, 'id'))
-          default:
-            throw new Error('Unknown memory action')
-        }
+        return runMemoryTool(args)
       case 'schedule':
         if (this.mode !== 'general') throw new Error('Tasks belong only to the assistant')
         return executeScheduleTool(args)
@@ -395,10 +395,21 @@ export class AgentRuntime {
         return this.runSubagent(stringArgument(args, 'task'), config, await this.projectApp())
       case 'publish': {
         const app = await this.projectApp()
-        if (!this.lastBuild || this.lastBuild.appId !== app.id) throw new Error(`Build ${app.name} before publishing it`)
+        const build = this.lastBuild
+        if (!build || build.appId !== app.id) throw new Error(`Build ${app.name} before publishing it`)
+        const unchanged = async () => {
+          const workspace = await appStore.getWorkspace(app.id)
+          if (await workspaceHash(workspace.files) !== build.sourcesHash) {
+            this.lastBuild = undefined
+            throw new Error(`${app.name}'s sources changed since its last build; run build before publishing it`)
+          }
+        }
+        await unchanged()
         if (!await this.hooks.confirm(`Publish ${app.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
+        // The confirmation may have waited while another conversation touched the project.
+        await unchanged()
         const snapshot = await appStore.createSnapshot(app.id, stringArgument(args, 'message'))
-        await appStore.saveBuild(app.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false, this.lastBuild.artifact.icon)
+        await appStore.saveBuild(app.id, snapshot.id, build.artifact.js, build.artifact.css, false, build.artifact.icon)
         const published = await appStore.publish(app.id, snapshot.id)
         await this.hooks.onAppsChanged()
         return { ok: true, app: published, snapshot }
@@ -450,12 +461,14 @@ export class AgentRuntime {
   }
 
   private async buildApp(app: AppInfo): Promise<unknown> {
+    this.lastBuild = undefined
     const workspace = await appStore.getWorkspace(app.id)
     this.setStatus(`Compiling ${workspace.app.name}`)
+    const sourcesHash = await workspaceHash(workspace.files)
     const result = await compileProject(workspace.files)
     if (result.diagnostics.length || !result.js) return { ok: false, diagnostics: result.diagnostics }
     const buildId = await appStore.saveBuild(app.id, undefined, result.js, result.css, true, result.icon)
-    this.lastBuild = { appId: app.id, artifact: { buildId, js: result.js, css: result.css, icon: result.icon } }
+    this.lastBuild = { appId: app.id, artifact: { buildId, js: result.js, css: result.css, icon: result.icon }, sourcesHash }
     // The first draft build turns the App into "unpublished changes" in the lists.
     await this.hooks.onAppsChanged()
     await preview.openDraft(app.id, workspace.app.name, true)

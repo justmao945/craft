@@ -32,10 +32,12 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 
 ## Data and Boundaries
 
-- Conversations, app source code, builds, and version history are stored on your device in `Documents/Craft`.
-- Your API key is encrypted with Android Keystore.
+- App source code, builds, and version history are stored on your device in `Documents/Craft`; the
+  assistant's conversation database, tasks and encrypted settings live in Craft's private storage.
+- Your API key is encrypted with Android Keystore and sent only to DeepSeek.
 - Model inference, web search, and image uploads currently use DeepSeek; they are not processed locally.
-- Apps have isolated data, and the assistant's memory does not belong to any app.
+- Every App and environment runs on its own origin with isolated data, and the assistant's memory
+  does not belong to any app.
 
 ## Long-Term Direction
 

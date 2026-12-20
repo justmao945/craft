@@ -86,10 +86,7 @@ const development = {
 const schedules = {
   /** The user's scheduled tasks and the app's clock; only the first-party schedules App receives them. */
   async list(): Promise<{ now: number; tasks: ScheduleTask[] }> {
-    const bridge = window.CraftSchedule
-    if (!bridge) throw new Error('Schedules are not available here')
-    const value = JSON.parse(bridge.list()) as { now?: number; tasks?: ScheduleTask[]; error?: string }
-    if (value.error) throw new Error(value.error)
+    const value = JSON.parse(systemInvoke('schedules:list')) as { now?: number; tasks?: ScheduleTask[] }
     return { now: value.now ?? Date.now(), tasks: value.tasks ?? [] }
   },
 }
@@ -106,8 +103,6 @@ window.CraftRuntime = craftRuntime
 declare global {
   interface Window {
     CraftRuntime: typeof craftRuntime
-    /** Read-only schedule rows; the host injects it only for the schedules App. */
-    CraftSchedule?: { list: () => string }
     /** Manifest-gated system capability bridge; Apps access it only through @craft/sdk. */
     CraftSystem?: { invoke(action: string, payload?: string): string }
   }

@@ -63,7 +63,7 @@ public final class CraftScheduler {
      *  work becomes expedited; a stale alarm must not run a recurrence whose next time is armed. */
     public static void trigger(Context context, String id) {
         try {
-            CraftStore store = new CraftStore(context);
+            CraftStore store = CraftStore.get(context);
             ScheduleStore.Task task = store.schedules.get(id);
             if (task == null || !task.enabled || task.nextRunAt > System.currentTimeMillis()
                     || running(context, id)) return;
@@ -86,7 +86,7 @@ public final class CraftScheduler {
      *  nothing could fire, and arm the rest. Idempotent; safe on every start. */
     public static void sync(Context context) {
         try {
-            CraftStore store = new CraftStore(context);
+            CraftStore store = CraftStore.get(context);
             JSONArray tasks = store.schedules.list();
             Log.i("CraftSchedule", "syncing " + tasks.length() + " tasks");
             long now = System.currentTimeMillis();

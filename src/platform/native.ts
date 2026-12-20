@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { AgentConfig, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
+import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
 
 /** What decides whether a task fires on time and is seen. */
@@ -85,6 +85,8 @@ export interface CraftStorePlugin {
   saveModelContext(options: { lastSeq: number; jsonl: string }): Promise<{ ok: boolean }>
   getAppModelContext(options: { appId: string }): Promise<{ jsonl: string }>
   saveAppModelContext(options: { appId: string; jsonl: string }): Promise<{ ok: boolean }>
+  getWorkState(options: { appId: string }): Promise<{ json: string }>
+  saveWorkState(options: { appId: string; json: string }): Promise<{ ok: boolean }>
   listGeneralFiles(): Promise<{ files: string[] }>
   readGeneralFile(options: { path: string }): Promise<{ content: string }>
   writeGeneralFile(options: { path: string; content: string }): Promise<{ ok: boolean }>
@@ -129,12 +131,13 @@ export interface CraftPreviewPlugin {
   openDraft(options: { appId: string; title: string; background?: boolean; taskId?: string }): Promise<{ ok: boolean }>
   openRelease(options: { appId: string; title: string; background?: boolean; taskId?: string }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
-  closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
-  screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
-  inspect(options?: Record<string, never>): Promise<Inspection>
-  click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
-  input(options: { testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
-  logs(options?: Record<string, never>): Promise<{ logs: string[] }>
+  /** Only the requesting App's off-screen preview; agent probes never touch the user's visible page. */
+  closeBackgroundPreview(options: { appId: string }): Promise<{ ok: boolean }>
+  screenshot(options: { appId: string }): Promise<PreviewScreenshot>
+  inspect(options: { appId: string }): Promise<Inspection>
+  click(options: { appId: string; testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
+  input(options: { appId: string; testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
+  logs(options: { appId: string }): Promise<{ logs: string[] }>
 }
 
 /** The page's half of the launch handshake: `ready` releases the native launch splash over the restored chat. */
@@ -311,6 +314,27 @@ export const appStore = {
     await bridge.store.saveAppModelContext({ appId, jsonl })
   },
 
+  /** Durable App work mailbox: waiting briefs, the interrupted brief, and the latest report. */
+  async getWorkState(appId: string): Promise<AppWorkState> {
+    const { json } = await bridge.store.getWorkState({ appId })
+    if (!json) return { queue: [] }
+    try {
+      const parsed = JSON.parse(json) as Partial<AppWorkState>
+      const queue = Array.isArray(parsed.queue) ? parsed.queue.filter((item): item is string => typeof item === 'string') : []
+      return {
+        queue,
+        active: typeof parsed.active === 'string' && parsed.active ? parsed.active : undefined,
+        report: typeof parsed.report === 'string' && parsed.report ? parsed.report : undefined,
+      }
+    } catch {
+      return { queue: [] }
+    }
+  },
+
+  async saveWorkState(appId: string, state: AppWorkState): Promise<void> {
+    await bridge.store.saveWorkState({ appId, json: JSON.stringify(state) })
+  },
+
   async getSession(): Promise<SessionState> {
     const { json } = await bridge.store.getSession()
     if (!json) return { drafts: {} }
@@ -400,22 +424,22 @@ export const preview = {
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})
   },
-  async closeBackground(): Promise<void> {
-    await bridge.preview.closeBackgroundPreview({})
+  async closeBackground(appId: string): Promise<void> {
+    await bridge.preview.closeBackgroundPreview({ appId })
   },
-  async screenshot(): Promise<string> {
-    return (await bridge.preview.screenshot({})).dataUrl
+  async screenshot(appId: string): Promise<string> {
+    return (await bridge.preview.screenshot({ appId })).dataUrl
   },
-  async inspect(): Promise<Inspection> {
-    return bridge.preview.inspect({})
+  async inspect(appId: string): Promise<Inspection> {
+    return bridge.preview.inspect({ appId })
   },
-  async click(options: { testId?: string; text?: string; x?: number; y?: number }): Promise<void> {
-    await bridge.preview.click(options)
+  async click(appId: string, options: { testId?: string; text?: string; x?: number; y?: number }): Promise<void> {
+    await bridge.preview.click({ appId, ...options })
   },
-  async input(options: { testId?: string; label?: string; value: string }): Promise<void> {
-    await bridge.preview.input(options)
+  async input(appId: string, options: { testId?: string; label?: string; value: string }): Promise<void> {
+    await bridge.preview.input({ appId, ...options })
   },
-  async logs(): Promise<string[]> {
-    return (await bridge.preview.logs({})).logs
+  async logs(appId: string): Promise<string[]> {
+    return (await bridge.preview.logs({ appId })).logs
   },
 }

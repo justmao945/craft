@@ -148,3 +148,13 @@ export interface SessionState {
   /** Unsent assistant composer text under conversations.ts's general key. */
   drafts: Record<string, string>
 }
+
+/** Durable mailbox state of one App work session. */
+export interface AppWorkState {
+  /** Briefs waiting behind the active run. */
+  queue: string[]
+  /** Brief of a run interrupted by process death; re-queued on the next load. */
+  active?: string
+  /** The assistant-facing report of the latest finished or failed run. */
+  report?: string
+}

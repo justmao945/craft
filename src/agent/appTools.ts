@@ -47,11 +47,13 @@ export async function executeAppTool(args: ToolArguments, hooks: AgentHooks, sel
     }
     case 'checkpoint': {
       const app = await resolveApp(stringArgument(args, 'app'))
+      hooks.assertAppIdle?.(app)
       const snapshot = await appStore.createSnapshot(app.id, stringArgument(args, 'message'))
       return { ok: true, snapshot }
     }
     case 'rollback': {
       const app = await resolveApp(stringArgument(args, 'app'))
+      hooks.assertAppIdle?.(app)
       const snapshot = stringArgument(args, 'snapshot')
       if (!await hooks.confirm(`Roll back ${app.name} to snapshot ${snapshot}?`, 'rollback')) {
         return { ok: false, error: 'User did not approve' }
