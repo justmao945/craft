@@ -20,6 +20,12 @@ const LABELS = {
   unavailable: zh ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
   back: zh ? '返回' : 'Back',
   waitingOutput: zh ? '等待模型输出…' : 'Waiting for model output…',
+  taskRecords: zh ? '任务记录' : 'Task history',
+  cacheHit: zh ? '缓存命中' : 'Cache hit',
+  cost: zh ? '花费' : 'Cost',
+  requests: zh ? '次请求' : 'requests',
+  runningTask: zh ? '进行中' : 'Running',
+  costNote: zh ? '按 DeepSeek Flash 官方峰谷价估算' : 'Estimated with DeepSeek Flash list prices',
 }
 
 function stateLabel(project: DevelopmentProject): string {
@@ -37,12 +43,30 @@ function formatElapsed(ms: number): string {
   return hours > 0 ? `${hours}:${minutes}:${rest}` : `${minutes}:${rest}`
 }
 
+function formatCny(cost: number): string {
+  if (!Number.isFinite(cost) || cost <= 0) return '¥0'
+  if (cost >= 1) return `¥${(Math.round(cost * 100) / 100).toFixed(2)}`
+  if (cost >= 0.01) return `¥${(Math.round(cost * 1000) / 1000).toFixed(3)}`
+  return `¥${(Math.round(cost * 10000) / 10000).toFixed(4)}`
+}
+
+function formatTokens(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}M`
+  if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1)}k`
+  return String(Math.round(count))
+}
+
+function formatTaskTime(time: number): string {
+  return new Date(time).toLocaleString(zh ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
   const done = project.todos.filter((item) => item.status === 'completed').length
   const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : '')
   const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
   const showActivity = !!(action || elapsed || project.output || project.state === 'running')
   const stateClass = project.completed ? 'completed' : project.state
+  const history = project.taskHistory ?? []
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
     <header className="dev-detail-head">
       <span className={`dev-state ${stateClass}`}><i />{stateLabel(project)}</span>
@@ -57,6 +81,24 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         </li>)}
       </ul>}
     </section>
+
+    {history.length > 0 && <section className="dev-section dev-usage" data-testid="development-task-usage">
+      <h2>{LABELS.taskRecords}<span>{history.length}</span></h2>
+      <ul className="dev-usage-list">
+        {history.slice(0, 12).map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
+          <div className="dev-usage-head">
+            <span>{record.finishedAt ? formatTaskTime(record.startedAt) : LABELS.runningTask}</span>
+            <strong>{formatCny(record.cost)}</strong>
+          </div>
+          <div className="dev-usage-meta">
+            <span>{LABELS.cacheHit} {Math.round(record.cacheRate)}%</span>
+            <span>{record.requests} {LABELS.requests}</span>
+            <span>{formatTokens(record.input)} / {formatTokens(record.output)} tokens</span>
+          </div>
+        </li>)}
+      </ul>
+      <p className="dev-usage-note">{LABELS.costNote}</p>
+    </section>}
 
     {showActivity && <section className="dev-activity">
       {(action || elapsed) && <div className="dev-activity-head">
@@ -100,6 +142,10 @@ function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: n
       {total > 0 && <div className="dev-task-progress">
         <span className="dev-task-bar"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></span>
         <span>{done}/{total}</span>
+      </div>}
+      {project.taskUsage && <div className="dev-task-usage">
+        <span>{LABELS.cacheHit} <b>{Math.round(project.taskUsage.cacheRate)}%</b></span>
+        <span>{LABELS.cost} <b>{formatCny(project.taskUsage.cost)}</b></span>
       </div>}
       {focus && <p className={`dev-task-todo ${focus.status}`}><b>{LABELS.todos}</b><span>{focus.content}</span></p>}
     </div>

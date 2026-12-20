@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { SHAKEN_PREFIX, estimateTextTokens, shakeToolResults } from './shake.ts'
+import { SHAKEN_PREFIX, estimateTextTokens, scaleUsageAfterShake, shakeLeavesHeadroom, shakeToolResults, SHAKE_HEADROOM } from './shake.ts'
 import type { ModelMessage } from './context.ts'
 
 function call(id: string, name: string): ModelMessage {
@@ -76,5 +76,13 @@ describe('tool result shake', () => {
   it('uses a compact token estimate for ASCII and non-ASCII text', () => {
     assert.ok(estimateTextTokens('abcd') < estimateTextTokens('中文'))
     assert.ok(estimateTextTokens('x'.repeat(400)) >= 90)
+  })
+
+  it('scales provider usage and requires real headroom after a shake', () => {
+    assert.equal(scaleUsageAfterShake(500_000, 1000, 400), 200_000)
+    assert.equal(scaleUsageAfterShake(0, 0, 100), 0)
+    assert.equal(shakeLeavesHeadroom(400_000, 500_000), true)
+    assert.equal(shakeLeavesHeadroom(420_000, 500_000), false)
+    assert.equal(SHAKE_HEADROOM, 0.8)
   })
 })

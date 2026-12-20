@@ -1,4 +1,4 @@
-import type { ChatMessage, AppInfo, TodoItem, WorkStep } from '../shared/types'
+import type { ChatMessage, AppInfo, TodoItem, TokenUsage, WorkStep } from '../shared/types'
 import type { ModelMessage } from './context'
 
 /** Status-literal contract shared by the runtime and the chat presentation. */
@@ -43,6 +43,8 @@ export interface AgentHooks {
   onReasoning?: (text: string, subagent: boolean) => void
   /** A step of the run's development process, announced as it starts and again once it has ended. */
   onStep?: (step: WorkStep) => void
+  /** Live accumulated token/cache/cost usage after each reported model round or tool fee. */
+  onUsage?: (usage: TokenUsage) => void
   /** Append one transactional event; returns its durable sequence for snapshot recovery. */
   onEvent: (event: AgentEvent) => Promise<number>
   onAppsChanged: () => Promise<void>

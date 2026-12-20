@@ -3,7 +3,7 @@ import { appState, byDate, statusText } from './appPresentation'
 import { developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
 import type { AppInfo } from '../shared/types'
-import type { DevelopmentProject } from '../shared/development'
+import type { DevelopmentProject, DevelopmentTaskUsage } from '../shared/development'
 import type { Translator } from '../shared/i18n'
 
 const OUTPUT_LINES = 8
@@ -32,6 +32,45 @@ function developmentProjects(apps: AppInfo[], conversations: Conversations): App
 }
 
 const tail = (text: string) => text.trim().split('\n').slice(-OUTPUT_LINES).join('\n')
+
+type TaskUsageSource = {
+  id?: string
+  startedAt: number
+  finishedAt?: number
+  input: number
+  output: number
+  cache: number
+  requests?: number
+  webRequests?: number
+  cost?: number
+}
+
+function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
+  const input = Math.max(0, source.input || 0)
+  const cache = Math.min(input, Math.max(0, source.cache || 0))
+  return {
+    ...(source.id ? { id: source.id } : {}),
+    startedAt: source.startedAt,
+    ...(source.finishedAt !== undefined ? { finishedAt: source.finishedAt } : {}),
+    input,
+    output: Math.max(0, source.output || 0),
+    cache,
+    cacheRate: input > 0 ? cache / input * 100 : 0,
+    requests: source.requests ?? 0,
+    ...(source.webRequests ? { webRequests: source.webRequests } : {}),
+    cost: Math.max(0, source.cost ?? 0),
+  }
+}
+
+function taskUsageOf(live: Conversation | undefined): Pick<DevelopmentProject, 'taskUsage' | 'taskHistory'> {
+  if (!live) return {}
+  const history = live.taskRecords.slice().reverse().map((record) => taskUsageView(record))
+  const current = live.liveTaskUsage
+    ? taskUsageView({ ...live.liveTaskUsage, startedAt: live.startedAt || Date.now() })
+    : undefined
+  const all = current ? [current, ...history] : history
+  return { taskUsage: all[0], taskHistory: all.length ? all : undefined }
+}
 
 /** Only the newest model text is shared, capped to a small tail window. Tool calls often have no
  *  prose content, so streamed reasoning is the live text; history and tool results stay in the host. */
@@ -68,6 +107,7 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) 
         latestAction: live ? statusText(live.status || latestStep?.name || '', t) : '',
         output: latestOutput(live),
         todos: live?.todos ?? [],
+        ...taskUsageOf(live),
       }
     }),
   }

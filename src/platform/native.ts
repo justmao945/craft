@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
+import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TaskUsageRecord, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
 
 /** What decides whether a task fires on time and is seen. */
@@ -321,10 +321,30 @@ export const appStore = {
     try {
       const parsed = JSON.parse(json) as Partial<AppWorkState>
       const queue = Array.isArray(parsed.queue) ? parsed.queue.filter((item): item is string => typeof item === 'string') : []
+      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.flatMap((item): TaskUsageRecord[] => {
+        if (!item || typeof item !== 'object') return []
+        const raw = item as Partial<TaskUsageRecord>
+        if (typeof raw.id !== 'string' || !raw.id) return []
+        const numbers = [raw.startedAt, raw.finishedAt, raw.input, raw.output, raw.cache, raw.requests, raw.cost]
+        if (numbers.some((value) => typeof value !== 'number' || !Number.isFinite(value))) return []
+        return [{
+          id: raw.id,
+          startedAt: raw.startedAt as number,
+          finishedAt: raw.finishedAt as number,
+          input: raw.input as number,
+          output: raw.output as number,
+          cache: raw.cache as number,
+          requests: raw.requests as number,
+          webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
+          cost: raw.cost as number,
+          failed: raw.failed === true ? true : undefined,
+        }]
+      }) : []
       return {
         queue,
         active: typeof parsed.active === 'string' && parsed.active ? parsed.active : undefined,
         report: typeof parsed.report === 'string' && parsed.report ? parsed.report : undefined,
+        tasks: tasks.length ? tasks : undefined,
       }
     } catch {
       return { queue: [] }

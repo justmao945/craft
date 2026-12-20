@@ -7,6 +7,7 @@ import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
 import { appearanceOf, appStatus, appTargets, statusText, workingLabel } from '../app/appPresentation'
 import type { AppInfo } from '../shared/types'
 import type { MessageKey, Translator } from '../shared/i18n'
+import { formatCny } from '../shared/pricing'
 import { Markdown } from './Markdown'
 import { CraftMark, PlanCard, WorkCard } from './workViews'
 
@@ -244,8 +245,9 @@ export function ConversationView({ active, apps, locale, speakingId, speechBusyI
                 <div className="message-actions">
                   {message.durationMs !== undefined && <span className="message-duration">{t('chat.replyDuration', { seconds: formatReplyDuration(message.durationMs) })}</span>}
                   {message.usage && <span className="message-usage">{t('chat.cacheRate', {
-                    percent: message.usage.input > 0 ? Math.round(message.usage.cache / message.usage.input * 100) : 0,
+                    percent: message.usage.input > 0 ? Math.min(100, Math.round(message.usage.cache / message.usage.input * 100)) : 0,
                   })}</span>}
+                  {message.usage?.cost !== undefined && <span className="message-usage">{t('chat.cost', { cost: formatCny(message.usage.cost) })}</span>}
                   <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
                     onClick={() => onToggleSpeech(message.id, message.text)}>
                     {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}

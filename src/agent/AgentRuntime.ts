@@ -20,8 +20,8 @@ import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
-import { shakeToolResults } from './shake'
 import { capText, clampWebCount } from './toolOutput'
+import { modelCostCny, webRequestCostCny } from '../shared/pricing'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
@@ -56,6 +56,10 @@ export class AgentRuntime {
   private subagentRunning = false
   /** The App the running subagent works on; every App-scoped call it makes is its own. */
   private subagentApp: AppInfo | undefined
+  /** Last reported top-level prompt size; seeds threshold checks on the next user run. */
+  private lastContextTokens = 0
+  /** Usage object shared by the running main turn and its subagents for live/cost accounting. */
+  private activeTurnUsage: TokenUsage | undefined
 
   /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
   private readonly compacted = (archivedMessages: number): void => {
@@ -154,6 +158,9 @@ export class AgentRuntime {
     this.running = true
     let failed = false
     let failure: unknown
+    // Billed usage of this reply, summed over every model round and subagent request it took.
+    const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0, requests: 0, webRequests: 0, cost: 0 }
+    this.activeTurnUsage = turnUsage
     try {
       // Keep the visible request durable even when configuration or upload fails.
       this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } }))
@@ -181,8 +188,6 @@ export class AgentRuntime {
       // long round cannot lose the brief. The assistant's events are durable on their own; it saves
       // its derived snapshot once per finished run instead of rewriting it on every round.
       if (this.mode !== 'general') await this.saveContext()
-      // Billed usage of this reply, summed over every model round it took (tool calls included).
-      const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0 }
       const assistant = await this.runLoop(config, this.messages, () => this.tools(), '', async (newModels) => {
         if (newModels.length) {
           this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), models: newModels }))
@@ -193,7 +198,7 @@ export class AgentRuntime {
         id: crypto.randomUUID(), models: [assistant],
         ui: {
           role: 'assistant', text: assistant.content ?? 'Done',
-          usage: turnUsage.input || turnUsage.output ? turnUsage : undefined,
+          usage: turnUsage.input || turnUsage.output || turnUsage.requests ? turnUsage : undefined,
         },
       }))
     } catch (error) {
@@ -216,6 +221,10 @@ export class AgentRuntime {
           console.error('Could not save Kaiwu Craft model context', error)
         }
       }
+      if (turnUsage.input || turnUsage.output || turnUsage.requests || turnUsage.webRequests) {
+        this.hooks.onUsage?.({ ...turnUsage })
+      }
+      this.activeTurnUsage = undefined
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run. A stop aborts this run's controller; the next run
       // starts with a fresh one.
@@ -231,7 +240,8 @@ export class AgentRuntime {
    * is handled by the per-round compaction, not by a budget.
    */
   private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>, turnUsage?: TokenUsage): Promise<AssistantMessage> {
-    const usage: UsageState = { promptTokens: 0, completionTokens: 0, cacheHitTokens: 0, reported: false }
+    const subagent = this.subagentRunning
+    const usage: UsageState = { promptTokens: subagent ? 0 : this.lastContextTokens, completionTokens: 0, cacheHitTokens: 0, reported: false }
     const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
       ? config.compactionPercent
@@ -248,15 +258,8 @@ export class AgentRuntime {
     }
     // The Development App follows the run through its latest action and output.
     const record = (step: WorkStep) => this.hooks.onStep?.(step)
-    const subagent = this.subagentRunning
     for (;;) {
       if (this.abortRequested) throw new Error(STOP_MESSAGE)
-      // Local mechanical shake first: older bulky tool results become tiny markers, which can
-      // pull the context back under the compaction trigger without spending a model round.
-      const shaken = shakeToolResults(messages)
-      if (shaken.changed && usage.reported && usage.promptTokens > 0 && shaken.tokensBefore > 0) {
-        usage.promptTokens = Math.max(0, Math.round(usage.promptTokens * shaken.tokensAfter / shaken.tokensBefore))
-      }
       await compactIfNeeded(messages, usage, triggerTokens, false, this.mode === 'general', this.setStatus, this.compacted)
       // Reports wait until the previous round's tool results are complete, then join the context.
       this.flushExternalMessages()
@@ -266,19 +269,30 @@ export class AgentRuntime {
       const thinking = startStep(record, { kind: 'round', round, subagent })
       const roundTools = toolsForRound()
       let assistant: AssistantMessage
+      const roundStartedAt = Date.now()
       try {
         assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
       } finally {
         endStep(record, thinking)
       }
       if (usage.reported && turnUsage) {
+        if (!subagent) this.lastContextTokens = usage.promptTokens
         turnUsage.input += usage.promptTokens
         turnUsage.output += usage.completionTokens
         turnUsage.cache += usage.cacheHitTokens
-        // The final round's prompt is the context the next reply starts from.
-        turnUsage.context = usage.promptTokens
-        const breakdown = buildContextBreakdown(messages, roundTools, plan, usage.promptTokens)
-        if (breakdown) turnUsage.breakdown = breakdown
+        turnUsage.requests = (turnUsage.requests ?? 0) + 1
+        turnUsage.cost = (turnUsage.cost ?? 0) + modelCostCny({
+          promptTokens: usage.promptTokens,
+          cacheHitTokens: usage.cacheHitTokens,
+          completionTokens: usage.completionTokens,
+        }, roundStartedAt)
+        if (!subagent) {
+          // The final round's prompt is the context the next reply starts from.
+          turnUsage.context = usage.promptTokens
+          const breakdown = buildContextBreakdown(messages, roundTools, plan, usage.promptTokens)
+          if (breakdown) turnUsage.breakdown = breakdown
+        }
+        this.hooks.onUsage?.({ ...turnUsage })
       }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
@@ -296,6 +310,13 @@ export class AgentRuntime {
           const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
           args = toolArgs
           output = await this.executeTool(call.function.name, toolArgs, config)
+          if (call.function.name === 'web' && (toolArgs.action === 'search' || toolArgs.action === 'read')) {
+            if (turnUsage) {
+              turnUsage.webRequests = (turnUsage.webRequests ?? 0) + 1
+              turnUsage.cost = (turnUsage.cost ?? 0) + webRequestCostCny()
+              this.hooks.onUsage?.({ ...turnUsage })
+            }
+          }
           if (call.function.name === 'preview' && toolArgs.action === 'screenshot' && typeof output === 'string') {
             pendingScreenshot = await uploadImage(config, output)
             screenshotResult = true
@@ -338,7 +359,7 @@ export class AgentRuntime {
     this.subagentRunning = true
     this.subagentApp = app
     try {
-      const assistant = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
+      const assistant = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX, undefined, this.activeTurnUsage)
       return { ok: true, report: capText(assistant.content ?? 'Done', 2000) }
     } finally {
       this.subagentRunning = false

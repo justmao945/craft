@@ -6,7 +6,7 @@ import { memoryForModels } from '../agent/memory'
 import { assistantContextStore, appContextStore } from '../agent/contextStore'
 import type { ModelContextStore } from '../agent/contextStore'
 import { appStore, generalStore } from '../platform/native'
-import type { ChatMessage, AppInfo, AppWorkState, TodoItem, WorkStep } from '../shared/types'
+import type { ChatMessage, AppInfo, AppWorkState, TaskUsageRecord, TokenUsage, TodoItem, WorkStep } from '../shared/types'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, writeTodo } from '../agent/plan'
 import { beginTodoItems, settleTodoItems } from '../agent/planState'
 import type { Confirmation } from './confirmations'
@@ -16,6 +16,8 @@ export const NEW_APP_KEY = NEW_APP_PLAN_KEY
 
 /** The Development App keeps only the newest development steps. */
 const STEP_LIMIT = 400
+/** Usage records retained per App work session (newest last). */
+const TASK_RECORD_LIMIT = 30
 
 /** What a conversation needs from the registry that owns it. */
 export interface ConversationOwner {
@@ -59,6 +61,10 @@ export class Conversation {
   startedAt = 0
   /** The latest finished or failed App work report, durable across restarts. */
   lastReport = ''
+  /** Completed App task usage records, oldest first, durable across restarts. */
+  taskRecords: TaskUsageRecord[] = []
+  /** Live usage of the running App task, updated after each model round/tool fee. */
+  liveTaskUsage: TokenUsage | undefined
   busy = false
   /** The assistant chat's visible confirmation card; owned by the confirmation queue. */
   confirmation: Confirmation | undefined
@@ -88,6 +94,11 @@ export class Conversation {
     onDelta: (text) => this.stream(() => { this.liveText = text }, true),
     onReasoning: (text) => {
       if (!this.isGeneral) this.stream(() => { this.liveReasoning = text }, false)
+    },
+    onUsage: (usage) => {
+      if (this.isGeneral) return
+      this.liveTaskUsage = usage
+      this.emit()
     },
     onStep: (step) => {
       if (this.isGeneral) return
@@ -184,6 +195,7 @@ export class Conversation {
         this.outbox.push(...state.queue)
         this.recovering = Boolean(state.active)
         this.lastReport = state.report ?? ''
+        this.taskRecords = state.tasks ?? []
         if (state.active) void this.saveWork()
         this.emit()
         return
@@ -258,6 +270,7 @@ export class Conversation {
     this.busy = true
     this.stopRequested = false
     this.startedAt = Date.now()
+    this.liveTaskUsage = undefined
     this.emit()
     try {
       // The history is read before anything is appended, so a message sent the moment the
@@ -301,6 +314,23 @@ export class Conversation {
         if (last && (!failed || !this.stopRequested)) {
           this.lastReport = last.failed ? `Work session failed: ${last.text}` : last.text
         }
+        const usage = this.liveTaskUsage
+        if (usage && ((usage.input ?? 0) > 0 || (usage.output ?? 0) > 0 || (usage.requests ?? 0) > 0 || (usage.webRequests ?? 0) > 0)) {
+          const record: TaskUsageRecord = {
+            id: crypto.randomUUID(),
+            startedAt: this.startedAt,
+            finishedAt: Date.now(),
+            input: usage.input,
+            output: usage.output,
+            cache: usage.cache,
+            requests: usage.requests ?? 0,
+            webRequests: usage.webRequests ?? 0,
+            cost: usage.cost ?? 0,
+            failed: failed || undefined,
+          }
+          this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
+        }
+        this.liveTaskUsage = undefined
       }
       this.emit()
       // A deliberate Stop is not an asynchronous work report; real failures still reach the chat.
@@ -432,6 +462,7 @@ export class Conversation {
       queue: [...this.outbox],
       active: this.activeBrief,
       report: this.lastReport || undefined,
+      tasks: this.taskRecords.length ? this.taskRecords : undefined,
     }
     const key = this.key
     const operation = this.workWrites.then(() => appStore.saveWorkState(key, state))

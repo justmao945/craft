@@ -108,6 +108,12 @@ export interface TokenUsage {
   context?: number
   /** Estimated block composition of the turn's final prompt. */
   breakdown?: ContextBreakdown
+  /** Model requests billed in this turn, including subagent rounds. */
+  requests?: number
+  /** Direct Search/Fetch API requests billed separately from model tokens. */
+  webRequests?: number
+  /** Estimated cost in CNY at DeepSeek Flash list prices, including web API fees. */
+  cost?: number
 }
 
 export interface ChatMessage {
@@ -165,6 +171,20 @@ export interface SessionState {
   drafts: Record<string, string>
 }
 
+/** One finished App work task, kept for the Development task history. */
+export interface TaskUsageRecord {
+  id: string
+  startedAt: number
+  finishedAt: number
+  input: number
+  output: number
+  cache: number
+  requests: number
+  webRequests?: number
+  cost: number
+  failed?: boolean
+}
+
 /** Durable mailbox state of one App work session. */
 export interface AppWorkState {
   /** Briefs waiting behind the active run. */
@@ -173,4 +193,6 @@ export interface AppWorkState {
   active?: string
   /** The assistant-facing report of the latest finished or failed run. */
   report?: string
+  /** Recent completed task usage records, oldest first. */
+  tasks?: TaskUsageRecord[]
 }

@@ -11,6 +11,21 @@ export const DEFAULT_SHAKE = {
   minResultTokens: 80,
 } as const
 
+/** Shake rewrites an old prompt prefix, so only keep it instead of a digest compaction when it
+ * leaves real headroom below the trigger; otherwise the next few tool rounds would shake again
+ * and repeatedly invalidate the provider's prefix cache. */
+export const SHAKE_HEADROOM = 0.8
+
+/** Scale the previous provider prompt count by the estimated before/after shake ratio. */
+export function scaleUsageAfterShake(promptTokens: number, tokensBefore: number, tokensAfter: number): number {
+  if (!(promptTokens > 0) || !(tokensBefore > 0)) return Math.max(0, promptTokens)
+  return Math.max(0, Math.round(promptTokens * tokensAfter / tokensBefore))
+}
+
+export function shakeLeavesHeadroom(promptTokens: number, triggerTokens: number): boolean {
+  return promptTokens > 0 && triggerTokens > 0 && promptTokens <= Math.floor(triggerTokens * SHAKE_HEADROOM)
+}
+
 export interface ShakeOptions {
   /** Keep the newest estimated tokens of context intact. */
   protectTokens?: number

@@ -6,6 +6,21 @@ export interface DevelopmentTodo {
   status: 'pending' | 'in_progress' | 'completed'
 }
 
+export interface DevelopmentTaskUsage {
+  id?: string
+  startedAt: number
+  finishedAt?: number
+  input: number
+  output: number
+  cache: number
+  /** Cached prompt share as a 0-100 percentage. */
+  cacheRate: number
+  requests: number
+  webRequests?: number
+  /** Estimated CNY cost at DeepSeek Flash list prices. */
+  cost: number
+}
+
 export interface DevelopmentProject {
   id: string
   name: string
@@ -21,6 +36,10 @@ export interface DevelopmentProject {
   /** Latest model text stream (content or reasoning), already capped by the host; no tool history. */
   output: string
   todos: DevelopmentTodo[]
+  /** Latest or currently running task's cache/cost record. */
+  taskUsage?: DevelopmentTaskUsage
+  /** Recent task records, newest first (the running task first when present). */
+  taskHistory?: DevelopmentTaskUsage[]
 }
 
 export interface DevelopmentSnapshot {

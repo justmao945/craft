@@ -56,6 +56,8 @@ body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
 .dev-task-bar i { display: block; height: 100%; border-radius: inherit; background: var(--dev-accent); transition: width .25s ease; }
 .dev-task-bar i.complete { background: var(--dev-success); }
 .dev-task-todo { display: flex; gap: 7px; margin: 7px 0 0; color: var(--dev-muted); font-size: 11.5px; line-height: 1.4; }
+.dev-task-usage { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 7px; color: var(--dev-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dev-task-usage b { color: var(--dev-ink); font-weight: 600; }
 .dev-task-todo b { flex: 0 0 auto; color: var(--dev-muted); font-weight: 600; }
 .dev-task-todo.in_progress b { color: var(--dev-accent); }
 .dev-task-todo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,6 +89,13 @@ body { overflow: hidden; background: var(--dev-bg); color: var(--dev-ink); }
 .dev-todos li.in_progress .dev-todo-mark { border-color: var(--dev-accent); }
 .dev-todo-mark i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .dev-muted { margin: 0; color: var(--dev-muted); font-size: 12.5px; }
+.dev-usage-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.dev-usage-list li { padding: 10px 12px; border: 1px solid var(--dev-line); border-radius: 12px; background: var(--dev-card); }
+.dev-usage-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dev-usage-head span { color: var(--dev-muted); font-size: 12px; }
+.dev-usage-head strong { color: var(--dev-ink); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.dev-usage-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; color: var(--dev-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dev-usage-note { margin: 8px 2px 0; color: var(--dev-muted); font-size: 11px; }
 .dev-activity { margin-top: 22px; padding-top: 0; }
 .dev-activity-head { display: flex; align-items: center; gap: 10px; }
 .dev-action { min-width: 0; flex: 1; color: var(--dev-ink); font-size: 14px; font-weight: 600; line-height: 1.5; }

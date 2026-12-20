@@ -5,6 +5,7 @@ import { requestAssistant } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
 import { withNetworkRetry } from './network'
 import type { NetworkRetryHooks } from './network'
+import { scaleUsageAfterShake, shakeLeavesHeadroom, shakeToolResults } from './shake'
 
 const RECENT_CHAR_LIMIT = 20_000
 /** Minimum compactable size; smaller threshold passes reclaim too little and would churn digests. */
@@ -26,21 +27,47 @@ function isContextOverflow(error: unknown): boolean {
  */
 export async function requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, control: RequestControl, retry: NetworkRetryHooks, general: boolean, setStatus: (text: string) => void, plan?: string, onCompacted?: (archivedMessages: number) => void): Promise<AssistantMessage> {
   const request = () => withNetworkRetry(() => requestAssistant(config, messages, activeTools, usage, control, plan), retry)
+  const recover = async (): Promise<AssistantMessage | undefined> => {
+    // Overflow/length recovery is already paying a cold prefix rebuild; mechanical shake first
+    // keeps the useful recent context and avoids a full digest when it restores headroom.
+    if (localShake(messages, usage)) {
+      try {
+        const retried = await request()
+        if (usage.finishReason !== 'length') return retried
+      } catch (error) {
+        if (!isContextOverflow(error)) throw error
+      }
+    }
+    if (await compactIfNeeded(messages, usage, triggerTokens, true, general, setStatus, onCompacted)) return await request()
+    return undefined
+  }
   try {
     const assistant = await request()
     if (usage.finishReason !== 'length') return assistant
-    if (await compactIfNeeded(messages, usage, triggerTokens, true, general, setStatus, onCompacted)) return await request()
-    return assistant
+    return (await recover()) ?? assistant
   } catch (error) {
     if (!isContextOverflow(error)) throw error
-    if (!(await compactIfNeeded(messages, usage, triggerTokens, true, general, setStatus, onCompacted))) throw error
-    return await request()
+    const recovered = await recover()
+    if (recovered) return recovered
+    throw error
   }
+}
+
+/** Local shake is deliberately gated by threshold/recovery callers so normal warm rounds keep
+ *  the provider prefix cache intact. */
+function localShake(messages: ModelMessage[], usage: UsageState): boolean {
+  const shaken = shakeToolResults(messages)
+  if (!shaken.changed) return false
+  usage.promptTokens = scaleUsageAfterShake(usage.promptTokens, shaken.tokensBefore, shaken.tokensAfter)
+  return true
 }
 
 /** Shared assistant/App compaction; only the persistence and recall guarantees differ. */
 export async function compactIfNeeded(messages: ModelMessage[], usage: UsageState, triggerTokens: number, force: boolean, general: boolean, setStatus: (text: string) => void, onCompacted?: (archivedMessages: number) => void): Promise<boolean> {
   if (!force && usage.promptTokens < triggerTokens) return false
+  if (!force && localShake(messages, usage) && shakeLeavesHeadroom(usage.promptTokens, triggerTokens)) {
+    return true
+  }
   const cut = findCompactionCut(messages, RECENT_CHAR_LIMIT)
   const earlier = messages.slice(1, cut)
   if (!earlier.length) return false
