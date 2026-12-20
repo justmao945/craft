@@ -18,6 +18,8 @@ export const NEW_APP_KEY = NEW_APP_PLAN_KEY
 const STEP_LIMIT = 400
 /** Usage records retained per App work session (newest last). */
 const TASK_RECORD_LIMIT = 30
+/** Per-task model round timestamps retained for diagnostics. */
+const TASK_ROUND_LIMIT = 500
 
 /** What a conversation needs from the registry that owns it. */
 export interface ConversationOwner {
@@ -65,6 +67,8 @@ export class Conversation {
   taskRecords: TaskUsageRecord[] = []
   /** Live usage of the running App task, updated after each model round/tool fee. */
   liveTaskUsage: TokenUsage | undefined
+  /** Model request start timestamps of the running App task. */
+  liveRoundTimes: number[] = []
   busy = false
   /** The assistant chat's visible confirmation card; owned by the confirmation queue. */
   confirmation: Confirmation | undefined
@@ -95,11 +99,16 @@ export class Conversation {
     onReasoning: (text) => {
       if (!this.isGeneral) this.stream(() => { this.liveReasoning = text }, false)
     },
-    onUsage: (usage) => {
-      if (this.isGeneral) return
-      this.liveTaskUsage = usage
-      this.emit()
-    },
+  onUsage: (usage) => {
+    if (this.isGeneral) return
+    this.liveTaskUsage = usage
+    this.emit()
+  },
+  onModelRound: (at) => {
+    if (this.isGeneral) return
+    this.liveRoundTimes.push(at)
+    if (this.liveRoundTimes.length > TASK_ROUND_LIMIT) this.liveRoundTimes.shift()
+  },
     onStep: (step) => {
       if (this.isGeneral) return
       // A round takes the reasoning streamed while it ran; a remark takes over from the text
@@ -271,6 +280,7 @@ export class Conversation {
     this.stopRequested = false
     this.startedAt = Date.now()
     this.liveTaskUsage = undefined
+    this.liveRoundTimes = []
     this.emit()
     try {
       // The history is read before anything is appended, so a message sent the moment the
@@ -327,10 +337,12 @@ export class Conversation {
             webRequests: usage.webRequests ?? 0,
             cost: usage.cost ?? 0,
             failed: failed || undefined,
+            rounds: this.liveRoundTimes.length ? [...this.liveRoundTimes] : undefined,
           }
           this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
         }
         this.liveTaskUsage = undefined
+        this.liveRoundTimes = []
       }
       this.emit()
       // A deliberate Stop is not an asynchronous work report; real failures still reach the chat.

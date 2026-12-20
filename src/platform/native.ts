@@ -138,6 +138,8 @@ export interface CraftPreviewPlugin {
   click(options: { appId: string; testId?: string; text?: string; x?: number; y?: number }): Promise<{ ok: boolean }>
   input(options: { appId: string; testId?: string; label?: string; value: string }): Promise<{ ok: boolean }>
   logs(options: { appId: string }): Promise<{ logs: string[] }>
+  /** Native main-thread delay so a batched UI action can render before the next probe. */
+  settle(options: { ms: number }): Promise<void>
 }
 
 /** The page's half of the launch handshake: `ready` releases the native launch splash over the restored chat. */
@@ -335,10 +337,13 @@ export const appStore = {
           output: raw.output as number,
           cache: raw.cache as number,
           requests: raw.requests as number,
-          webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
-          cost: raw.cost as number,
-          failed: raw.failed === true ? true : undefined,
-        }]
+    webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
+    cost: raw.cost as number,
+    failed: raw.failed === true ? true : undefined,
+    rounds: Array.isArray(raw.rounds)
+      ? raw.rounds.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      : undefined,
+  }]
       }) : []
       return {
         queue,
@@ -461,5 +466,8 @@ export const preview = {
   },
   async logs(appId: string): Promise<string[]> {
     return (await bridge.preview.logs({ appId })).logs
+  },
+  async settle(ms: number): Promise<void> {
+    await bridge.preview.settle({ ms })
   },
 }

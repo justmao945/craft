@@ -63,10 +63,16 @@ const buildDefinition = {
 }
 const previewDefinition = {
   name: 'preview',
-  description: 'Verify the current real off-screen preview. inspect: compact semantic UI tree of visible/labelled elements (capped). screenshot: actual rendered screen. click: control by testId or visible text. input: enter value by testId or label. logs: recent capped console/runtime errors.',
+  description: 'Verify the current real off-screen preview. inspect: compact semantic UI tree of visible/labelled elements (capped). screenshot: actual rendered screen. click: control by testId or visible text. input: enter value by testId or label. logs: recent capped console/runtime errors. sequence: run several click/input steps in order, wait briefly, then capture one screenshot by default; prefer it for a whole interaction flow instead of separate click/screenshot rounds. click/input accept screenshot=true to capture right after that action.',
   parameters: { type: 'object', properties: {
-    action: actions(['inspect', 'screenshot', 'click', 'input', 'logs'], 'Preview operation'),
+    action: actions(['inspect', 'screenshot', 'click', 'input', 'logs', 'sequence'], 'Preview operation'),
     testId: { type: 'string' }, text: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
+    steps: { type: 'array', maxItems: 12, items: { type: 'object', properties: {
+      action: actions(['click', 'input'], 'Step operation'),
+      testId: { type: 'string' }, text: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
+    }, required: ['action'] } },
+    screenshot: { type: 'boolean', description: 'Capture a screenshot after the action/sequence (default true for sequence, false for click/input unless true)' },
+    waitMs: { type: 'integer', minimum: 0, maximum: 2000, description: 'Settle delay before the screenshot; default 100-120ms' },
   }, required: ['action'] },
 }
 

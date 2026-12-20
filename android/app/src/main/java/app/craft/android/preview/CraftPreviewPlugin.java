@@ -3,6 +3,8 @@ package app.craft.android.preview;
 import app.craft.android.MainActivity;
 import app.craft.android.store.CraftStore;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.WebView;
 
 import com.getcapacitor.JSArray;
@@ -413,6 +415,13 @@ public class CraftPreviewPlugin extends Plugin {
             return;
         }
         dispatchAction(call, scriptWithArgs(INPUT_BODY, args));
+    }
+
+    /** Main-thread delay used between batched preview actions and before the final screenshot. */
+    @PluginMethod
+    public void settle(PluginCall call) {
+        int ms = Math.max(0, Math.min(call.getInt("ms", 100), 2000));
+        new Handler(Looper.getMainLooper()).postDelayed(() -> call.resolve(), ms);
     }
 
     @PluginMethod

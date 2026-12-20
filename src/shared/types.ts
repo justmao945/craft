@@ -183,6 +183,8 @@ export interface TaskUsageRecord {
   webRequests?: number
   cost: number
   failed?: boolean
+  /** Start times (epoch ms) of the model requests made during this task. */
+  rounds?: number[]
 }
 
 /** Durable mailbox state of one App work session. */

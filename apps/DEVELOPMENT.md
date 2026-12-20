@@ -13,7 +13,9 @@ do not try to read host implementation files.
 - Available package imports: `react`, `react-dom/client`, `react/jsx-runtime`, `@craft/sdk`, and
   relative local modules. No other dependencies, network calls, external fonts or remote assets.
 - Use the `file` tools for workspace changes, `build` to compile, and `preview` to inspect and test
-  the real rendered App. Never substitute printed source for actual file edits.
+  the real rendered App. Prefer one `preview` `sequence` call (click/input steps plus its final
+  screenshot) for an interaction flow instead of separate click and screenshot rounds. Never
+  substitute printed source for actual file edits.
 
 ## App icon
 

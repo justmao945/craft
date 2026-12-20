@@ -247,7 +247,7 @@ export class AgentRuntime {
       ? config.compactionPercent
       : COMPACTION_PERCENT
     const triggerTokens = Math.floor(contextWindow * percent / 100)
-    let pendingScreenshot: ContentPart | undefined
+    const pendingScreenshots: ContentPart[] = []
     let round = 0
     // A subagent's partial report is not chat content; only the main conversation streams deltas.
     const control: RequestControl = {
@@ -270,6 +270,7 @@ export class AgentRuntime {
       const roundTools = toolsForRound()
       let assistant: AssistantMessage
       const roundStartedAt = Date.now()
+      this.hooks.onModelRound?.(roundStartedAt)
       try {
         assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
       } finally {
@@ -303,7 +304,6 @@ export class AgentRuntime {
         this.setStatus(`${statusPrefix}${call.function.name}`)
         const tool = startStep(record, { kind: 'tool', name: call.function.name, subagent })
         let output: unknown
-        let screenshotResult = false
         // A call whose arguments failed to parse leaves the Development App without details.
         let args: ToolArguments | undefined
         try {
@@ -317,16 +317,26 @@ export class AgentRuntime {
               this.hooks.onUsage?.({ ...turnUsage })
             }
           }
-          if (call.function.name === 'preview' && toolArgs.action === 'screenshot' && typeof output === 'string') {
-            pendingScreenshot = await uploadImage(config, output)
-            screenshotResult = true
+          if (call.function.name === 'preview') {
+            let image = typeof output === 'string' && toolArgs.action === 'screenshot' ? output : undefined
+            if (!image && output && typeof output === 'object' && !Array.isArray(output)
+              && 'screenshot' in output && typeof output.screenshot === 'string') {
+              image = output.screenshot
+            }
+            if (image) {
+              const extras = output && typeof output === 'object' && !Array.isArray(output)
+                ? Object.fromEntries(Object.entries(output).filter(([key]) => key !== 'screenshot'))
+                : {}
+              pendingScreenshots.push(await uploadImage(config, image))
+              output = { ...extras, ok: true, note: 'Screenshot follows' }
+            }
           }
         } catch (error) {
           output = { ok: false, error: error instanceof Error ? error.message : String(error) }
         }
         // The screenshot itself goes to the model as an image; the tool message and the progress
         // page share the note that it follows.
-        const reported = screenshotResult ? { ok: true, note: 'Screenshot follows' } : output
+        const reported = output
         endStep(record, tool, args, reported)
         const toolMessage: ModelMessage = {
           role: 'tool', tool_call_id: call.id,
@@ -335,17 +345,22 @@ export class AgentRuntime {
         messages.push(toolMessage)
         newModels.push(toolMessage)
       }
-      if (pendingScreenshot) {
+      if (pendingScreenshots.length) {
         const message: ModelMessage = {
           role: 'user',
           content: [
-            { type: 'text', text: 'Latest real Kaiwu Craft preview screenshot. Use it to verify layout, then continue testing.' },
-            pendingScreenshot,
+            {
+              type: 'text',
+              text: pendingScreenshots.length === 1
+                ? 'Latest real Kaiwu Craft preview screenshot. Use it to verify layout, then continue testing.'
+                : 'Latest real Kaiwu Craft preview screenshots. Use them to verify layout, then continue testing.',
+            },
+            ...pendingScreenshots,
           ],
         }
         messages.push(message)
         newModels.push(message)
-        pendingScreenshot = undefined
+        pendingScreenshots.length = 0
       }
       await afterRound?.(newModels)
     }

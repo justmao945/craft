@@ -11,6 +11,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -40,6 +41,7 @@ public class AgentService extends Service {
     /** The running service, used to release its notification and wake lock when work ends. */
     private static volatile AgentService active;
     private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
 
     /** Creates both channels: the silent working one and the result one the plugin posts after release. */
     static void createChannels(Context context) {
@@ -55,6 +57,7 @@ public class AgentService extends Service {
         ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE);
         NotificationManagerCompat.from(service).cancel(WORKING_NOTIFICATION);
         if (service.wakeLock != null && service.wakeLock.isHeld()) service.wakeLock.release();
+        if (service.wifiLock != null && service.wifiLock.isHeld()) service.wifiLock.release();
     }
 
     @Override
@@ -63,6 +66,7 @@ public class AgentService extends Service {
         createChannels(this);
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
@@ -82,6 +86,14 @@ public class AgentService extends Service {
             wakeLock.setReferenceCounted(false);
         }
         if (!wakeLock.isHeld()) wakeLock.acquire();
+        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi != null) {
+            if (wifiLock == null) {
+                wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Craft:agent-wifi");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        }
         return START_NOT_STICKY;
     }
 
@@ -96,6 +108,7 @@ public class AgentService extends Service {
         if (active == this) active = null;
         NotificationManagerCompat.from(this).cancel(WORKING_NOTIFICATION);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         super.onDestroy();
     }
 
