@@ -386,7 +386,7 @@ export class AgentRuntime {
             throw new Error('Unknown memory action')
         }
       case 'schedule':
-        if (this.mode !== 'general') throw new Error('Scheduled tasks belong only to the assistant')
+        if (this.mode !== 'general') throw new Error('Tasks belong only to the assistant')
         return executeScheduleTool(args)
       case 'device':
         if (this.mode !== 'general') throw new Error('The phone belongs only to the assistant')
@@ -398,7 +398,7 @@ export class AgentRuntime {
         if (!this.lastBuild || this.lastBuild.appId !== app.id) throw new Error(`Build ${app.name} before publishing it`)
         if (!await this.hooks.confirm(`Publish ${app.name}?`, 'publish')) return { ok: false, error: 'User did not approve publishing' }
         const snapshot = await appStore.createSnapshot(app.id, stringArgument(args, 'message'))
-        await appStore.saveBuild(app.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false)
+        await appStore.saveBuild(app.id, snapshot.id, this.lastBuild.artifact.js, this.lastBuild.artifact.css, false, this.lastBuild.artifact.icon)
         const published = await appStore.publish(app.id, snapshot.id)
         await this.hooks.onAppsChanged()
         return { ok: true, app: published, snapshot }
@@ -454,8 +454,8 @@ export class AgentRuntime {
     this.setStatus(`Compiling ${workspace.app.name}`)
     const result = await compileProject(workspace.files)
     if (result.diagnostics.length || !result.js) return { ok: false, diagnostics: result.diagnostics }
-    const buildId = await appStore.saveBuild(app.id, undefined, result.js, result.css, true)
-    this.lastBuild = { appId: app.id, artifact: { buildId, js: result.js, css: result.css } }
+    const buildId = await appStore.saveBuild(app.id, undefined, result.js, result.css, true, result.icon)
+    this.lastBuild = { appId: app.id, artifact: { buildId, js: result.js, css: result.css, icon: result.icon } }
     // The first draft build turns the App into "unpublished changes" in the lists.
     await this.hooks.onAppsChanged()
     await preview.openDraft(app.id, workspace.app.name, true)

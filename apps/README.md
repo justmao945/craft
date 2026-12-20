@@ -11,12 +11,13 @@ Paths below are relative to this `apps/` directory:
 ```
 <id>/app.json           preinstalled identity, localized name and entry
 <id>/main.tsx           App entry and runtime sources
+<id>/icon.svg           optional purpose-drawn icon declared by app.json
 craft-sdk.d.ts          the @craft/sdk API available to Apps
 DEVELOPMENT.md          mini-App guide automatically injected into development runs
 ```
 
 Preinstalled Apps consume host capabilities through `@craft/sdk`; Settings and Development are
-manifest-gated, while Scheduled tasks uses a read-only bridge restricted to its App id. Preinstalled
+manifest-gated, while Tasks uses a read-only bridge restricted to its App id. Preinstalled
 Apps have no workspace and cannot be uninstalled; Apps created by the coding agent still have
 workspaces, drafts and release snapshots under `Documents/Craft/apps/<id>/`.
 

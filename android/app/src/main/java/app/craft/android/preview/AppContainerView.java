@@ -22,6 +22,8 @@ import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,7 +55,7 @@ public final class AppContainerView extends FrameLayout {
     private Runnable onRevealed;
     private final Runnable loadingReveal = this::revealLoading;
 
-    public AppContainerView(Context context, String appId, String title, Runnable onExit) {
+    public AppContainerView(Context context, String appId, String title, JSONObject icon, Runnable onExit) {
         super(context);
         this.appId = appId == null ? "" : appId;
         // Nothing shows until the App has painted, or has taken too long to: the chat beneath never blinks.
@@ -75,10 +77,12 @@ public final class AppContainerView extends FrameLayout {
         loadingLayer.setClickable(true);
         loadingLayer.setContentDescription(context.getString(R.string.app_loading));
         insetHost.addView(loadingLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        AppMark loadingMark = new AppMark(context, this.appId, title, 56);
+        AppMark loadingMark = new AppMark(context, this.appId, title, 56, icon);
         loadingLayer.addView(loadingMark.tile, new LinearLayout.LayoutParams(dp(56), dp(56)));
         ProgressBar loadingSpinner = new ProgressBar(context, null, android.R.attr.progressBarStyleSmall);
-        loadingSpinner.getIndeterminateDrawable().mutate().setTint(ContextCompat.getColor(context, toneDeep(this.appId)));
+        int spinnerTint = loadingMark.customBackground != 0
+                ? loadingMark.customBackground : ContextCompat.getColor(context, toneDeep(this.appId));
+        loadingSpinner.getIndeterminateDrawable().mutate().setTint(spinnerTint);
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(22), dp(22));
         spinnerParams.gravity = Gravity.CENTER_HORIZONTAL;
         spinnerParams.topMargin = dp(16);
@@ -153,7 +157,7 @@ public final class AppContainerView extends FrameLayout {
         menuPanel.addView(menuHeader, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        menuMark = new AppMark(context, this.appId, title, 46);
+        menuMark = new AppMark(context, this.appId, title, 46, icon);
         menuMark.tile.setContentDescription(null);
         menuHeader.addView(menuMark.tile, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
@@ -324,13 +328,14 @@ public final class AppContainerView extends FrameLayout {
     }
 
     /** One App tile, the page's AppBadge in native form: the same tone and geometric glyph as the
-     *  web component for built-in Apps, or the initial for other Apps. */
+     *  web component for built-in Apps, the App's custom icon when valid, or the initial otherwise. */
     private static final class AppMark {
         final FrameLayout tile;
         final ImageView icon;
         final TextView initial;
+        final int customBackground;
 
-        AppMark(Context context, String appId, String title, int sizeDp) {
+        AppMark(Context context, String appId, String title, int sizeDp, JSONObject customIcon) {
             float density = context.getResources().getDisplayMetrics().density;
             tile = new FrameLayout(context);
             icon = new ImageView(context);
@@ -344,19 +349,33 @@ public final class AppContainerView extends FrameLayout {
             String trimmed = title == null ? "" : title.trim();
             initial.setText(trimmed.isEmpty() ? "?" : trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)));
             int iconResource = builtInIcon(appId);
-            if (iconResource != 0) {
+            AppIconDrawable custom = iconResource == 0 && customIcon != null
+                    ? AppIconDrawable.create(customIcon) : null;
+            customBackground = custom == null ? 0 : custom.backgroundColor;
+            int glyphSize = Math.round(sizeDp * density);
+            if (custom != null) {
+                icon.setImageDrawable(custom);
+                tile.addView(icon, new FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER));
+            } else if (iconResource != 0) {
                 icon.setImageResource(iconResource);
-                int glyphSize = Math.round(sizeDp * density);
                 tile.addView(icon, new FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER));
             } else {
                 tile.addView(initial, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             }
-            GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
-                    ContextCompat.getColor(context, toneLight(appId)),
-                    ContextCompat.getColor(context, toneDeep(appId))});
-            background.setCornerRadius(sizeDp * 0.27f * density);
-            tile.setBackground(background);
+            if (custom != null) {
+                GradientDrawable background = new GradientDrawable();
+                background.setColor(custom.backgroundColor);
+                background.setCornerRadius(sizeDp * 0.27f * density);
+                tile.setBackground(background);
+                tile.setClipToOutline(true);
+            } else {
+                GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                        ContextCompat.getColor(context, toneLight(appId)),
+                        ContextCompat.getColor(context, toneDeep(appId))});
+                background.setCornerRadius(sizeDp * 0.27f * density);
+                tile.setBackground(background);
+            }
         }
     }
 

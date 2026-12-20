@@ -203,9 +203,10 @@ public final class AppBridge {
             return;
         }
         String snapshotId = call.getString("snapshotId");
+        String icon = call.getString("icon");
         boolean draft = call.getBoolean("draft", Boolean.FALSE);
         try {
-            String buildId = store.saveBuild(appId, snapshotId, js, css, draft);
+            String buildId = store.saveBuild(appId, snapshotId, js, css, draft, icon);
             JSObject ret = new JSObject();
             ret.put("buildId", buildId);
             call.resolve(ret);

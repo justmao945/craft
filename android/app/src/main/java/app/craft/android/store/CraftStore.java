@@ -31,7 +31,7 @@ import java.util.List;
  *   Documents/Craft/apps/<appId>/                    an App's plain-file workspace, flat (entry main.tsx)
  *   Documents/Craft/<appId>/context.jsonl            App development model context (JSONL)
  *   Documents/Craft/<appId>/snapshots/<id>/          { meta.json, files/** } a plain copy of the workspace
- *   Documents/Craft/<appId>/builds/<id>/{app.js,app.css}  immutable builds
+ *   Documents/Craft/<appId>/builds/<id>/{app.js,app.css,icon.json?}  immutable builds
  *   Documents/Craft/<appId>/draft.json               { buildId }
  *   Documents/Craft/<appId>/release.json             { buildId }
  *   Documents/Craft/.general/workspace/**             persistent general drafts and files
@@ -78,6 +78,7 @@ public class CraftStore {
     static final String META_FILE = "meta.json";
     static final String BUILD_JS = "app.js";
     static final String BUILD_CSS = "app.css";
+    static final String BUILD_ICON = "icon.json";
 
     /** App ids are generated slugs; anything else is rejected. */
     public static final String APP_ID_PATTERN = "[a-z0-9]+(-[a-z0-9]+)*";
@@ -97,9 +98,11 @@ public class CraftStore {
         public final boolean hasWorkspace;
         /** Built-in system App: movable and runnable like any App, but never uninstallable. */
         public final boolean system;
+        /** The release (or unreleased draft) build's custom icon contract; nullable. */
+        public final JSONObject icon;
 
         AppInfo(String id, String name, String releaseSnapshotId, long createdAt, long publishedAt, long updatedAt,
-                boolean hasDraft, boolean hasWorkspace, boolean system) {
+                boolean hasDraft, boolean hasWorkspace, boolean system, JSONObject icon) {
             this.id = id;
             this.name = name;
             this.releaseSnapshotId = releaseSnapshotId;
@@ -109,6 +112,7 @@ public class CraftStore {
             this.hasDraft = hasDraft;
             this.hasWorkspace = hasWorkspace;
             this.system = system;
+            this.icon = icon;
         }
     }
 
@@ -130,11 +134,14 @@ public class CraftStore {
         public final String buildId;
         public final String js;
         public final String css;
+        /** Parsed icon.json contract; null for old or invalid icons. */
+        public final JSONObject icon;
 
-        public Build(String buildId, String js, String css) {
+        public Build(String buildId, String js, String css, JSONObject icon) {
             this.buildId = buildId;
             this.js = js;
             this.css = css;
+            this.icon = icon;
         }
     }
 
@@ -365,14 +372,19 @@ public class CraftStore {
 
     // --------------------------------------------------------------- builds
 
-    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft)
+    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft, String icon)
             throws IOException, JSONException {
-        return artifacts.saveBuild(appId, snapshotId, js, css, draft);
+        return artifacts.saveBuild(appId, snapshotId, js, css, draft, icon);
     }
 
     /** draft/release build; rejects clearly when the pointer is missing. */
     public Build getBuildFor(String appId, String environment) throws IOException, JSONException {
         return artifacts.getBuildFor(appId, environment);
+    }
+
+    /** Requested environment's build icon, or null when absent/invalid; null for system Apps. */
+    public JSONObject getBuildIconFor(String appId, String environment) throws IOException {
+        return artifacts.getBuildIconFor(appId, environment);
     }
 
     /** Publishes a snapshot: requires a stored build, updates the release pointer. */

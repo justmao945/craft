@@ -8,12 +8,16 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Workspace snapshots (plain file copies), immutable builds, draft/release pointers, publish and rollback. */
 final class AppArtifacts {
+    private static final Pattern HEX_COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
+
     private final CraftStore store;
 
     AppArtifacts(CraftStore store) {
@@ -103,11 +107,11 @@ final class AppArtifacts {
     }
 
     /**
-     * Stores an immutable build under builds/<buildId>. When {@code draft} is true the draft
-     * pointer is updated. When {@code snapshotId} is given, the build id is attached to that
-     * snapshot's metadata.
+     * Stores an immutable build under builds/<buildId>, including an optional icon.json. When
+     * {@code draft} is true the draft pointer is updated. When {@code snapshotId} is given, the
+     * build id is attached to that snapshot's metadata.
      */
-    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft)
+    public String saveBuild(String appId, String snapshotId, String js, String css, boolean draft, String icon)
             throws IOException, JSONException {
         store.registry.requireApp(appId);
         String buildId = UUID.randomUUID().toString();
@@ -117,6 +121,9 @@ final class AppArtifacts {
         }
         StoreIo.atomicWriteString(new File(buildDir, CraftStore.BUILD_JS), js == null ? "" : js);
         StoreIo.atomicWriteString(new File(buildDir, CraftStore.BUILD_CSS), css == null ? "" : css);
+        if (icon != null && !icon.trim().isEmpty()) {
+            StoreIo.atomicWriteString(new File(buildDir, CraftStore.BUILD_ICON), icon);
+        }
 
         if (draft) {
             JSONObject pointer = new JSONObject();
@@ -143,7 +150,100 @@ final class AppArtifacts {
         if (!jsFile.isFile() || !cssFile.isFile()) {
             throw new IllegalArgumentException("CraftStore.Build is incomplete: " + buildId);
         }
-        return new CraftStore.Build(buildId, StoreIo.readString(jsFile), StoreIo.readString(cssFile));
+        return new CraftStore.Build(buildId, StoreIo.readString(jsFile), StoreIo.readString(cssFile),
+                readBuildIcon(buildDir));
+    }
+
+    /** Resolves a build id's icon.json, failing closed to null on any bad data. */
+    JSONObject iconForBuild(String appId, String buildId) {
+        if (buildId == null || !buildId.matches(CraftStore.SAFE_SEGMENT_PATTERN)) return null;
+        return readBuildIcon(new File(buildsDir(appId), buildId));
+    }
+
+    /** The requested environment's build icon; system Apps and missing/bad icons yield null. */
+    JSONObject getBuildIconFor(String appId, String environment) throws IOException {
+        CraftStore.AppInfo app = store.registry.requireApp(appId);
+        if (app.system) return null;
+        String env = environment == null ? "" : environment;
+        if (!"draft".equals(env) && !"release".equals(env)) {
+            throw new IllegalArgumentException("Unknown environment: " + env);
+        }
+        return iconForBuild(appId, pointerBuildId(appId, env));
+    }
+
+    private static JSONObject readBuildIcon(File buildDir) {
+        File iconFile = new File(buildDir, CraftStore.BUILD_ICON);
+        if (!iconFile.isFile()) return null;
+        try {
+            JSONObject icon = new JSONObject(StoreIo.readString(iconFile));
+            Object svg = icon.opt("svg");
+            if (!(svg instanceof String) || ((String) svg).trim().isEmpty()) return null;
+            if (!isColor(icon.opt("background"), false)) return null;
+            Object viewBoxValue = icon.opt("viewBox");
+            if (!(viewBoxValue instanceof JSONArray)) return null;
+            JSONArray viewBox = (JSONArray) viewBoxValue;
+            if (viewBox.length() != 4) return null;
+            Double[] box = new Double[4];
+            for (int i = 0; i < 4; i++) {
+                box[i] = finiteNumber(viewBox.opt(i));
+                if (box[i] == null) return null;
+            }
+            if (box[2] <= 0d || box[3] <= 0d) return null;
+            Object pathsValue = icon.opt("paths");
+            if (!(pathsValue instanceof JSONArray)) return null;
+            JSONArray paths = (JSONArray) pathsValue;
+            if (paths.length() == 0) return null;
+            for (int i = 0; i < paths.length(); i++) {
+                if (!validIconPath(paths.optJSONObject(i))) return null;
+            }
+            return icon;
+        } catch (IOException | JSONException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static boolean validIconPath(JSONObject path) {
+        if (path == null) return false;
+        Object data = path.opt("data");
+        if (!(data instanceof String) || ((String) data).trim().isEmpty()) return false;
+        if (path.has("fill") && !isColor(path.opt("fill"), true)) return false;
+        if (path.has("stroke") && !isColor(path.opt("stroke"), true)) return false;
+        if (path.has("strokeWidth")) {
+            Double strokeWidth = finiteNumber(path.opt("strokeWidth"));
+            if (strokeWidth == null || strokeWidth < 0d) return false;
+        }
+        if (path.has("lineCap") && !isOneOf(path.opt("lineCap"), "butt", "round", "square")) return false;
+        if (path.has("lineJoin") && !isOneOf(path.opt("lineJoin"), "miter", "round", "bevel")) return false;
+        if (path.has("fillRule") && !isOneOf(path.opt("fillRule"), "nonzero", "evenodd")) return false;
+        return validOpacity(path, "opacity") && validOpacity(path, "fillOpacity") && validOpacity(path, "strokeOpacity");
+    }
+
+    private static boolean validOpacity(JSONObject path, String key) {
+        if (!path.has(key)) return true;
+        Double value = finiteNumber(path.opt(key));
+        return value != null && value >= 0d && value <= 1d;
+    }
+
+    private static boolean isOneOf(Object value, String... allowed) {
+        if (!(value instanceof String)) return false;
+        for (String candidate : allowed) {
+            if (candidate.equals(value)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isColor(Object value, boolean allowNone) {
+        if (!(value instanceof String)) return false;
+        String text = (String) value;
+        if (allowNone && "none".equals(text)) return true;
+        return HEX_COLOR.matcher(text).matches();
+    }
+
+    private static Double finiteNumber(Object value) {
+        if (!(value instanceof Number)) return null;
+        double number = ((Number) value).doubleValue();
+        if (Double.isNaN(number) || Double.isInfinite(number)) return null;
+        return number;
     }
 
     public CraftStore.Build getBuildFor(String appId, String environment) throws IOException, JSONException {

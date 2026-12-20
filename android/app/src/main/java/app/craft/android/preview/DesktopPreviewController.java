@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
+import org.json.JSONObject;
+
 /** Hosts the isolated native renderer that shows an App over the chat WebView, with the floating
  *  More/Exit capsule, bottom identity sheet and first-frame loading layer. Back closes the page;
  *  the App gets the chance to consume it on an inner page first. */
@@ -47,7 +49,13 @@ public final class DesktopPreviewController {
         destroyCurrent();
         chatHealth.cancel();
         String appTitle = title == null || title.trim().isEmpty() ? "Kaiwu Preview" : title.trim();
-        AppContainerView container = new AppContainerView(activity, appId, appTitle, this::handleBack);
+        JSONObject icon = null;
+        try {
+            icon = store.getBuildIconFor(appId, environment);
+        } catch (Exception ignored) {
+            // A bad or missing icon must never stop the App from opening.
+        }
+        AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, this::handleBack);
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
-import type { AgentConfig, ChatMessage, AppInfo, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
+import type { AgentConfig, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
 
 /** What decides whether a task fires on time and is seen. */
@@ -76,7 +76,7 @@ export interface CraftStorePlugin {
   writeFile(options: { appId: string; path: string; content: string }): Promise<{ ok: boolean }>
   createSnapshot(options: { appId: string; message: string }): Promise<{ snapshot: Snapshot }>
   listSnapshots(options: { appId: string }): Promise<{ snapshots: Snapshot[] }>
-  saveBuild(options: { appId: string; snapshotId?: string; js: string; css: string; draft: boolean }): Promise<{ buildId: string }>
+  saveBuild(options: { appId: string; snapshotId?: string; js: string; css: string; draft: boolean; icon?: string }): Promise<{ buildId: string }>
   publish(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo }>
   rollback(options: { appId: string; snapshotId: string }): Promise<{ app: AppInfo; snapshot: Snapshot }>
   appendConversationEvent(options: ConversationEventInput): Promise<{ seq: number }>
@@ -292,8 +292,8 @@ export const appStore = {
     return (await bridge.store.listSnapshots({ appId })).snapshots
   },
 
-  async saveBuild(appId: string, snapshotId: string | undefined, js: string, css: string, draft: boolean): Promise<string> {
-    return (await bridge.store.saveBuild({ appId, snapshotId, js, css, draft })).buildId
+  async saveBuild(appId: string, snapshotId: string | undefined, js: string, css: string, draft: boolean, icon?: CompiledAppIcon): Promise<string> {
+    return (await bridge.store.saveBuild({ appId, snapshotId, js, css, draft, icon: icon ? JSON.stringify(icon) : undefined })).buildId
   },
 
   async publish(appId: string, snapshotId: string): Promise<AppInfo> {

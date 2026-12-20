@@ -29,7 +29,7 @@ public final class AppRegistry {
         boolean zh = Locale.getDefault().getLanguage().startsWith("zh");
         String id = manifest.optString("id");
         String name = names == null ? id : names.optString(zh ? "zh" : "en", id);
-        return new CraftStore.AppInfo(id, name, CraftStore.SYSTEM_RELEASE, 0L, 0L, 0L, false, false, true);
+        return new CraftStore.AppInfo(id, name, CraftStore.SYSTEM_RELEASE, 0L, 0L, 0L, false, false, true, null);
     }
 
     private static JSONObject findManifest(JSONArray manifests, String id) {
@@ -183,11 +183,17 @@ public final class AppRegistry {
                 ? entry.optString("releaseSnapshotId")
                 : null;
         String id = entry.optString("id");
+        String releaseBuild = store.artifacts.pointerBuildId(id, "release");
         String draftBuild = store.artifacts.pointerBuildId(id, "draft");
-        boolean hasDraft = draftBuild != null && !draftBuild.equals(store.artifacts.pointerBuildId(id, "release"));
+        boolean hasDraft = draftBuild != null && !draftBuild.equals(releaseBuild);
+        boolean system = entry.optBoolean("system", false);
+        // Released Apps use the release build's icon; an unreleased App uses its draft build.
+        // The live workspace is never consulted.
+        JSONObject icon = system ? null
+                : store.artifacts.iconForBuild(id, releaseSnapshotId != null ? releaseBuild : draftBuild);
         return new CraftStore.AppInfo(id, entry.optString("name"), releaseSnapshotId, entry.optLong("createdAt"),
                 entry.optLong("publishedAt"), entry.optLong("updatedAt"), hasDraft,
-                store.workspaceFiles.workspaceDir(id).isDirectory(), entry.optBoolean("system", false));
+                store.workspaceFiles.workspaceDir(id).isDirectory(), system, icon);
     }
 
     private static boolean isLegacyEntry(JSONObject entry) {

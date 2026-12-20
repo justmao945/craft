@@ -21,7 +21,7 @@ const builtInAppearance: Record<string, { Icon: AppGlyphComponent; tone: string 
 export function appearanceOf(app: AppInfo, apps: AppInfo[]) {
   const builtIn = builtInAppearance[app.id]
   return {
-    Icon: builtIn?.Icon ?? (app.name.trim().slice(0, 1).toUpperCase() || '?'),
+    Icon: app.icon ?? builtIn?.Icon ?? (app.name.trim().slice(0, 1).toUpperCase() || '?'),
     tone: builtIn?.tone ?? tones[apps.indexOf(app) % tones.length] as string,
   }
 }

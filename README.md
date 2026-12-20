@@ -19,6 +19,7 @@ Kaiwu is not another closed platform. It is a starting point for software that i
 - Let the agent keep building in the background and report back in the conversation.
 - Test Apps in a real preview and keep Drafts, Releases, and version history.
 - Inspect, modify, and share the source code of your Apps.
+- Give each created App a purpose-drawn icon that stays with its draft and release builds.
 
 Apps are app modules that run inside Kaiwu, not standalone APKs. Every App under `apps/<id>/` is precompiled and preinstalled with Kaiwu. Apps created by the coding agent are compiled on device, and their workspaces are stored as plain files under `Documents/Craft/apps/<id>/`.
 

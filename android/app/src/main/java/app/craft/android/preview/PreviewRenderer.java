@@ -166,7 +166,8 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
             if (app.system) {
                 org.json.JSONObject json = new org.json.JSONObject(
                         SystemAppManifest.readAssetText(context, "public/system-apps/" + appId + ".json"));
-                build = new CraftStore.Build("system-" + appId, json.optString("js", ""), json.optString("css", ""));
+                build = new CraftStore.Build("system-" + appId, json.optString("js", ""),
+                        json.optString("css", ""), null);
             } else {
                 build = store.getBuildFor(appId, environment);
             }

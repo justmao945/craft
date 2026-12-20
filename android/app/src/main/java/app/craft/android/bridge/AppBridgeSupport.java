@@ -34,6 +34,16 @@ public final class AppBridgeSupport {
         if (app.releaseSnapshotId != null) {
             obj.put("releaseSnapshotId", app.releaseSnapshotId);
         }
+        if (app.icon != null) {
+            String svg = app.icon.optString("svg", "");
+            String background = app.icon.optString("background", "");
+            if (!svg.isEmpty() && !background.isEmpty()) {
+                JSObject icon = new JSObject();
+                icon.put("svg", svg);
+                icon.put("background", background);
+                obj.put("icon", icon);
+            }
+        }
         return obj;
     }
 

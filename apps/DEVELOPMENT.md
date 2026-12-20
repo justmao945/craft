@@ -15,6 +15,25 @@ do not try to read host implementation files.
 - Use the `file` tools for workspace changes, `build` to compile, and `preview` to inspect and test
   the real rendered App. Never substitute printed source for actual file edits.
 
+## App icon
+
+For every new App, design a simple, distinctive icon that expresses its purpose. Create `icon.svg`
+and declare it in `app.json`:
+
+```json
+"icon": { "source": "icon.svg", "background": "#38B6A4" }
+```
+
+The host owns the tile size, corner mask and native rendering. Draw only the foreground artwork on a
+`0 0 108 108` viewBox; `background` is `#RRGGBB` and defaults to `#7165E3`. Keep the mark legible at
+24px and inside circular masks. Prefer one to five meaningful shapes over text or detail.
+
+The compiler accepts static `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon` and `g`
+elements, with plain colours, opacity, stroke widths/caps/joins and fill rules. Use absolute geometry;
+`transform`, scripts, events, styles, text, images, links, gradients, filters and animations are not
+supported. `build` reports invalid icons as diagnostics and does not save them. The exact compiled icon
+is stored with each draft/release build; old Apps without one keep their initial fallback.
+
 ## API layering
 
 Apps use only `@craft/sdk` for platform functionality. Never touch `Capacitor`, `CraftSystem`,
@@ -22,7 +41,7 @@ Apps use only `@craft/sdk` for platform functionality. Never touch `Capacitor`, 
 
 - `storage.get/set/remove`: available to every App. JSON values are isolated by App id and by
   Draft/Release environment. Use it for all durable App data; do not use localStorage or indexedDB.
-- `schedules.list`: read-only and restricted to the Scheduled tasks system App.
+- `schedules.list`: read-only and restricted to the Tasks system App.
 - `settings`: restricted to the Settings system App; it manages model configuration and wallpapers.
 - `development.snapshot`: restricted to the Development system App; it reads the host's current,
   simplified development feed. It is not an App-development API and must not be used in created Apps.

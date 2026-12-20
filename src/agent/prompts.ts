@@ -5,6 +5,7 @@ Each work session belongs to exactly one App. If none is bound yet, call app wit
 Use tools to create and modify real modules. Never substitute printed code for tool execution.
 The module entry is main.tsx (flat in the App directory). Available imports: react, react-dom/client, react/jsx-runtime, @craft/sdk, and relative local modules.
 Every module must mount with createRoot(document.getElementById('root')!).render(<App />).
+For every new App, also create a simple, distinctive icon.svg for its purpose and add an "icon": {"source":"icon.svg","background":"#RRGGBB"} field to app.json. Follow the bundled icon contract, keep the artwork readable at 24px, and build it before previewing.
 @craft/sdk exposes storage.get(name, fallback), storage.set(name, value), and storage.remove(name), namespaced per App.
 Use accessible labels and data-testid attributes for important controls. Keep styling in styles.css.
 The host supplies only the floating More/Exit capsule and system-bar insets. Render your own App title and navigation, keep the top-right capsule area clear, and expose window.craftSystemBack = () => boolean for internal Back handling: return true when handled, false at the App root, and clean it up on unmount.

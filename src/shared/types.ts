@@ -1,6 +1,32 @@
+export interface AppIcon {
+  /** Canonical, sanitized SVG image; safe to render as an image, never as host markup. */
+  svg: string
+  background: string
+}
+
+export interface CompiledIconPath {
+  data: string
+  fill: string
+  stroke: string
+  strokeWidth: number
+  lineCap: 'butt' | 'round' | 'square'
+  lineJoin: 'miter' | 'round' | 'bevel'
+  fillRule: 'nonzero' | 'evenodd'
+  opacity: number
+  fillOpacity: number
+  strokeOpacity: number
+}
+
+export interface CompiledAppIcon extends AppIcon {
+  viewBox: [number, number, number, number]
+  paths: CompiledIconPath[]
+}
+
 export interface AppInfo {
   id: string
   name: string
+  /** The release icon, or the draft icon for an App that has never been published. */
+  icon?: AppIcon
   /** Preinstalled system App: runnable like any App, but never uninstallable. */
   system?: boolean
   releaseSnapshotId?: string
@@ -37,6 +63,7 @@ export interface BuildArtifact {
   buildId: string
   js: string
   css: string
+  icon?: CompiledAppIcon
 }
 
 export interface AgentConfig {
@@ -53,6 +80,7 @@ export interface AgentConfig {
 export interface CompileResult {
   js: string
   css: string
+  icon?: CompiledAppIcon
   diagnostics: string[]
 }
 

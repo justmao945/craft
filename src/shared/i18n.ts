@@ -113,7 +113,7 @@ const zh = {
   'status.web': '正在查找网页资料…',
   'status.delegate': '正在委派子任务…',
   'status.publish': '正在准备发布…',
-  'status.schedule': '正在处理定时任务…',
+  'status.schedule': '正在处理任务…',
   'status.device': '正在读取设备信息…',
   'status.todo': '正在更新任务计划…',
   'status.awaitingConfirm': '等待确认发布',
