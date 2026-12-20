@@ -1,6 +1,6 @@
 import { AgentRuntime } from '../agent/AgentRuntime'
 import type { AgentEvent, AgentHooks, ConfirmationKind, AppLayer, WorkAction, WorkSessionResult } from '../agent/contracts'
-import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
+import { COMPACTION_DIVIDER_TEXT, stampMessage } from '../agent/context'
 import type { ModelMessage } from '../agent/context'
 import { memoryForModels } from '../agent/memory'
 import { assistantContextStore, appContextStore } from '../agent/contextStore'
@@ -18,8 +18,6 @@ export const NEW_APP_KEY = NEW_APP_PLAN_KEY
 const STEP_LIMIT = 400
 /** Usage records retained per App work session (newest last). */
 const TASK_RECORD_LIMIT = 30
-/** Per-task model round timestamps retained for diagnostics. */
-const TASK_ROUND_LIMIT = 500
 
 /** What a conversation needs from the registry that owns it. */
 export interface ConversationOwner {
@@ -67,8 +65,6 @@ export class Conversation {
   taskRecords: TaskUsageRecord[] = []
   /** Live usage of the running App task, updated after each model round/tool fee. */
   liveTaskUsage: TokenUsage | undefined
-  /** Model request start timestamps of the running App task. */
-  liveRoundTimes: number[] = []
   busy = false
   /** The assistant chat's visible confirmation card; owned by the confirmation queue. */
   confirmation: Confirmation | undefined
@@ -103,11 +99,6 @@ export class Conversation {
     if (this.isGeneral) return
     this.liveTaskUsage = usage
     this.emit()
-  },
-  onModelRound: (at) => {
-    if (this.isGeneral) return
-    this.liveRoundTimes.push(at)
-    if (this.liveRoundTimes.length > TASK_ROUND_LIMIT) this.liveRoundTimes.shift()
   },
     onStep: (step) => {
       if (this.isGeneral) return
@@ -265,7 +256,7 @@ export class Conversation {
   async receiveWorkReport(app: AppInfo, report: string): Promise<void> {
     await this.load()
     const agent = await this.agent()
-    const models: ModelMessage[] = [{ role: 'user', content: `[Asynchronous work report from App "${app.name}" (id: ${app.id})]\n${report}` }]
+    const models: ModelMessage[] = [stampMessage({ role: 'user', content: `[Asynchronous work report from App "${app.name}" (id: ${app.id})]\n${report}` })]
     const seq = await this.handleEvent({
       id: crypto.randomUUID(), models,
       ui: { role: 'assistant', text: `**${app.name} · App work report**\n\n${report}` },
@@ -280,7 +271,6 @@ export class Conversation {
     this.stopRequested = false
     this.startedAt = Date.now()
     this.liveTaskUsage = undefined
-    this.liveRoundTimes = []
     this.emit()
     try {
       // The history is read before anything is appended, so a message sent the moment the
@@ -337,12 +327,10 @@ export class Conversation {
             webRequests: usage.webRequests ?? 0,
             cost: usage.cost ?? 0,
             failed: failed || undefined,
-            rounds: this.liveRoundTimes.length ? [...this.liveRoundTimes] : undefined,
           }
           this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
         }
         this.liveTaskUsage = undefined
-        this.liveRoundTimes = []
       }
       this.emit()
       // A deliberate Stop is not an asynchronous work report; real failures still reach the chat.
@@ -413,7 +401,8 @@ export class Conversation {
   private persistEvent(event: AgentEvent, message?: ChatMessage): Promise<number> {
     // App work has ephemeral UI state only; its model working set and mailbox are checkpointed separately.
     if (!this.isGeneral) return Promise.resolve(0)
-    const memory = event.models?.length ? memoryForModels(event.models) : undefined
+    const models = event.models?.map((model) => model.at ? model : stampMessage(model))
+    const memory = models?.length ? memoryForModels(models) : undefined
     let seq = 0
     const operation = this.writeQueue.then(async () => {
       const ui = event.ui ? message ?? { id: event.id, ...event.ui, createdAt: Date.now() } : undefined
@@ -421,7 +410,7 @@ export class Conversation {
         id: event.id,
         createdAt: ui?.createdAt ?? Date.now(),
         ui,
-        model: event.models ? JSON.stringify(event.models) : undefined,
+        model: models ? JSON.stringify(models) : undefined,
         memory,
       })
     })

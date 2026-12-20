@@ -45,8 +45,6 @@ export interface AgentHooks {
   onStep?: (step: WorkStep) => void
   /** Live accumulated token/cache/cost usage after each reported model round or tool fee. */
   onUsage?: (usage: TokenUsage) => void
-  /** Epoch ms when a model request starts (main or subagent round). */
-  onModelRound?: (at: number) => void
   /** Append one transactional event; returns its durable sequence for snapshot recovery. */
   onEvent: (event: AgentEvent) => Promise<number>
   onAppsChanged: () => Promise<void>

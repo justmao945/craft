@@ -73,6 +73,27 @@ describe('tool result shake', () => {
     assert.equal(second.elided, 0)
   })
 
+  it('strips old preview screenshots but protects the in-flight screenshot', () => {
+    const messages: ModelMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: [{ type: 'text', text: 'Latest real Kaiwu Craft preview screenshot. Use it to verify layout.' }, { type: 'file', file_id: 'old-shot' }] },
+      { role: 'assistant', content: 'seen' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'shot-call', type: 'function', function: { name: 'preview', arguments: '{}' } }] },
+      { role: 'user', content: [{ type: 'text', text: 'Latest real Kaiwu Craft preview screenshot. Use it to verify layout.' }, { type: 'file', file_id: 'new-shot' }] },
+    ]
+    const result = shakeToolResults(messages, { protectTokens: 0, minSavings: 0, minResultTokens: 10 })
+    assert.equal(result.changed, true)
+    assert.equal(result.screenshotsElided, 1)
+    const old = messages[1]
+    assert.equal(old.role, 'user')
+    if (old.role === 'user') assert.equal(typeof old.content, 'string')
+    if (old.role === 'user' && typeof old.content === 'string') assert.match(old.content, /preview screenshot elided/)
+    const current = messages[4]
+    assert.equal(current.role, 'user')
+    if (current.role === 'user') assert.ok(Array.isArray(current.content))
+    assert.ok(result.tokensSaved > 900)
+  })
+
   it('uses a compact token estimate for ASCII and non-ASCII text', () => {
     assert.ok(estimateTextTokens('abcd') < estimateTextTokens('中文'))
     assert.ok(estimateTextTokens('x'.repeat(400)) >= 90)

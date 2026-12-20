@@ -159,6 +159,13 @@ button { -webkit-tap-highlight-color: transparent; }
   color: #fff;
 }
 .set-row:nth-child(2) .set-icon { background: linear-gradient(160deg, #7fc4ff, #3d8bfd); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32), 0 5px 14px rgba(32, 104, 208, .20); }
+.set-row:nth-child(3) .set-icon { background: linear-gradient(160deg, #7fe0bd, #30ac83); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32), 0 5px 14px rgba(32, 140, 106, .20); }
+.set-permission-row { min-height: 68px; }
+.set-permission-dot { width: 10px; height: 10px; flex: 0 0 auto; margin: 0 6px 0 8px; border-radius: 50%; background: var(--set-chevron); }
+.set-permission-dot.granted { background: var(--set-blue); box-shadow: 0 0 0 4px var(--set-focus-ring); }
+.set-permission-dot.settings { background: var(--set-chevron); }
+.set-permission-state { flex: 0 0 auto; border-radius: 999px; background: var(--set-soft); padding: 5px 8px; color: var(--set-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.set-permission-state.granted { background: rgba(47, 127, 232, .12); color: var(--set-blue); }
 .set-icon svg { width: 26px; height: 26px; }
 .set-row-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
 .set-row-copy strong { overflow: hidden; font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }

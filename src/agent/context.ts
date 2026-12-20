@@ -24,14 +24,32 @@ export type ContentPart =
   | { type: 'image_url'; image_url: { url: string } }
   | { type: 'file'; file_id: string }
 
-export type AssistantMessage = { role: 'assistant'; content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCall[] }
+export interface TimestampedMessage {
+  /** ISO-8601 time this message entered the context; persisted in JSONL and stripped on the wire. */
+  at?: string
+}
+
+export type AssistantMessage = TimestampedMessage & { role: 'assistant'; content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCall[] }
 
 export type ModelMessage =
-  | { role: 'system' | 'user'; content: string | ContentPart[] }
+  | TimestampedMessage & { role: 'system' | 'user'; content: string | ContentPart[] }
   | AssistantMessage
-  | { role: 'tool'; content: string; tool_call_id: string }
+  | TimestampedMessage & { role: 'tool'; content: string; tool_call_id: string }
   /** DeepSeek user metadata marker; must sit directly before its user message. */
-  | { role: 'latest_reminder'; content: string }
+  | TimestampedMessage & { role: 'latest_reminder'; content: string }
+
+/** Adds (or replaces) the JSONL timestamp in place. */
+export function stampMessage<T extends ModelMessage>(message: T, at = new Date().toISOString()): T {
+  message.at = at
+  return message
+}
+
+/** Copy without JSONL-only metadata; the provider rejects unknown message fields. */
+export function stripMessageMetadata<T extends ModelMessage>(message: T): T {
+  const wire = { ...message }
+  delete wire.at
+  return wire
+}
 
 export function messageText(message: ModelMessage): string {
   if (message.role === 'assistant' || message.role === 'tool') return message.content ?? ''
@@ -118,7 +136,7 @@ export function repairModelContext(messages: ModelMessage[]): ModelMessage[] {
   let open: ToolCall[] = []
   const closeCalls = () => {
     for (const call of open) {
-      repaired.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: false, error: 'This tool result was lost when the context was compacted; call the tool again if needed.' }) })
+      repaired.push(stampMessage({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: false, error: 'This tool result was lost when the context was compacted; call the tool again if needed.' }) }))
     }
     open = []
   }

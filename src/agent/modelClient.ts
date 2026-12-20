@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
 import { ModelStreamError, openModelStream } from '../platform/modelStream'
+import { stripMessageMetadata } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
 import { wireSystemContent } from './contextBreakdown'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
@@ -88,8 +89,9 @@ export function latestReminder(): string {
 
 /** Wire form of a context message; tool calls saved before their kind was kept gain it here. */
 function toProviderMessage(message: ModelMessage): ModelMessage {
-  if (message.role !== 'assistant' || !message.tool_calls) return message
-  return { ...message, tool_calls: message.tool_calls.map((call) => ({ ...call, type: call.type ?? 'function' })) }
+  const wire = stripMessageMetadata(message)
+  if (wire.role !== 'assistant' || !wire.tool_calls) return wire
+  return { ...wire, tool_calls: wire.tool_calls.map((call) => ({ ...call, type: call.type ?? 'function' })) }
 }
 
 /** Adds a generated manifest to the wire system prompt so capability answers use this request's

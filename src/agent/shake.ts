@@ -3,6 +3,11 @@ import type { ModelMessage } from './context'
 /** Prefix of a tool result that local shake has already elided. */
 export const SHAKEN_PREFIX = '[shaken ~'
 
+const PREVIEW_SCREENSHOT_PREFIX = 'Latest real Kaiwu Craft preview screenshot'
+const PREVIEW_ELIDED_TEXT = `${PREVIEW_SCREENSHOT_PREFIX}. [older preview screenshot elided to save context; take a new screenshot if needed]`
+/** Conservative token weight per attached preview image for relative shake budgeting. */
+const PREVIEW_IMAGE_TOKENS = 1_000
+
 /** Auto-shake defaults, matching the shape of omp's mechanical shake: protect a recent tail
  * and only rewrite when the batch saves enough tokens to justify invalidating a warm prompt prefix. */
 export const DEFAULT_SHAKE = {
@@ -39,10 +44,12 @@ export interface ShakeResult {
   changed: boolean
   /** Number of tool result messages replaced. */
   elided: number
+  /** Number of old preview screenshot messages stripped of their image parts. */
+  screenshotsElided: number
   /** Estimated tokens of the whole message array before/after. */
   tokensBefore: number
   tokensAfter: number
-  /** Estimated tokens reclaimed from tool result content. */
+  /** Estimated tokens reclaimed from tool results and preview images. */
   tokensSaved: number
 }
 
@@ -59,7 +66,10 @@ export function estimateTextTokens(text: string): number {
 }
 
 function messageTokens(message: ModelMessage): number {
-  return estimateTextTokens(JSON.stringify(message))
+  const images = message.role === 'user' && Array.isArray(message.content)
+    ? message.content.filter((part) => part.type !== 'text').length
+    : 0
+  return estimateTextTokens(JSON.stringify(message)) + images * PREVIEW_IMAGE_TOKENS
 }
 
 function placeholder(toolName: string | undefined, tokens: number): string {
@@ -78,7 +88,7 @@ export function shakeToolResults(messages: ModelMessage[], options: ShakeOptions
   const minSavings = options.minSavings ?? DEFAULT_SHAKE.minSavings
   const minResultTokens = options.minResultTokens ?? DEFAULT_SHAKE.minResultTokens
   const tokensBefore = messages.reduce((sum, message) => sum + messageTokens(message), 0)
-  const unchanged: ShakeResult = { changed: false, elided: 0, tokensBefore, tokensAfter: tokensBefore, tokensSaved: 0 }
+  const unchanged: ShakeResult = { changed: false, elided: 0, screenshotsElided: 0, tokensBefore, tokensAfter: tokensBefore, tokensSaved: 0 }
   if (messages.length === 0) return unchanged
 
   const toolNames = new Map<string, string>()
@@ -98,35 +108,46 @@ export function shakeToolResults(messages: ModelMessage[], options: ShakeOptions
     tailTokens += messageTokens(messages[index])
   }
 
-  const candidates: Array<{ index: number; content: string; savings: number }> = []
+  const candidates: Array<{ index: number; kind: 'tool' | 'screenshot'; content: string; savings: number }> = []
   let totalSavings = 0
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index]
-    if (message.role !== 'tool') continue
-    // Results after the latest assistant turn belong to the in-flight tool batch and must reach
-    // the next request verbatim at least once.
     if (index > lastAssistantIndex) continue
     if (protectedByTail[index]) continue
-    if (message.content.startsWith(SHAKEN_PREFIX)) continue
-    const tokens = estimateTextTokens(message.content)
-    if (tokens < minResultTokens) continue
-    const marker = placeholder(toolNames.get(message.tool_call_id), tokens)
-    const markerTokens = estimateTextTokens(marker)
-    const savings = tokens - markerTokens
-    if (savings <= 0) continue
-    candidates.push({ index, content: marker, savings })
-    totalSavings += savings
+    if (message.role === 'tool') {
+      if (message.content.startsWith(SHAKEN_PREFIX)) continue
+      const tokens = estimateTextTokens(message.content)
+      if (tokens < minResultTokens) continue
+      const marker = placeholder(toolNames.get(message.tool_call_id), tokens)
+      const markerTokens = estimateTextTokens(marker)
+      const savings = tokens - markerTokens
+      if (savings <= 0) continue
+      candidates.push({ index, kind: 'tool', content: marker, savings })
+      totalSavings += savings
+      continue
+    }
+    if (message.role === 'user' && Array.isArray(message.content)) {
+      const isScreenshot = message.content.some((part) => part.type === 'text' && part.text.startsWith(PREVIEW_SCREENSHOT_PREFIX))
+      const hasImage = message.content.some((part) => part.type !== 'text')
+      if (!isScreenshot || !hasImage) continue
+      const savings = messageTokens(message) - estimateTextTokens(PREVIEW_ELIDED_TEXT)
+      if (savings <= 0) continue
+      candidates.push({ index, kind: 'screenshot', content: PREVIEW_ELIDED_TEXT, savings })
+      totalSavings += savings
+    }
   }
 
   if (!candidates.length || totalSavings < minSavings) return unchanged
 
   for (const candidate of candidates) {
     const message = messages[candidate.index]
-    if (message.role === 'tool') message.content = candidate.content
+    if (candidate.kind === 'tool' && message.role === 'tool') message.content = candidate.content
+    if (candidate.kind === 'screenshot' && message.role === 'user') message.content = candidate.content
   }
   return {
     changed: true,
-    elided: candidates.length,
+    elided: candidates.filter((candidate) => candidate.kind === 'tool').length,
+    screenshotsElided: candidates.filter((candidate) => candidate.kind === 'screenshot').length,
     tokensBefore,
     tokensAfter: Math.max(0, tokensBefore - totalSavings),
     tokensSaved: totalSavings,

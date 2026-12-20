@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { settings } from '@craft/sdk'
-import type { BuiltInChatWallpaper, ChatWallpaper, ModelBalance, ModelSettings, SettingsData } from '@craft/sdk'
+import type { BuiltInChatWallpaper, ChatWallpaper, ModelBalance, ModelSettings, PermissionId, PermissionItem, SettingsData } from '@craft/sdk'
 import './styles.css'
 
 const zh = navigator.language.toLowerCase().startsWith('zh')
@@ -24,6 +24,12 @@ const LABELS = {
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
   effortMax: zh ? '最高' : 'Max',
+  permissions: zh ? '权限' : 'Permissions',
+  permissionsHint: zh ? '点击权限项前往系统设置开启；返回后状态会自动刷新' : 'Tap a permission to open its system setting; status refreshes when you return',
+  permissionsSubtitle: zh ? '存储、通知、后台运行与工具权限' : 'Storage, notifications, background access and tools',
+  granted: zh ? '已开启' : 'On',
+  notGranted: zh ? '未开启' : 'Off',
+  manual: zh ? '系统设置' : 'System',
   wallpaper: zh ? '壁纸' : 'Wallpaper',
   wallpaperHint: zh ? '选择静态、动态或手机图片作为聊天背景' : 'Choose a still, animated or device image for the chat background',
   wallpaperDefault: zh ? '默认' : 'Default',
@@ -43,6 +49,17 @@ const LABELS = {
   refreshBalance: zh ? '刷新余额' : 'Refresh balance',
 }
 
+const PERMISSION_ROWS: Array<{ id: PermissionId; title: string; hint: string }> = [
+  { id: 'storage', title: zh ? '所有文件访问' : 'All files access', hint: zh ? '读取和保存聊天、应用源码与截图' : 'Read and save chats, App sources and screenshots' },
+  { id: 'notifications', title: zh ? '通知' : 'Notifications', hint: zh ? '后台任务、提醒和定时任务完成通知' : 'Agent runs, reminders and schedule results' },
+  { id: 'battery', title: zh ? '忽略电池优化' : 'Ignore battery optimization', hint: zh ? '减少后台任务被系统限制' : 'Reduce system limits on background work' },
+  { id: 'background', title: zh ? '自启动与后台运行' : 'Autostart & background', hint: zh ? '部分机型需在应用信息中允许自启动和后台高耗电' : 'Some devices require autostart and background power in App info' },
+  { id: 'exactAlarm', title: zh ? '精确闹钟' : 'Exact alarms', hint: zh ? '让定时任务准点触发' : 'Fire scheduled tasks on time' },
+  { id: 'microphone', title: zh ? '麦克风' : 'Microphone', hint: zh ? '语音输入和录音' : 'Voice input and recording' },
+  { id: 'calendar', title: zh ? '日历' : 'Calendar', hint: zh ? '创建、查询和修改日程' : 'Read and edit calendar events' },
+  { id: 'contacts', title: zh ? '联系人' : 'Contacts', hint: zh ? '按姓名或号码查找联系人' : 'Find contacts by name or number' },
+  { id: 'location', title: zh ? '位置信息' : 'Location', hint: zh ? '获取当前所在位置' : 'Current device location' },
+]
 const WALLPAPERS: BuiltInChatWallpaper[] = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift']
 const EFFORTS: ModelSettings['reasoningEffort'][] = ['none', 'low', 'high', 'max']
 const tokenLabel = (value: number) => value >= 1_000_000 ? `${Number((value / 1_000_000).toFixed(1))}M` : `${Math.round(value / 1000)}k`
@@ -87,10 +104,11 @@ function SettingsNav({ title, onBack }: { title: string; onBack?: () => void }) 
 
 function SettingsApp() {
   const [data, setData] = useState<SettingsData>(loadSettings)
-  const [page, setPage] = useState<'home' | 'model' | 'wallpaper'>('home')
+  const [page, setPage] = useState<'home' | 'model' | 'wallpaper' | 'permissions'>('home')
   const [saved, setSaved] = useState('')
   const [threshold, setThreshold] = useState(String(data.compactionPercent))
   const [balance, setBalance] = useState<BalanceState>({ status: 'idle' })
+  const [permissions, setPermissions] = useState<PermissionItem[]>([])
 
   useEffect(() => {
     const onPicked = (event: Event) => {
@@ -111,6 +129,26 @@ function SettingsApp() {
     const timer = window.setTimeout(() => setSaved(''), 1400)
     return () => window.clearTimeout(timer)
   }, [saved])
+
+  useEffect(() => {
+    if (page !== 'permissions') return
+    const refresh = () => {
+      try {
+        setPermissions(settings.permissions())
+      } catch {
+        // Keep the last known list when the host bridge is temporarily unavailable.
+      }
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 1000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [page])
 
   useEffect(() => {
     window.craftSystemBack = () => {
@@ -213,6 +251,30 @@ function SettingsApp() {
     </div>
   }
 
+  if (page === 'permissions') {
+    const status = new Map(permissions.map((item) => [item.id, item]))
+    return <div className="set-root">
+      <SettingsNav title={LABELS.permissions} onBack={() => setPage('home')} />
+      <div className="set-scroll" key={page}>
+        <p className="set-page-hint">{LABELS.permissionsHint}</p>
+        <div className="set-card set-menu">
+          {PERMISSION_ROWS.map((row) => {
+            const item = status.get(row.id)
+            const state = item?.state ?? 'denied'
+            const text = state === 'granted' ? LABELS.granted : state === 'settings' ? LABELS.manual : LABELS.notGranted
+            return <button key={row.id} className="set-row set-permission-row" data-testid={`permission-${row.id}`}
+              onClick={() => { try { settings.openPermission(row.id) } catch { setSaved('') } }}>
+              <span className={`set-permission-dot ${state}`} aria-hidden="true" />
+              <span className="set-row-copy"><strong>{row.title}</strong><small>{row.hint}</small></span>
+              <span className={`set-permission-state ${state}`}>{text}</span>
+              <Chevron />
+            </button>
+          })}
+        </div>
+      </div>
+    </div>
+  }
+
   if (page === 'wallpaper') {
     const customWallpaper = typeof data.wallpaper === 'object' ? data.wallpaper : null
     return <div className="set-root">
@@ -255,6 +317,11 @@ function SettingsApp() {
         <button className="set-row" onClick={() => setPage('wallpaper')} data-testid="settings-wallpaper">
           <Glyph><svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" strokeWidth="1.8" /><path d="m6.5 16 4-4 3 3 2-2 2 2M15.5 8.5h.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Glyph>
           <span className="set-row-copy"><strong>{LABELS.wallpaper}</strong><small>{wallpaperName(data.wallpaper)}</small></span>
+          <Chevron />
+        </button>
+        <button className="set-row" onClick={() => setPage('permissions')} data-testid="settings-permissions">
+          <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6l-7-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Glyph>
+          <span className="set-row-copy"><strong>{LABELS.permissions}</strong><small>{LABELS.permissionsSubtitle}</small></span>
           <Chevron />
         </button>
       </div>

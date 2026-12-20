@@ -6,7 +6,7 @@ import { buildStatus } from './apps'
 import { uploadImage } from './imageClient'
 import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../shared/types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
-import { decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext } from './context'
+import { decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext, stampMessage } from './context'
 import { runFileTool, runMemoryTool, runPreviewTool } from './toolRunners'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
@@ -36,7 +36,7 @@ interface FileTarget {
 }
 
 export class AgentRuntime {
-  private messages: ModelMessage[] = [{ role: 'system', content: appSystemPrompt }]
+  private messages: ModelMessage[] = [stampMessage({ role: 'system', content: appSystemPrompt })]
   private currentAppId: string | undefined
   private currentAppName = ''
   private developmentGuide = ''
@@ -89,11 +89,11 @@ export class AgentRuntime {
   }
 
   constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app') {
-    if (mode === 'general') this.messages[0] = { role: 'system', content: generalSystemPrompt }
+    if (mode === 'general') this.messages[0] = stampMessage({ role: 'system', content: generalSystemPrompt })
     if (app) {
       this.currentAppId = app.id
       this.currentAppName = app.name
-      this.messages[0] = { role: 'system', content: this.appPrompt() }
+      this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
     }
   }
 
@@ -121,11 +121,12 @@ export class AgentRuntime {
   /** The host already appended both UI and model payloads; an active run receives them at its
    *  next round boundary instead of in the middle of a tool-call batch. */
   async acceptExternalMessage(models: ModelMessage[], seq: number): Promise<void> {
+    const stamped = models.map((message) => message.at ? message : stampMessage(message))
     if (this.running) {
-      this.externalQueue.push({ models, seq })
+      this.externalQueue.push({ models: stamped, seq })
       return
     }
-    this.messages.push(...models)
+    this.messages.push(...stamped)
     this.lastSeq = Math.max(this.lastSeq, seq)
     await this.saveContext()
   }
@@ -168,17 +169,21 @@ export class AgentRuntime {
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
-        this.messages[0] = { role: 'system', content: this.appPrompt() }
+        this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
       }
       // The persona may have changed through the memory tool since the last run.
       if (this.mode === 'general') {
-        this.messages[0] = { role: 'system', content: generalSystemPrompt + personaInstruction(await currentPersona()) }
+        this.messages[0] = stampMessage({ role: 'system', content: generalSystemPrompt + personaInstruction(await currentPersona()) })
       }
       const imagePart = image ? await uploadImage(config, image) : undefined
       const content: string | ContentPart[] = imagePart
         ? [{ type: 'text', text: prompt }, imagePart]
         : prompt
-      const userModels: ModelMessage[] = [{ role: 'latest_reminder', content: latestReminder() }, { role: 'user', content }]
+      const userAt = new Date().toISOString()
+      const userModels: ModelMessage[] = [
+        stampMessage({ role: 'latest_reminder', content: latestReminder() }, userAt),
+        stampMessage({ role: 'user', content }, userAt),
+      ]
       const reusePrompt = options?.reuseTrailingPrompt === true && this.endsWithPrompt(prompt)
       if (!reusePrompt) {
         this.messages.push(...userModels)
@@ -270,12 +275,12 @@ export class AgentRuntime {
       const roundTools = toolsForRound()
       let assistant: AssistantMessage
       const roundStartedAt = Date.now()
-      this.hooks.onModelRound?.(roundStartedAt)
       try {
         assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, control, this.networkRetry(statusPrefix), this.mode === 'general', this.setStatus, plan, this.compacted)
       } finally {
         endStep(record, thinking)
       }
+      assistant = stampMessage(assistant)
       if (usage.reported && turnUsage) {
         if (!subagent) this.lastContextTokens = usage.promptTokens
         turnUsage.input += usage.promptTokens
@@ -338,15 +343,15 @@ export class AgentRuntime {
         // page share the note that it follows.
         const reported = output
         endStep(record, tool, args, reported)
-        const toolMessage: ModelMessage = {
+        const toolMessage: ModelMessage = stampMessage({
           role: 'tool', tool_call_id: call.id,
           content: JSON.stringify(reported),
-        }
+        })
         messages.push(toolMessage)
         newModels.push(toolMessage)
       }
       if (pendingScreenshots.length) {
-        const message: ModelMessage = {
+        const message: ModelMessage = stampMessage({
           role: 'user',
           content: [
             {
@@ -357,7 +362,7 @@ export class AgentRuntime {
             },
             ...pendingScreenshots,
           ],
-        }
+        })
         messages.push(message)
         newModels.push(message)
         pendingScreenshots.length = 0
@@ -367,9 +372,10 @@ export class AgentRuntime {
   }
 
   private async runSubagent(task: string, config: AgentConfig, app: AppInfo): Promise<unknown> {
+    const at = new Date().toISOString()
     const messages: ModelMessage[] = [
-      { role: 'system', content: `${subagentPrompt}\nCurrent App: "${app.name}" (id: ${app.id}).` },
-      { role: 'user', content: task },
+      stampMessage({ role: 'system', content: `${subagentPrompt}\nCurrent App: "${app.name}" (id: ${app.id}).` }, at),
+      stampMessage({ role: 'user', content: task }, at),
     ]
     this.subagentRunning = true
     this.subagentApp = app
@@ -509,7 +515,7 @@ export class AgentRuntime {
   private async selectApp(app: AppInfo): Promise<void> {
     this.currentAppId = app.id
     this.currentAppName = app.name
-    this.messages[0] = { role: 'system', content: this.appPrompt() }
+    this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
     await this.hooks.onAppSelected(app)
   }
 

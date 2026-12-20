@@ -1,5 +1,5 @@
 import type { AgentConfig } from '../shared/types'
-import { COMPACTION_STATUS, compactionNote, contextChars, findCompactionCut, summarizeContext } from './context'
+import { COMPACTION_STATUS, compactionNote, contextChars, findCompactionCut, stampMessage, summarizeContext } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
 import { requestAssistant } from './modelClient'
 import type { RequestControl, ToolList, UsageState } from './modelClient'
@@ -77,7 +77,7 @@ export async function compactIfNeeded(messages: ModelMessage[], usage: UsageStat
   const recall = general
     ? ' Earlier events remain in SQLite; use memory search/read to recall exact dialogue.'
     : ' Current sources and snapshots remain on disk.'
-  messages.splice(1, cut - 1, { role: 'user', content: compactionNote(summarizeContext(earlier), recall) })
+  messages.splice(1, cut - 1, stampMessage({ role: 'user', content: compactionNote(summarizeContext(earlier), recall) }))
   onCompacted?.(earlier.length)
   return true
 }

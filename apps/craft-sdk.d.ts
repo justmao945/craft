@@ -58,6 +58,12 @@ declare module '@craft/sdk' {
     reasoningEffort: 'none' | 'low' | 'high' | 'max'
     compactionPercent: number
   }
+  export type PermissionId = 'storage' | 'notifications' | 'battery' | 'background' | 'exactAlarm' | 'microphone' | 'calendar' | 'contacts' | 'location'
+  export interface PermissionItem {
+    id: PermissionId
+    granted: boolean
+    state: 'granted' | 'denied' | 'settings'
+  }
   export interface SettingsData extends ModelSettings {
     wallpaper: ChatWallpaper
   }
@@ -73,6 +79,10 @@ declare module '@craft/sdk' {
     openApiKeyPage(): void
     /** Reads the saved key's DeepSeek account balance. */
     balance(): Promise<ModelBalance>
+    /** Current host permission states for the Settings permission page. */
+    permissions(): PermissionItem[]
+    /** Opens the relevant system permission page or runtime permission dialog. */
+    openPermission(id: PermissionId): void
   }
 
   export interface DevelopmentTodo {

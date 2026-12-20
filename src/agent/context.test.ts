@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeContextJsonl, encodeContextJsonl, findCompactionCut, repairModelContext } from './context.ts'
+import { decodeContextJsonl, encodeContextJsonl, findCompactionCut, repairModelContext, stampMessage, stripMessageMetadata } from './context.ts'
 import type { ModelMessage } from './context.ts'
 
 describe('model context codec and recovery', () => {
@@ -12,6 +12,22 @@ describe('model context codec and recovery', () => {
       { role: 'tool', tool_call_id: 'call-1', content: '{"ok":true}' },
     ]
     assert.deepEqual(decodeContextJsonl(encodeContextJsonl(messages)), messages)
+  })
+
+  it('keeps ISO timestamps in JSONL and strips them from provider messages', () => {
+    const at = '2026-12-20T11:22:33.000Z'
+    const messages: ModelMessage[] = [
+      stampMessage({ role: 'system', content: 'system' }, at),
+      stampMessage({ role: 'user', content: 'hello' }, at),
+      stampMessage({ role: 'latest_reminder', content: '2026-12-20,星期日,,App,中文' }, at),
+    ]
+    const jsonl = encodeContextJsonl(messages)
+    assert.match(jsonl, /"at":"2026-12-20T11:22:33.000Z"/)
+    const decoded = decodeContextJsonl(jsonl)
+    assert.equal(decoded[1].at, at)
+    const wire = decoded.map(stripMessageMetadata)
+    assert.ok(wire.every((message) => !('at' in message)))
+    assert.equal(decoded[1].at, at)
   })
 
   it('drops orphan tool results and fills unanswered tool calls with an error result', () => {

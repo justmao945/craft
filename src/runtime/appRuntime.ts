@@ -63,6 +63,16 @@ const settings = {
   openApiKeyPage(): void {
     systemInvoke('settings:openApiKeyPage')
   },
+  permissions() {
+    return JSON.parse(systemInvoke('settings:permissions')) as Array<{
+      id: 'storage' | 'notifications' | 'battery' | 'background' | 'exactAlarm' | 'microphone' | 'calendar' | 'contacts' | 'location'
+      granted: boolean
+      state: 'granted' | 'denied' | 'settings'
+    }>
+  },
+  openPermission(id: string): void {
+    systemInvoke('settings:openPermission', JSON.stringify({ id }))
+  },
   async balance(): Promise<ModelBalance> {
     const { apiKey } = settings.get()
     if (!apiKey) throw new Error('Add an API key to see the balance')

@@ -340,9 +340,6 @@ export const appStore = {
     webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
     cost: raw.cost as number,
     failed: raw.failed === true ? true : undefined,
-    rounds: Array.isArray(raw.rounds)
-      ? raw.rounds.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
-      : undefined,
   }]
       }) : []
       return {
