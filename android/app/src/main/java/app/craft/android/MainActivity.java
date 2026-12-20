@@ -1,6 +1,7 @@
 package app.craft.android;
 
 import app.craft.android.agent.CraftForegroundPlugin;
+import app.craft.android.agent.CraftModelPlugin;
 import app.craft.android.bridge.CraftStorePlugin;
 import app.craft.android.device.CraftDevicePlugin;
 import app.craft.android.preview.CraftPreviewPlugin;
@@ -97,6 +98,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         registerPlugin(CraftStorePlugin.class);
         registerPlugin(CraftPreviewPlugin.class);
         registerPlugin(CraftForegroundPlugin.class);
+        registerPlugin(CraftModelPlugin.class);
         registerPlugin(CraftDevicePlugin.class);
         registerPlugin(CraftLaunchPlugin.class);
         // Before super.onCreate: AppCompat builds the decor and its system-bar padding there, so

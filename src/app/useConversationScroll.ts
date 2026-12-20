@@ -12,6 +12,8 @@ export function useConversationScroll({ active, input, composerRef }: {
   const [atBottom, setAtBottom] = useState(true)
   const conversationRef = useRef<HTMLDivElement>(null)
   const pinnedToBottom = useRef(true)
+  const contentObserver = useRef<ResizeObserver>(null)
+  const observedContent = useRef<{ element: HTMLDivElement; content: Element | null }>(null)
 
   // The composer grows with its text, up to its own height cap.
   useEffect(() => {
@@ -44,16 +46,28 @@ export function useConversationScroll({ active, input, composerRef }: {
     const element = conversationRef.current
     if (element) element.scrollTop = element.scrollHeight
   }, [active, active?.messages, active?.liveText, active?.status])
-  // The keyboard and the growing composer shrink the history: a reader at its bottom stays there.
-  useEffect(() => {
+  // The keyboard and composer resize the viewport; cards, images and streamed Markdown resize its
+  // contents. Watching only the scroll element misses the latter, including a card whose App data
+  // arrives after the message commit. In either case only a reader already at the bottom follows.
+  useLayoutEffect(() => {
     const element = conversationRef.current
     if (!element) return
+    const content = element.firstElementChild
+    const previous = observedContent.current
+    if (previous?.element === element && previous.content === content) return
+    contentObserver.current?.disconnect()
     const observer = new ResizeObserver(() => {
       if (pinnedToBottom.current) element.scrollTop = element.scrollHeight
     })
     observer.observe(element)
-    return () => observer.disconnect()
-  }, [active])
+    if (content) observer.observe(content)
+    contentObserver.current = observer
+    observedContent.current = { element, content }
+  })
+  useLayoutEffect(() => () => {
+    contentObserver.current?.disconnect()
+    contentObserver.current = undefined
+  }, [])
 
   return { atBottom, conversationRef, onConversationScroll, pinToBottom, scrollToLatest }
 }

@@ -1,29 +1,15 @@
-import { CapacitorHttp } from '@capacitor/core'
 import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
+import { ModelStreamError, openModelStream } from '../platform/modelStream'
 import type { AssistantMessage, ModelMessage } from './context'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 
-/**
- * The DeepSeek Chat Completions client: one streaming request per round, with the native one-shot
- * request as the fallback. No agent or tool logic lives here.
- */
+/** The DeepSeek Chat Completions client: one native streaming request per round. No agent or tool
+ *  logic lives here; native delivery keeps the round alive when the chat document is hidden. */
 
 export const STOP_MESSAGE = 'Kaiwu was stopped by the user'
-const STALLED_MESSAGE = 'Model stream stalled: no data arrived for too long'
 
-const AssistantMessageSchema = z.object({
-  role: z.literal('assistant'),
-  content: z.string().nullish(),
-  reasoning_content: z.string().nullish(),
-  tool_calls: z.array(z.object({
-    id: z.string(),
-    // The provider requires the call kind back on every echoed message.
-    type: z.string().default('function'),
-    function: z.object({ name: z.string(), arguments: z.string() }),
-  })).optional(),
-})
 /** The provider's usage block; DeepSeek also reports the cached part of the prompt. */
 const UsageSchema = z.object({
   prompt_tokens: z.number(),
@@ -31,13 +17,6 @@ const UsageSchema = z.object({
   total_tokens: z.number().optional(),
   prompt_cache_hit_tokens: z.number().optional(),
   prompt_cache_miss_tokens: z.number().optional(),
-})
-const AssistantResponseSchema = z.object({
-  choices: z.array(z.object({
-    message: AssistantMessageSchema,
-    finish_reason: z.string().optional(),
-  })).min(1),
-  usage: UsageSchema.optional(),
 })
 /** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
 const StreamChunkSchema = z.object({
@@ -126,10 +105,10 @@ function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolLis
   return wire
 }
 
-function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, stream: boolean, plan?: string) {
+function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, plan?: string) {
   return {
     model: config.model, messages: messagesWithToolManifest(messages, activeTools, plan), reasoning_effort: config.reasoningEffort,
-    ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+    stream: true, stream_options: { include_usage: true },
     ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
   }
 }
@@ -143,53 +122,36 @@ async function modelError(status: number, payload: unknown): Promise<Error> {
   return new Error(apiError.success ? apiError.data.error.message : `Model request failed (${status})`)
 }
 
-/**
- * Streams one completion over WebView fetch (the provider answers the CORS preflight), so the
- * chat shows the reply as it is written. When fetch cannot even start (CORS, no streaming stack)
- * the request never reached the provider and the native one-shot request answers instead.
- */
+/** Streams one completion over the native transport; stopping disconnects that request at once. */
 export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
   checkEndpoint(config)
   resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
-  // Unlike CapacitorHttp, fetch cancels for real: stopping aborts the request itself. The stall
-  // watchdog restarts with every byte: a stream that goes silent is a dead connection, not a model
-  // still thinking, and is retried like any other network failure.
-  const stall = new AbortController()
-  const stalled = () => stall.abort(new NetworkError(STALLED_MESSAGE))
-  let stallTimer = setTimeout(stalled, STREAM_STALL_MS)
-  const expectData = () => {
-    clearTimeout(stallTimer)
-    stallTimer = setTimeout(stalled, STREAM_STALL_MS)
-  }
-  let response: Response
+  let response
   try {
-    expectData()
-    response = await fetch(config.baseUrl, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody(config, messages, activeTools, true, plan)),
-      signal: AbortSignal.any([control.signal, stall.signal]),
+    response = await openModelStream({
+      url: config.baseUrl,
+      authorization: `Bearer ${config.apiKey}`,
+      body: JSON.stringify(requestBody(config, messages, activeTools, plan)),
+      signal: control.signal,
+      connectTimeout: CONNECT_TIMEOUT_MS,
+      readTimeout: STREAM_STALL_MS,
     })
   } catch (error) {
-    clearTimeout(stallTimer)
     if (control.aborted()) throw new Error(STOP_MESSAGE)
-    // A connection that never answered is retried as is; only a fetch that could not start
-    // (CORS, no streaming stack) is handed to the native one-shot request.
-    if (error instanceof NetworkError) throw error
-    return requestBuffered(config, messages, activeTools, usage, control, plan)
+    throw new NetworkError(error instanceof Error ? error.message : String(error))
   }
   try {
-    if (response.status < 200 || response.status >= 300) throw await modelError(response.status, await response.json())
-    if (!response.body) throw new Error('Model response has no stream')
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    if (response.status < 200 || response.status >= 300) {
+      throw await modelError(response.status, response.errorBody ? JSON.parse(response.errorBody) : undefined)
+    }
+    const reader = response.body.getReader()
     let buffer = ''
     let content = ''
     let reasoning = ''
     const calls: { id: string; name: string; arguments: string }[] = []
     let finishReason: string | undefined
     for (;;) {
-      expectData()
       const { done, value } = await reader.read()
       buffer += value ?? ''
       const lines = buffer.split('\n')
@@ -233,41 +195,8 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
   } catch (error) {
     if (control.aborted()) throw new Error(STOP_MESSAGE)
     const networkError = asStreamNetworkError(error)
+      ?? (error instanceof ModelStreamError ? new NetworkError(error.message) : undefined)
     if (networkError) throw networkError
     throw error
-  } finally {
-    clearTimeout(stallTimer)
-  }
-}
-
-/** The native one-shot request, used when WebView fetch cannot start. */
-async function requestBuffered(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
-  checkEndpoint(config)
-  resetUsage(usage)
-  if (control.aborted()) throw new Error(STOP_MESSAGE)
-  // CapacitorHttp bypasses WebView CORS and keeps all traffic on the native stack.
-  // It has no AbortSignal, so a stop detaches from the request instead of cancelling
-  // the native call: the loop returns immediately, the stray response is discarded.
-  const httpPromise = CapacitorHttp.post({
-    url: config.baseUrl,
-    headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-    data: requestBody(config, messages, activeTools, false, plan),
-    connectTimeout: CONNECT_TIMEOUT_MS,
-  }).catch((error: unknown) => { throw new NetworkError(error instanceof Error ? error.message : String(error)) })
-  const { promise: stopped, reject: rejectStopped } = Promise.withResolvers<never>()
-  const onStop = () => rejectStopped(new Error(STOP_MESSAGE))
-  control.signal.addEventListener('abort', onStop, { once: true })
-  try {
-    const response = await Promise.race([httpPromise, stopped])
-    const status = response.status
-    const payload: unknown = response.data
-    if (status < 200 || status >= 300) throw await modelError(status, payload)
-    const parsed = AssistantResponseSchema.parse(payload)
-    if (parsed.usage) recordUsage(usage, parsed.usage)
-    usage.finishReason = parsed.choices[0]?.finish_reason
-    control.onReasoning?.(parsed.choices[0].message.reasoning_content ?? '')
-    return parsed.choices[0].message
-  } finally {
-    control.signal.removeEventListener('abort', onStop)
   }
 }
