@@ -8,15 +8,26 @@ import type { Translator } from '../shared/i18n'
 
 const OUTPUT_LINES = 8
 
-/** Unfinished projects, plus published projects whose work session is still active. */
+const active = (live: Conversation | undefined) => !!(live?.busy || live?.queued || live?.waitingForConfirmation)
+const openPlan = (live: Conversation | undefined) => !!live?.todos.some((item) => item.status !== 'completed')
+const completed = (app: AppInfo, live: Conversation | undefined) =>
+  appState(app) === 'published' && !active(live) && !openPlan(live)
+
+/** Active or unfinished projects, plus published projects with a workspace so the task list
+ *  keeps a completed section below development. */
 function developmentProjects(apps: AppInfo[], conversations: Conversations): AppInfo[] {
   return apps.filter((app) => {
+    if (app.system) return false
     const live = conversations.peek(app.id)
-    return !app.system && (appState(app) !== 'published' || live?.busy || live?.queued)
+    if (appState(app) !== 'published' || active(live) || openPlan(live)) return true
+    return app.hasWorkspace
   }).sort((a, b) => {
     const aLive = conversations.peek(a.id)
     const bLive = conversations.peek(b.id)
-    return Number(!!(bLive?.busy || bLive?.queued)) - Number(!!(aLive?.busy || aLive?.queued)) || byDate(a, b)
+    const aDone = completed(a, aLive)
+    const bDone = completed(b, bLive)
+    if (aDone !== bDone) return aDone ? 1 : -1
+    return Number(active(bLive)) - Number(active(aLive)) || byDate(a, b)
   })
 }
 
@@ -50,6 +61,7 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) 
         id: app.id,
         name: app.name,
         icon: app.icon,
+        completed: completed(app, live),
         state: live?.busy ? 'running' : live?.queued ? 'queued' : 'idle',
         queued: live?.queued ?? 0,
         startedAt: live?.startedAt ?? 0,

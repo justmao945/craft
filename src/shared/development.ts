@@ -11,6 +11,8 @@ export interface DevelopmentProject {
   name: string
   /** The App's released or draft icon when one was authored. */
   icon?: AppIcon
+  /** Published, idle, and without an unfinished task plan. */
+  completed?: boolean
   state: 'running' | 'queued' | 'idle'
   queued: number
   /** When the current run was requested, in epoch milliseconds. */

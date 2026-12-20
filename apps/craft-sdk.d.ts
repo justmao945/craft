@@ -88,6 +88,8 @@ declare module '@craft/sdk' {
     id: string
     name: string
     icon?: DevelopmentIcon
+    /** Published, idle, and without an unfinished task plan. */
+    completed?: boolean
     state: 'running' | 'queued' | 'idle'
     queued: number
     /** When the current run was requested, in epoch milliseconds. */

@@ -405,7 +405,10 @@ button.work-card:active { background: var(--soft); }
 
 .progress-panel { gap: 12px; padding: 12px; max-height: min(58dvh, 440px); }
 .progress-list { display: grid; gap: 6px; }
-.progress-row { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); padding: 9px 10px; }
+.progress-row { display: flex; width: 100%; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); padding: 9px 8px 9px 10px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.progress-row:active { background: var(--soft); }
+.progress-chevron { width: 14px; height: 14px; flex: 0 0 auto; align-self: center; color: var(--ink-3); }
+.progress-chevron path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .progress-row-main { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .progress-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .progress-row-head strong { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

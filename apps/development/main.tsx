@@ -11,15 +11,19 @@ const LABELS = {
   emptyHint: zh ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
   todos: zh ? 'Todo' : 'Todo',
   noTodos: zh ? '等待任务计划' : 'Waiting for a task plan',
+  noTodosDone: zh ? '没有任务计划记录' : 'No task plan recorded',
   running: zh ? '进行中' : 'Running',
   queued: zh ? '排队中' : 'Queued',
   idle: zh ? '已暂停' : 'Idle',
+  completed: zh ? '已完成' : 'Completed',
+  inProgress: zh ? '开发中' : 'In progress',
   unavailable: zh ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
   back: zh ? '返回' : 'Back',
   waitingOutput: zh ? '等待模型输出…' : 'Waiting for model output…',
 }
 
 function stateLabel(project: DevelopmentProject): string {
+  if (project.completed) return LABELS.completed
   if (project.state === 'running') return LABELS.running
   if (project.state === 'queued') return `${LABELS.queued}${project.queued ? ` · ${project.queued}` : ''}`
   return LABELS.idle
@@ -35,17 +39,18 @@ function formatElapsed(ms: number): string {
 
 function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
   const done = project.todos.filter((item) => item.status === 'completed').length
-  const action = project.latestAction || (project.state === 'running' ? LABELS.running : '')
+  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : '')
   const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
   const showActivity = !!(action || elapsed || project.output || project.state === 'running')
+  const stateClass = project.completed ? 'completed' : project.state
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
     <header className="dev-detail-head">
-      <span className={`dev-state ${project.state}`}><i />{stateLabel(project)}</span>
+      <span className={`dev-state ${stateClass}`}><i />{stateLabel(project)}</span>
     </header>
 
     <section className="dev-section dev-detail-todos">
       <h2>{LABELS.todos}{project.todos.length > 0 && <span>{done}/{project.todos.length}</span>}</h2>
-      {project.todos.length === 0 ? <p className="dev-muted">{LABELS.noTodos}</p> : <ul className="dev-todos">
+      {project.todos.length === 0 ? <p className="dev-muted">{project.completed ? LABELS.noTodosDone : LABELS.noTodos}</p> : <ul className="dev-todos">
         {project.todos.map((item) => <li className={item.status} key={item.id}>
           <span className="dev-todo-mark" aria-hidden="true">{item.status === 'completed' ? <svg viewBox="0 0 16 16"><path d="m3.5 8 3 3 6-6" /></svg> : <i />}</span>
           <span>{item.content}</span>
@@ -73,19 +78,20 @@ function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: n
   const total = project.todos.length
   const done = project.todos.filter((item) => item.status === 'completed').length
   const percent = total > 0 ? Math.round(done / total * 100) : 0
-  const focus = project.todos.find((item) => item.status === 'in_progress') ?? project.todos.find((item) => item.status === 'pending')
-  const action = project.latestAction || (project.state === 'running' ? LABELS.running : total === 0 ? LABELS.noTodos : '')
+  const focus = project.completed ? undefined : project.todos.find((item) => item.status === 'in_progress') ?? project.todos.find((item) => item.status === 'pending')
+  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : total === 0 ? LABELS.noTodos : '')
   const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
   const initial = Array.from(project.name.trim())[0] || '?'
   const iconSrc = project.icon ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(project.icon.svg)}` : undefined
-  return <button type="button" className={`dev-task ${project.state}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
+  const stateClass = project.completed ? 'completed' : project.state
+  return <button type="button" className={`dev-task ${stateClass}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
     <span className={`dev-task-icon ${project.icon ? 'custom' : `tone-${toneOf(project.id)}`}`} style={project.icon ? { background: project.icon.background } : undefined} aria-hidden="true">
       {iconSrc ? <img src={iconSrc} alt="" draggable={false} /> : <span>{initial}</span>}
     </span>
     <div className="dev-task-body">
       <div className="dev-task-title">
         <strong>{project.name}</strong>
-        <span className={`dev-state ${project.state}`}><i />{stateLabel(project)}</span>
+        <span className={`dev-state ${stateClass}`}><i />{stateLabel(project)}</span>
       </div>
       {(action || elapsed) && <div className="dev-task-action">
         {action && <span>{action}</span>}
@@ -113,6 +119,8 @@ function DevelopmentApp() {
   const [failed, setFailed] = useState(false)
   const [selectedId, setSelectedId] = useState<string | undefined>(() => development.initialTaskId)
   const selected = selectedId ? snapshot.projects.find((project) => project.id === selectedId) : undefined
+  const activeProjects = snapshot.projects.filter((project) => !project.completed)
+  const completedProjects = snapshot.projects.filter((project) => project.completed)
   useEffect(() => {
     let active = true
     const load = () => {
@@ -154,7 +162,16 @@ function DevelopmentApp() {
         <span className="dev-empty-mark"><i /><i /><i /></span>
         <strong>{LABELS.empty}</strong>
         <p>{LABELS.emptyHint}</p>
-      </section> : snapshot.projects.map((project) => <TaskRow project={project} now={now} onOpen={() => setSelectedId(project.id)} key={project.id} />)}
+      </section> : <>
+        {activeProjects.length > 0 && <section className="dev-group" aria-label={LABELS.inProgress}>
+          <h2>{LABELS.inProgress}</h2>
+          {activeProjects.map((project) => <TaskRow project={project} now={now} onOpen={() => setSelectedId(project.id)} key={project.id} />)}
+        </section>}
+        {completedProjects.length > 0 && <section className="dev-group" aria-label={LABELS.completed}>
+          <h2>{LABELS.completed}</h2>
+          {completedProjects.map((project) => <TaskRow project={project} now={now} onOpen={() => setSelectedId(project.id)} key={project.id} />)}
+        </section>}
+      </>}
     </div>
   </main>
 }

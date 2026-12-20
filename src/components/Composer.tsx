@@ -95,7 +95,7 @@ function useLongPress(action: () => void, delay = LONG_PRESS_MS) {
  *  The leading + opens tools (photo, camera, voice) and a long press opens context composition;
  *  the trailing button stops a run, sends non-empty input, keeps voice controls while recording,
  *  and opens Apps when input is blank (long press opens development progress). */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, contextBreakdown, contextWindowTokens, contextTriggerTokens, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, onOpenDevelopment, contextPercent, contextBreakdown, contextWindowTokens, contextTriggerTokens, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -116,6 +116,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   plusEntries: ActionEntry[]
   appEntries: PlusAppEntry[]
   development: DevelopmentProgress
+  onOpenDevelopment: (taskId: string) => void
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   contextBreakdown?: ContextBreakdown
@@ -179,7 +180,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               : <p className="plus-empty">{t('apps.empty')}</p>}
           </section>
           : panel === 'progress'
-            ? <DevelopmentProgressPanel development={development} t={t} />
+            ? <DevelopmentProgressPanel development={development} t={t} onOpen={onOpenDevelopment} />
             : <ContextUsagePanel breakdown={contextBreakdown} windowTokens={contextWindowTokens}
               triggerTokens={contextTriggerTokens} hasUsage={contextPercent !== undefined} t={t} />}
     </>}

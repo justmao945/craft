@@ -248,11 +248,14 @@ export default function App() {
     ? apps.filter((app) => runnable(app) && app.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((app) => ({ key: app.id, ...appearanceOf(app, apps), ...developmentAppearance(app), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
     : []
-  /** Work cards open the standalone Development App directly on that task's detail. */
-  const openProgress = (app: AppInfo) => {
+  /** Work cards and progress rows open the standalone Development App on that task's detail. */
+  const openDevelopmentTask = (taskId?: string) => {
     const development = apps.find((candidate) => candidate.id === 'development')
-    if (development) void runApp(development, 'release', app.id)
+    if (!development) return
+    const known = taskId !== undefined && apps.some((app) => app.id === taskId)
+    void runApp(development, 'release', known ? taskId : undefined)
   }
+  const openProgress = (app: AppInfo) => openDevelopmentTask(app.id)
 
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */
   const takePhoto = async () => {
@@ -334,6 +337,7 @@ export default function App() {
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries} development={development}
+        onOpenDevelopment={openDevelopmentTask}
         contextPercent={contextPercent} contextBreakdown={latestUsage?.breakdown}
         contextWindowTokens={contextWindow} contextTriggerTokens={triggerTokens}
         composerRef={composerRef} imageInputRef={imageInputRef} t={t} />

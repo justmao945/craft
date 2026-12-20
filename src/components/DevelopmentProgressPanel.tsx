@@ -20,15 +20,21 @@ function detailLabel(entry: DevelopmentEntry, t: Translator): string {
     : t('development.next', { task: entry.current })
 }
 
-/** The long-press sheet on the Apps button: one progress row per developing App. */
-export function DevelopmentProgressPanel({ development, t }: { development: DevelopmentProgress; t: Translator }) {
+/** The long-press sheet on the Apps button: one progress row per developing App, each opening
+ * its Development App task detail. */
+export function DevelopmentProgressPanel({ development, t, onOpen }: {
+  development: DevelopmentProgress
+  t: Translator
+  onOpen: (id: string) => void
+}) {
   const { entries } = development
   return <section className="plus-panel progress-panel" role="dialog" aria-label={t('development.title')}>
     {entries.length > 0
       ? <div className="progress-list">
         {entries.map((entry) => {
           const detail = detailLabel(entry, t)
-          return <div className={`progress-row state-${entry.state}`} key={entry.id}>
+          return <button type="button" className={`progress-row state-${entry.state}`} key={entry.id}
+            onClick={() => onOpen(entry.id)}>
             <AppBadge icon={entry.icon} tone={entry.tone} size={36} />
             <div className="progress-row-main">
               <div className="progress-row-head">
@@ -43,7 +49,8 @@ export function DevelopmentProgressPanel({ development, t }: { development: Deve
               </small>
               {entry.total > 0 && <span className="progress-bar" aria-hidden="true"><i style={{ width: `${entry.percent}%` }} /></span>}
             </div>
-          </div>
+            <svg className="progress-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" /></svg>
+          </button>
         })}
       </div>
       : <div className="progress-empty">
