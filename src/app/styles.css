@@ -346,13 +346,6 @@ button.work-card:active { background: var(--soft); }
 @keyframes development-row { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
 .progress-panel { gap: 12px; padding: 12px; max-height: min(58dvh, 440px); }
-.progress-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 2px 2px 0; }
-.progress-head > div { display: grid; min-width: 0; gap: 4px; }
-.progress-head strong { font-size: 14px; font-weight: 650; }
-.progress-head small { color: var(--muted); font-size: 11.5px; }
-.progress-percent { flex: 0 0 auto; color: var(--accent-ink); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-.progress-overall { padding: 0 2px; }
-.progress-overall .progress-bar { height: 5px; margin-top: 0; }
 .progress-list { display: grid; gap: 6px; }
 .progress-row { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--bg); padding: 9px 10px; }
 .progress-row-main { display: grid; min-width: 0; flex: 1; gap: 4px; }

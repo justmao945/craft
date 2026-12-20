@@ -20,27 +20,10 @@ function detailLabel(entry: DevelopmentEntry, t: Translator): string {
     : t('development.next', { task: entry.current })
 }
 
-/** The long-press sheet on the Apps button: aggregate progress and one row per App. */
+/** The long-press sheet on the Apps button: one progress row per developing App. */
 export function DevelopmentProgressPanel({ development, t }: { development: DevelopmentProgress; t: Translator }) {
-  const { entries, total, completed, percent, active } = development
-  const summary = total > 0
-    ? t('development.overall', { completed, total })
-    : active ? t('development.state.working') : t('development.empty')
+  const { entries } = development
   return <section className="plus-panel progress-panel" role="dialog" aria-label={t('development.title')}>
-    <header className="progress-head">
-      <div>
-        <strong>{t('development.title')}</strong>
-        <small>{summary}</small>
-      </div>
-      {total > 0 && <span className="progress-percent">{Math.round(percent)}%</span>}
-    </header>
-    {(total > 0 || active) && <div className="progress-overall">
-      <span className="progress-bar" aria-hidden="true">
-        {total > 0
-          ? <i className={active ? 'flow' : ''} style={{ width: `${percent}%` }} />
-          : <i className="indeterminate" />}
-      </span>
-    </div>}
     {entries.length > 0
       ? <div className="progress-list">
         {entries.map((entry) => {
