@@ -1,6 +1,7 @@
 import { appStore, generalStore, preview } from '../platform/native'
 import { listMemory, readMemory, readMemoryKey, removeMemory, searchMemory, writeMemory, writeMemoryKey } from './memory'
 import { applyFileEdit, sliceFileLines } from './context'
+import { capText } from './toolOutput'
 import { optionalNumber, optionalString, stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
@@ -53,8 +54,14 @@ export async function runPreviewTool(args: ToolArguments, appId: string): Promis
     case 'input':
       await preview.input(appId, { testId: optionalString(args, 'testId'), label: optionalString(args, 'label'), value: stringArgument(args, 'value', true) })
       return { ok: true }
-    case 'logs':
-      return { logs: await preview.logs(appId) }
+    case 'logs': {
+      const logs = await preview.logs(appId)
+      const omitted = Math.max(0, logs.length - 60)
+      return {
+        logs: logs.slice(-60).map((line) => capText(line, 500)),
+        ...(omitted ? { omitted } : {}),
+      }
+    }
     default:
       throw new Error('Unknown preview action')
   }

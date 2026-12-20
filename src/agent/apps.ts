@@ -12,4 +12,4 @@ export async function resolveApp(key: string): Promise<AppInfo> {
 }
 
 export const noProject = (app: AppInfo) => `"${app.name}" has no development project (its sources were deleted); it can only run`
-export const buildStatus = (app: AppInfo) => app.releaseSnapshotId ? (app.hasDraft ? 'published, with unpublished changes' : 'published') : app.hasDraft ? 'draft, not published' : 'no build yet'
+export const buildStatus = (app: AppInfo) => app.releaseSnapshotId ? (app.hasDraft ? 'published+draft' : 'published') : app.hasDraft ? 'draft' : 'none'

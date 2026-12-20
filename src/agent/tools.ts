@@ -32,7 +32,7 @@ const emptyParameters = { type: 'object', properties: {} }
 
 const appDefinition = {
   name: 'app',
-  description: 'Manage Apps and their source snapshots. list: inspect builds/projects. create: make an empty App (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation.',
+  description: 'Manage Apps and their source snapshots. list: inspect builds/projects (status: published, published+draft, draft, none); avoid repeated lists after remove, which already returns the remaining status. create: make an empty App (normally use work start instead). open: run its release or draft. remove: remove its release or development project after confirmation; layer is release or project. history: list source snapshots. checkpoint: create a source snapshot with message. rollback: restore a snapshot by snapshot id after confirmation.',
   parameters: { type: 'object', properties: {
     action: actions(['list', 'create', 'open', 'remove', 'history', 'checkpoint', 'rollback'], 'Operation'),
     app: appArgument, name: { type: 'string' }, layer: { type: 'string', enum: ['release', 'project'] },
@@ -41,7 +41,7 @@ const appDefinition = {
 }
 const workDefinition = {
   name: 'work',
-  description: 'Talk to persistent App work sessions asynchronously. start: create an App when app is omitted, or resume the named App; send: queue a follow-up for a running/idle session; status: inspect current/queued work, its latest report and shared todo progress; stop: stop it and clear its queue. start/send return immediately and address the durable session by App id. Completion reports arrive in the assistant conversation automatically.',
+  description: 'Talk to persistent App work sessions asynchronously. start: create an App when app is omitted, or resume the named App; send: queue a follow-up for a running/idle session; status: inspect mailbox state with a compact todo summary and capped latest report (completion reports arrive automatically; check sparingly); stop: stop it and clear its queue. start/send return immediately and address the durable session by App id.',
   parameters: { type: 'object', properties: {
     action: actions(['start', 'send', 'status', 'stop'], 'Mailbox operation'),
     app: appArgument, brief: { type: 'string', description: 'Self-contained request in the user language' },
@@ -63,7 +63,7 @@ const buildDefinition = {
 }
 const previewDefinition = {
   name: 'preview',
-  description: 'Verify the current real off-screen preview. inspect: semantic UI tree. screenshot: actual rendered screen. click: control by testId or visible text. input: enter value by testId or label. logs: console/runtime errors.',
+  description: 'Verify the current real off-screen preview. inspect: compact semantic UI tree of visible/labelled elements (capped). screenshot: actual rendered screen. click: control by testId or visible text. input: enter value by testId or label. logs: recent capped console/runtime errors.',
   parameters: { type: 'object', properties: {
     action: actions(['inspect', 'screenshot', 'click', 'input', 'logs'], 'Preview operation'),
     testId: { type: 'string' }, text: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
@@ -82,7 +82,7 @@ const todoDefinition = {
 }
 const memoryDefinition = {
   name: 'memory',
-  description: 'Assistant-only long-term memory and persona. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event. read with seq returns raw events around a hit; read with key returns a durable JSON value. write with text creates a note, or replaces one when id is supplied. Keep one note per topic: you judge whether an existing note covers the same thing — search for it first, and when it does, rewrite that note by id so the old and new facts share one entry instead of near-duplicates; create a separate note only for a genuinely different topic. write with key and value stores a durable JSON value. The persona key holds {id, custom}; reading it also lists presets, and writing a preset id or custom prompt applies from the next message. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
+  description: 'Assistant-only long-term memory and persona. search uses SQLite FTS4/system ICU/BM25 over editable notes and durable chat events; results include kind=note/event with concise event snippets (notes capped); read with seq returns raw events around a hit; read with key returns a durable JSON value. write with text creates a note, or replaces one when id is supplied. Keep one note per topic: you judge whether an existing note covers the same thing — search for it first, and when it does, rewrite that note by id so the old and new facts share one entry instead of near-duplicates; create a separate note only for a genuinely different topic. write with key and value stores a durable JSON value. The persona key holds {id, custom}; reading it also lists presets, and writing a preset id or custom prompt applies from the next message. list inspects notes; remove deletes a note by id. Search proactively for prior decisions, preferences and unknown past details.',
   parameters: { type: 'object', properties: {
     action: actions(['search', 'read', 'write', 'list', 'remove'], 'Memory operation'),
     query: { type: 'string' }, seq: { type: 'integer', minimum: 1 }, id: { type: 'string' }, text: { type: 'string' },
@@ -93,7 +93,7 @@ const memoryDefinition = {
 }
 const scheduleDefinition = {
   name: 'schedule',
-  description: 'Persistent native Android background tasks, executed even after the Kaiwu Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model with the device date/time/timezone and stores/notifies its answer, without chat tools. For recurrence use interval plus unit=hours|days|months (positive integer); months follow the calendar, not a fixed 30 days. dailyAt cannot be combined with recurrence. list returns current time, tasks and latest results; cancel removes a task by id. create and list also return health. exactAlarms=false: tasks may run late until the user allows alarms and reminders for Kaiwu Craft in system settings. notifications=false: results stay invisible until Kaiwu Craft notifications are on. background says whether an alarm has started Kaiwu Craft itself; while vendor is vivo and background is not verified, or background is failed, add one short note asking the user to allow auto-start and background power use for Kaiwu Craft in the system settings (vivo/iQOO, verified on OriginOS: app info > 权限 > 所有权限 > 自启动, and app info > 电量 > 后台耗电管理 > 允许后台耗电), because otherwise an alarm cannot wake a frozen or killed app and the task only runs when Kaiwu Craft is next opened. recent lists the latest runs with source and lateMs: alarm is on time; fallback or startup means that run\'s alarm never arrived, which explains a late or missed task.',
+  description: 'Persistent native Android background tasks, executed even after the Kaiwu Craft process exits. create requires a self-contained brief and exactly one timing: inMinutes, runAt (ISO 8601), or dailyAt (HH:mm, repeating daily). kind=reminder posts the brief locally; kind=agent independently asks the configured model with the device date/time/timezone and stores/notifies its answer, without chat tools. For recurrence use interval plus unit=hours|days|months (positive integer); months follow the calendar, not a fixed 30 days. dailyAt cannot be combined with recurrence. list returns current time, health, compact tasks with capped brief/result previews, and up to 3 recent runs; cancel removes a task by id. create returns the compact task and health. exactAlarms=false: tasks may run late until the user allows alarms and reminders for Kaiwu Craft in system settings. notifications=false: results stay invisible until Kaiwu Craft notifications are on. background says whether an alarm has started Kaiwu Craft itself; while vendor is vivo and background is not verified, or background is failed, add one short note asking the user to allow auto-start and background power use for Kaiwu Craft in the system settings (vivo/iQOO, verified on OriginOS: app info > 权限 > 所有权限 > 自启动, and app info > 电量 > 后台耗电管理 > 允许后台耗电), because otherwise an alarm cannot wake a frozen or killed app and the task only runs when Kaiwu Craft is next opened. recent lists the latest runs with source and lateMs: alarm is on time; fallback or startup means that run\'s alarm never arrived, which explains a late or missed task.',
   parameters: { type: 'object', properties: {
     action: actions(['create', 'list', 'cancel'], 'Schedule operation'),
     id: { type: 'string', description: 'Task id for cancel' },
@@ -107,10 +107,11 @@ const scheduleDefinition = {
 }
 const webDefinition = {
   name: 'web',
-  description: 'Current external information, separate from on-device memory. search: query the web, optionally with page content; read: fetch one linked/search-result URL as Markdown. Cite URLs used.',
+  description: 'Current external information, separate from on-device memory. search: query the web (default 5 concise results, max 6; need_content adds short capped excerpts, best only when snippets are insufficient); read: fetch one URL as a capped Markdown excerpt. Prefer search for breadth, then read one result for detail. Cite URLs used.',
   parameters: { type: 'object', properties: {
     action: actions(['search', 'read'], 'Web operation'), query: { type: 'string' }, url: { type: 'string' },
-    count: { type: 'integer', minimum: 1, maximum: 10 }, need_content: { type: 'boolean' },
+    count: { type: 'integer', minimum: 1, maximum: 6 },
+    need_content: { type: 'boolean', description: 'Include a short excerpt per result; use web read for full detail' },
   }, required: ['action'] },
 }
 const delegateDefinition = {

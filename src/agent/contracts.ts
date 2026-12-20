@@ -18,6 +18,10 @@ export type AppLayer = 'uninstall' | 'project'
 export type ConfirmationKind = 'publish' | 'rollback' | AppLayer
 /** Mailbox operation against one persistent App work session. */
 export type WorkAction = 'start' | 'send' | 'status' | 'stop'
+export interface WorkTodoSummary {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
 /** Immediate mailbox state; completion is delivered separately as an asynchronous report. */
 export interface WorkSessionResult {
   accepted?: boolean
@@ -26,7 +30,7 @@ export interface WorkSessionResult {
   app?: string
   queued?: number
   report?: string
-  todos?: TodoItem[]
+  todos?: WorkTodoSummary[]
 }
 
 export interface AgentHooks {

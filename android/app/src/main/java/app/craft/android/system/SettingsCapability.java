@@ -42,7 +42,8 @@ final class SettingsCapability {
         String baseUrl = current.optString("baseUrl", "");
         String model = current.optString("model", "");
         String effort = input.optString("reasoningEffort", current.optString("reasoningEffort", "high"));
-        long contextWindow = current.optLong("contextWindow", 1000000L);
+        long contextWindow = current.optLong("contextWindow", 0L);
+        if (contextWindow <= 0) contextWindow = 1_000_000L;
         double compaction = input.optDouble("compactionPercent", current.optDouble("compactionPercent", 50.0));
         bridge.store().setAgentConfig(apiKey, baseUrl, model, effort, contextWindow, compaction);
         current.put("apiKey", apiKey);

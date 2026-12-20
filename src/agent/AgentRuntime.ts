@@ -2,6 +2,7 @@ import { compileProject } from '../compiler/compiler'
 import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appStore, preview } from '../platform/native'
 import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { executeAppTool } from './appTools'
+import { buildStatus } from './apps'
 import { uploadImage } from './imageClient'
 import type { AgentConfig, AppInfo, BuildArtifact, TokenUsage, WorkStep } from '../shared/types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
@@ -19,6 +20,7 @@ import { noProject, resolveApp } from './apps'
 import { generalTools, optionalNumber, projectTools, stringArgument, subagentTools, ToolArgumentsSchema, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
+import { capText, clampWebCount } from './toolOutput'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
@@ -330,7 +332,7 @@ export class AgentRuntime {
     this.subagentApp = app
     try {
       const assistant = await this.runLoop(config, messages, () => subagentTools, SUBAGENT_STATUS_PREFIX)
-      return { ok: true, report: assistant.content ?? 'Done' }
+      return { ok: true, report: capText(assistant.content ?? 'Done', 2000) }
     } finally {
       this.subagentRunning = false
       this.subagentApp = undefined
@@ -353,7 +355,7 @@ export class AgentRuntime {
         const retry = this.networkRetry(this.subagentRunning ? SUBAGENT_STATUS_PREFIX : '')
         switch (stringArgument(args, 'action')) {
           case 'search':
-            return webSearch(config, stringArgument(args, 'query'), Math.min(10, optionalNumber(args, 'count') ?? 5), args.need_content === true, retry)
+            return webSearch(config, stringArgument(args, 'query'), clampWebCount(optionalNumber(args, 'count')), args.need_content === true, retry)
           case 'read':
             return readUrl(config, stringArgument(args, 'url'), retry)
           default:
@@ -416,7 +418,11 @@ export class AgentRuntime {
         await appStore.saveBuild(app.id, snapshot.id, build.artifact.js, build.artifact.css, false, build.artifact.icon)
         const published = await appStore.publish(app.id, snapshot.id)
         await this.hooks.onAppsChanged()
-        return { ok: true, app: published, snapshot }
+        return {
+          ok: true,
+          app: { id: published.id, name: published.name, status: buildStatus(published), project: published.hasWorkspace },
+          snapshot: { id: snapshot.id, message: capText(snapshot.message, 200), createdAt: snapshot.createdAt },
+        }
       }
       default:
         throw new Error(`Unknown tool: ${name}`)

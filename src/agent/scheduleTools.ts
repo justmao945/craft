@@ -1,5 +1,6 @@
 import { schedules } from '../platform/native'
 import type { ScheduleUnit } from '../shared/schedules'
+import { compactScheduleList, compactScheduleTask } from './toolOutput'
 import { optionalNumber, optionalString, stringArgument } from './tools'
 import type { ToolArguments } from './tools'
 
@@ -14,10 +15,10 @@ export async function executeScheduleTool(args: ToolArguments): Promise<unknown>
       const { task, health } = await schedules.create({
         title: optionalString(args, 'title') ?? brief.slice(0, 60), brief, kind, ...timing,
       })
-      return { task, health }
+      return { task: compactScheduleTask(task), health }
     }
     case 'list':
-      return schedules.list()
+      return compactScheduleList(await schedules.list())
     case 'cancel':
       await schedules.cancel(stringArgument(args, 'id'))
       return { ok: true }

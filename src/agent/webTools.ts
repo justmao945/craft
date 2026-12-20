@@ -5,6 +5,7 @@ import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
 import { CONNECT_TIMEOUT_MS, NetworkError, TOOL_READ_TIMEOUT_MS, withNetworkRetry } from './network'
 import type { NetworkRetryHooks } from './network'
+import { clampWebCount, shapeWebPage, shapeWebSearchResults } from './toolOutput'
 
 /**
  * The agent's web access: DeepSeek's Search & Fetch APIs. The conversational server tools
@@ -25,11 +26,6 @@ const SearchResponseSchema = z.object({
 })
 const FetchResponseSchema = z.object({ title: z.string().default(''), content: z.string().default('') })
 
-/** Bounds one page of text handed to the model; the rest is named as truncated. */
-function capText(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit)}\n…[truncated ${text.length - limit} characters]` : text
-}
-
 /** Bearer JSON POST on the native stack, as the buffered chat request. A transport failure is retried
  *  through `retry`, which also carries the run's stop. */
 async function call(config: AgentConfig, path: string, data: Record<string, unknown>, retry: NetworkRetryHooks): Promise<unknown> {
@@ -47,20 +43,16 @@ async function call(config: AgentConfig, path: string, data: Record<string, unkn
   return response.data
 }
 
-/** Web results with model-oriented summaries; page text only on request, capped at 4000 chars each. */
+/** Concise search results: at most 6, capped summaries, and short excerpts only when requested. */
 export async function webSearch(config: AgentConfig, query: string, count: number, needContent: boolean, retry: NetworkRetryHooks) {
-  const payload = SearchResponseSchema.parse(await call(config, '/v1/tools/search', { query, count, need_content: needContent }, retry))
-  return {
-    results: payload.results.map((result) => ({
-      title: result.title, url: result.url, snippet: result.snippet, summary: result.summary,
-      siteName: result.site_name ?? undefined, date: result.date ?? undefined,
-      ...(needContent ? { content: capText(result.content, 4000) } : {}),
-    })),
-  }
+  const payload = SearchResponseSchema.parse(await call(config, '/v1/tools/search', {
+    query, count: clampWebCount(count), need_content: needContent,
+  }, retry))
+  return shapeWebSearchResults(payload.results, needContent)
 }
 
-/** One page as Markdown, capped at 8000 characters. */
+/** One page as Markdown, capped at 6000 characters. */
 export async function readUrl(config: AgentConfig, url: string, retry: NetworkRetryHooks) {
   const page = FetchResponseSchema.parse(await call(config, '/v1/tools/fetch', { url }, retry))
-  return { title: page.title, content: capText(page.content, 8000) }
+  return shapeWebPage(page.title, page.content)
 }

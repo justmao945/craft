@@ -49,7 +49,7 @@ export function ContextUsagePanel({ breakdown, windowTokens, triggerTokens, hasU
   return <section className="plus-panel context-panel" role="dialog" aria-label={t('context.title')}>
     <div className="context-meta">
       <span>{t('context.used', { used: formatTokens(total), window: formatTokens(windowTokens) })}</span>
-      <span>{t('context.threshold', { percent: thresholdPercent })}</span>
+      <span>{t('context.threshold', { threshold: formatTokens(triggerTokens), percent: thresholdPercent })}</span>
     </div>
     <div className="context-stack" aria-hidden="true">
       {parts.map((part) => <i key={part.id} className={`ctx-${part.id}`} style={{ width: `${part.tokens / total * 100}%` }} />)}

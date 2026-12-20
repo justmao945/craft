@@ -3,6 +3,7 @@ import type { MessageKey } from '../shared/i18n'
 import { appSettings, generalStore } from '../platform/native'
 import { currentPersona, personaPresets } from './personas'
 import type { PersonaId, PersonaSettings } from './personas'
+import { capText } from './toolOutput'
 import { dialogueBlocks } from './context'
 import type { ModelMessage } from './context'
 
@@ -31,10 +32,16 @@ export async function searchMemory(query: string) {
   const terms = memoryTerms(query)
   if (!terms.length) return []
   const results = await generalStore.searchMemory(terms, 8)
-  return results.map((result) => result.kind === 'note' ? result : {
-    ...result,
-    snippet: snippet(result.text, terms),
-  })
+  return results.map((result) => result.kind === 'note'
+    ? { ...result, text: capText(result.text, 1200) }
+    : {
+      kind: result.kind,
+      id: result.id,
+      ...(result.seq !== undefined ? { seq: result.seq } : {}),
+      role: result.role,
+      snippet: snippet(result.text, terms),
+      score: result.score,
+    })
 }
 
 function snippet(text: string, terms: string[]): string {

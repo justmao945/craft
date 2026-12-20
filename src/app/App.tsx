@@ -22,6 +22,7 @@ import { useRecentApps } from './useRecentApps'
 import { useChatWallpaper } from './useChatWallpaper'
 import { useDevelopmentFeed } from './useDevelopmentFeed'
 import { listenForSystemActions } from './systemActions'
+import { compactWorkStatus } from '../agent/toolOutput'
 import { developmentFingerprint, summarizeDevelopment } from './developmentProgress'
 import type { DevelopmentInput } from './developmentProgress'
 import type { AgentConfig, AppInfo } from '../shared/types'
@@ -148,12 +149,12 @@ export default function App() {
         conversation.stop()
         return { status: 'stopped' as const, appId: target.id, app: target.name, queued: 0 }
       }
-      return {
+      return compactWorkStatus({
         status: conversation.busy ? 'running' as const : conversation.queued ? 'queued' as const : 'idle' as const,
         appId: target.id, app: target.name, queued: conversation.queued,
         todos: conversation.todos,
         report: conversation.lastReport || conversation.messages.slice().reverse().find((message) => message.role === 'assistant')?.text,
-      }
+      })
     }
     let target = app
     if (target && !target.hasWorkspace) {
