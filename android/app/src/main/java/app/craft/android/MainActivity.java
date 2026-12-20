@@ -155,7 +155,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         Intent intent = getIntent();
         if (intent != null && intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
-                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null);
+                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null, null);
         }
     }
 
@@ -166,7 +166,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         if (chatWebView == null) return;
         if (intent.hasExtra(EXTRA_APP_ID)) {
             openVisiblePreview(intent.getStringExtra(EXTRA_APP_ID),
-                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null);
+                    intent.getStringExtra(EXTRA_ENVIRONMENT), intent.getStringExtra(EXTRA_TITLE), null, null);
         } else if (!chatDestroyed) {
             chatWebView.requestLayout();
             chatWebView.invalidate();
@@ -176,12 +176,12 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
     /** Opens an App over the chat; `onShown` runs once its page covers the chat, see
      *  DesktopPreviewController.open. */
-    public void openVisiblePreview(String appId, String environment, String title, Runnable onShown) {
+    public void openVisiblePreview(String appId, String environment, String title, String taskId, Runnable onShown) {
         if (desktopPreview == null) {
             if (onShown != null) onShown.run();
             return;
         }
-        desktopPreview.open(appId, environment, title, onShown);
+        desktopPreview.open(appId, environment, title, taskId, onShown);
     }
 
     /** The system hands the launch splash over at the first content draw, while the page is still

@@ -3,6 +3,10 @@ package app.craft.android.system;
 import app.craft.android.MainActivity;
 import app.craft.android.store.CraftStore;
 
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -18,6 +22,7 @@ final class SettingsCapability {
         if ("settings:saveConfig".equals(action)) return saveConfig(bridge, new JSONObject(payload));
         if ("settings:setWallpaper".equals(action)) return setWallpaper(bridge, payload);
         if ("settings:pickWallpaper".equals(action)) return pickWallpaper(bridge);
+        if ("settings:openApiKeyPage".equals(action)) return openApiKeyPage(bridge);
         throw new IllegalArgumentException("Unknown settings action: " + action);
     }
 
@@ -62,6 +67,18 @@ final class SettingsCapability {
             throw new IllegalArgumentException("Invalid wallpaper");
         }
         bridge.emit("settings:wallpaper", encoded);
+        return "";
+    }
+
+    private static String openApiKeyPage(SystemAppBridge bridge) {
+        Context context = bridge.context();
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/api_keys"));
+        if (!(context instanceof MainActivity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            throw new IllegalStateException("No browser is available");
+        }
         return "";
     }
 

@@ -179,11 +179,11 @@ export default function App() {
   }
 
   /** Loads development plans before opening its App; all other Apps open their newest build. */
-  const runApp = useCallback(async (app: AppInfo, environment: 'release' | 'draft' = app.releaseSnapshotId ? 'release' : 'draft'): Promise<void> => {
+  const runApp = useCallback(async (app: AppInfo, environment: 'release' | 'draft' = app.releaseSnapshotId ? 'release' : 'draft', taskId?: string): Promise<void> => {
     if (environment === 'release' ? !app.releaseSnapshotId : !app.hasDraft) return
     try {
       if (app.id === 'development') await loadDevelopment()
-      await (environment === 'release' ? preview.openRelease(app.id, app.name) : preview.openDraft(app.id, app.name))
+      await (environment === 'release' ? preview.openRelease(app.id, app.name, false, taskId) : preview.openDraft(app.id, app.name, false, taskId))
       rememberRecentApp(app.id)
     } catch (error) {
       showError(error)
@@ -207,10 +207,10 @@ export default function App() {
     ? apps.filter((app) => runnable(app) && app.name.toLocaleLowerCase(locale).includes(typed)).sort(byDate)
       .map((app) => ({ key: app.id, ...appearanceOf(app, apps), name: app.name, hint: t('match.open'), run: () => void runApp(app) })).slice(0, 4)
     : []
-  /** Work cards open the standalone Development App, which presents the simplified live feed. */
-  const openProgress = () => {
-    const development = apps.find((app) => app.id === 'development')
-    if (development) void runApp(development)
+  /** Work cards open the standalone Development App directly on that task's detail. */
+  const openProgress = (app: AppInfo) => {
+    const development = apps.find((candidate) => candidate.id === 'development')
+    if (development) void runApp(development, 'release', app.id)
   }
 
   /** Captures a rear-camera photo with the native Camera plugin and attaches its data URL. */

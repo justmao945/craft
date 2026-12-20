@@ -240,7 +240,7 @@ public class CraftPreviewPlugin extends Plugin {
         }
         boolean offscreen = call.getBoolean("background") != null && call.getBoolean("background");
         if (!offscreen) {
-            openVisible(call, appId, environment, call.getString("title"));
+            openVisible(call, appId, environment, call.getString("title"), call.getString("taskId"));
             return;
         }
         getBridge().executeOnMainThread(() -> {
@@ -258,7 +258,7 @@ public class CraftPreviewPlugin extends Plugin {
 
     /** Opens the App on the main thread and resolves once its page covers the chat. (An Activity intent
      *  used to carry this through the system first, which left the chat uncovered for several frames.) */
-    private void openVisible(PluginCall call, String appId, String environment, String title) {
+    private void openVisible(PluginCall call, String appId, String environment, String title, String taskId) {
         getBridge().executeOnMainThread(() -> {
             MainActivity activity = MainActivity.peek();
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -266,7 +266,7 @@ public class CraftPreviewPlugin extends Plugin {
                 return;
             }
             try {
-                activity.openVisiblePreview(appId, environment, title,
+                activity.openVisiblePreview(appId, environment, title, taskId,
                         () -> call.resolve(new JSObject().put("ok", true)));
             } catch (Exception e) {
                 call.reject(e.getMessage(), e);

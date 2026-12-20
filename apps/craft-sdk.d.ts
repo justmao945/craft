@@ -1,6 +1,6 @@
 /** Host module every App may import; the project compiler resolves it from window.CraftRuntime. */
 interface Window {
-  CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string }
+  CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string; developmentTaskId?: string }
   /** System Header/hardware Back: true consumes an internal navigation, false exits the root. */
   craftSystemBack?: () => boolean
 }
@@ -69,6 +69,8 @@ declare module '@craft/sdk' {
     setWallpaper(wallpaper: BuiltInChatWallpaper): void
     /** Opens the system photo picker and applies the chosen image to the chat background. */
     pickWallpaper(): void
+    /** Opens the official DeepSeek API key page in the browser. */
+    openApiKeyPage(): void
     /** Reads the saved key's DeepSeek account balance. */
     balance(): Promise<ModelBalance>
   }
@@ -78,9 +80,14 @@ declare module '@craft/sdk' {
     content: string
     status: 'pending' | 'in_progress' | 'completed'
   }
+  export interface DevelopmentIcon {
+    svg: string
+    background: string
+  }
   export interface DevelopmentProject {
     id: string
     name: string
+    icon?: DevelopmentIcon
     state: 'running' | 'queued' | 'idle'
     queued: number
     /** When the current run was requested, in epoch milliseconds. */
@@ -98,5 +105,7 @@ declare module '@craft/sdk' {
   /** Process-memory Development App feed, refreshed by the host while work sessions run. */
   export const development: {
     snapshot(): DevelopmentSnapshot
+    /** The task selected by a chat card, when the App was opened directly into details. */
+    readonly initialTaskId?: string
   }
 }

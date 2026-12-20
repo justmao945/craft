@@ -77,6 +77,8 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
     public String environment;
     /** Notification-selected schedule row; null for ordinary App launches. */
     public String scheduleId;
+    /** Development task selected from a chat card; null when opening the task list. */
+    public String developmentTaskId;
 
     @SuppressLint("SetJavaScriptEnabled")
     public PreviewRenderer(Context context, WebView webView, CraftStore store,
@@ -253,6 +255,7 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         appId = null;
         environment = null;
         scheduleId = null;
+        developmentTaskId = null;
         if (webView.getParent() instanceof ViewGroup) {
             ((ViewGroup) webView.getParent()).removeView(webView);
         }

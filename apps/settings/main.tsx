@@ -12,7 +12,7 @@ const LABELS = {
   model: zh ? '模型' : 'Model',
   service: zh ? '模型服务' : 'Model service',
   apiKey: 'API Key',
-  keyNote: zh ? 'API Key 加密保存在本机，仅用于模型请求' : 'The API key is encrypted on this device and only used for model requests',
+  applyKey: zh ? '申请 API Key' : 'Get API Key',
   generation: zh ? '生成偏好' : 'Generation',
   effort: zh ? '思考强度' : 'Thinking effort',
   effortHint: zh ? '更高强度通常更慢，也会消耗更多 Token' : 'Higher effort is slower and uses more tokens',
@@ -159,29 +159,34 @@ function SettingsApp() {
     return <div className="set-root">
       <SettingsNav title={LABELS.model} onBack={() => setPage('home')} />
       <div className="set-scroll" key={page}>
+        <div className="set-card set-balance" data-testid="model-balance">
+          <div className="set-balance-copy">
+            <span>{LABELS.balance}</span>
+            {balance.status === 'loading' && <small>{LABELS.balanceLoading}</small>}
+            {balance.status === 'empty' && <small>{LABELS.balanceEmpty}</small>}
+            {balance.status === 'error' && <button onClick={() => void refreshBalance()}>{LABELS.balanceError}</button>}
+            {balance.status === 'ready' && <small>{balance.value.available ? LABELS.balanceAvailable : LABELS.balanceUnavailable}</small>}
+          </div>
+          {balance.status === 'ready' && <strong data-testid="model-balance-value">{balance.value.total}<small>{balance.value.currency}</small></strong>}
+          {balance.status !== 'empty' && balance.status !== 'error' && <button className="set-balance-refresh" aria-label={LABELS.refreshBalance} disabled={balance.status === 'loading'} onClick={() => void refreshBalance()}>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>}
+        </div>
         <section className="set-group">
           <p className="set-group-title">{LABELS.service}</p>
           <div className="set-card set-fields">
-            <label className="set-field">
-              <span>{LABELS.apiKey}</span>
-              <input type="password" autoComplete="off" placeholder="sk-…" value={data.apiKey}
-                onChange={(event) => setData({ ...data, apiKey: event.target.value })} />
-            </label>
-            <p className="set-note">{LABELS.keyNote}</p>
-            <div className="set-static-row"><span>DeepSeek</span><small>{LABELS.context}</small></div>
-            <div className="set-balance" data-testid="model-balance">
-              <div className="set-balance-copy">
-                <span>{LABELS.balance}</span>
-                {balance.status === 'loading' && <small>{LABELS.balanceLoading}</small>}
-                {balance.status === 'empty' && <small>{LABELS.balanceEmpty}</small>}
-                {balance.status === 'error' && <button onClick={() => void refreshBalance()}>{LABELS.balanceError}</button>}
-                {balance.status === 'ready' && <small>{balance.value.available ? LABELS.balanceAvailable : LABELS.balanceUnavailable}</small>}
+            <div className="set-field">
+              <div className="set-field-head">
+                <span>{LABELS.apiKey}</span>
+                <button type="button" className="set-link" onClick={() => settings.openApiKeyPage()}>
+                  {LABELS.applyKey}
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3h7v7M13 3 5 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
               </div>
-              {balance.status === 'ready' && <strong data-testid="model-balance-value">{balance.value.total}<small>{balance.value.currency}</small></strong>}
-              {balance.status !== 'empty' && balance.status !== 'error' && <button className="set-balance-refresh" aria-label={LABELS.refreshBalance} disabled={balance.status === 'loading'} onClick={() => void refreshBalance()}>
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              </button>}
+              <input type="password" aria-label={LABELS.apiKey} autoComplete="off" placeholder="sk-…" value={data.apiKey}
+                onChange={(event) => setData({ ...data, apiKey: event.target.value })} />
             </div>
+            <div className="set-static-row"><span>DeepSeek</span><small>{LABELS.context}</small></div>
           </div>
         </section>
         <section className="set-group">

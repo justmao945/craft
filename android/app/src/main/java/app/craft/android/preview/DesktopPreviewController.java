@@ -41,7 +41,7 @@ public final class DesktopPreviewController {
     /** Opens an App over the chat page. `onShown` runs once the page covers the chat, and also when the
      *  open is replaced or closed before that, so a caller can close what it showed over the chat
      *  without that change ever being visible. */
-    public void open(String appId, String environment, String title, Runnable onShown) {
+    public void open(String appId, String environment, String title, String taskId, Runnable onShown) {
         if (appId == null || appId.isEmpty() || !(chatWebView.getParent() instanceof ViewGroup parent)) {
             if (onShown != null) onShown.run();
             return;
@@ -68,6 +68,9 @@ public final class DesktopPreviewController {
         preview.setOnFirstFrame(container::showContent);
         if ("schedules".equals(appId)) {
             preview.scheduleId = activity.getIntent().getStringExtra(MainActivity.EXTRA_SCHEDULE_ID);
+        }
+        if ("development".equals(appId)) {
+            preview.developmentTaskId = taskId;
         }
         activity.setTitle(appTitle);
         SystemBars.usePreviewAppearance(activity);
@@ -125,8 +128,9 @@ public final class DesktopPreviewController {
         String appId = renderer.appId;
         String environment = renderer.environment;
         String title = activity.getTitle().toString();
+        String taskId = renderer.developmentTaskId;
         destroyCurrent();
-        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, title, null);
+        if (!activity.isFinishing() && !activity.isDestroyed()) open(appId, environment, title, taskId, null);
     }
 
     private void destroyCurrent() {

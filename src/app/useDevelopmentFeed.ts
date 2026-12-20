@@ -49,6 +49,7 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) 
       return {
         id: app.id,
         name: app.name,
+        icon: app.icon,
         state: live?.busy ? 'running' : live?.queued ? 'queued' : 'idle',
         queued: live?.queued ?? 0,
         startedAt: live?.startedAt ?? 0,

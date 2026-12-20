@@ -1,3 +1,5 @@
+import type { AppIcon } from './types'
+
 export interface DevelopmentTodo {
   id: string
   content: string
@@ -7,6 +9,8 @@ export interface DevelopmentTodo {
 export interface DevelopmentProject {
   id: string
   name: string
+  /** The App's released or draft icon when one was authored. */
+  icon?: AppIcon
   state: 'running' | 'queued' | 'idle'
   queued: number
   /** When the current run was requested, in epoch milliseconds. */

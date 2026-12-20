@@ -4,10 +4,6 @@ export const locale = isZh ? 'zh-CN' : 'en'
 
 const dict = {
   title: ['任务', 'Tasks'],
-  loading: ['正在读取任务…', 'Loading tasks…'],
-  refresh: ['刷新', 'Refresh'],
-  refreshing: ['正在刷新…', 'Refreshing…'],
-  summary: ['{upcoming} 个待运行 · {finished} 个已结束', '{upcoming} upcoming · {finished} finished'],
   emptyTitle: ['还没有任务', 'No tasks yet'],
   emptyHint: ['对开物说「每天早上 8 点提醒我喝水」，任务和每次运行的结果就会出现在这里。', 'Ask Kaiwu to remind you or run something at a set time; tasks and their latest result show up here.'],
   errorTitle: ['无法读取任务', "Couldn't read tasks"],

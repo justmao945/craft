@@ -5,7 +5,7 @@ import { schedules } from '@craft/sdk'
 import type { ScheduleTask } from '@craft/sdk'
 import { formatTime, repeatLabel } from './schedule'
 import { locale, t } from './i18n'
-import { AlarmClock, AlertTriangle, Bell, CheckCircle2, ChevronDown, Clock, RefreshCw, Sparkles } from './icons'
+import { AlarmClock, AlertTriangle, Bell, CheckCircle2, ChevronDown, Clock, Sparkles } from './icons'
 import './base.css'
 import './styles.css'
 import './states.css'
@@ -15,10 +15,6 @@ const CLAMP_LENGTH = 260
 const BRIEF_CLAMP_LENGTH = 80
 
 type Status = 'scheduled' | 'completed' | 'failed'
-
-function RefreshGlyph({ spinning }: { spinning: boolean }) {
-  return <RefreshCw className={spinning ? 'spin' : ''} size={19} strokeWidth={1.9} aria-hidden="true" />
-}
 
 function StatusPill({ status }: { status: Status }) {
   const label = status === 'scheduled' ? t('statusScheduled') : status === 'completed' ? t('statusCompleted') : t('statusFailed')
@@ -128,10 +124,8 @@ function App() {
   const [tasks, setTasks] = useState<ScheduleTask[] | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
-    setLoading(true)
     try {
       const data = await schedules.list()
       setTasks(data.tasks)
@@ -139,8 +133,6 @@ function App() {
       setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setLoading(false)
     }
   }, [])
 
@@ -166,21 +158,10 @@ function App() {
     return { upcoming, history }
   }, [tasks])
 
-  const summary = tasks === null ? t('loading') : t('summary', {
-    upcoming: String(groups.upcoming.length), finished: String(groups.history.length),
-  })
-
   return <main className="page">
     <header className="app-nav"><h1>{t('title')}</h1></header>
     <div className="page-scroll">
       <div className="page-body">
-        <header className="page-head">
-          <p className="meta">{summary}</p>
-          <button className="refresh" data-testid="schedules-refresh" aria-label={loading ? t('refreshing') : t('refresh')} disabled={loading} onClick={() => void load()}>
-            <RefreshGlyph spinning={loading} />
-          </button>
-        </header>
-
         {error && (tasks === null
           ? <Notice title={t('errorTitle')}>
             <p className="notice-error">{error}</p>

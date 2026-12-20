@@ -126,8 +126,8 @@ export interface Inspection {
 }
 
 export interface CraftPreviewPlugin {
-  openDraft(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
-  openRelease(options: { appId: string; title: string; background?: boolean }): Promise<{ ok: boolean }>
+  openDraft(options: { appId: string; title: string; background?: boolean; taskId?: string }): Promise<{ ok: boolean }>
+  openRelease(options: { appId: string; title: string; background?: boolean; taskId?: string }): Promise<{ ok: boolean }>
   closePreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   closeBackgroundPreview(options?: Record<string, never>): Promise<{ ok: boolean }>
   screenshot(options?: Record<string, never>): Promise<PreviewScreenshot>
@@ -391,11 +391,11 @@ export const generalStore = {
 }
 
 export const preview = {
-  async openDraft(appId: string, title: string, background = false): Promise<void> {
-    await bridge.preview.openDraft({ appId, title, background })
+  async openDraft(appId: string, title: string, background = false, taskId?: string): Promise<void> {
+    await bridge.preview.openDraft({ appId, title, background, taskId })
   },
-  async openRelease(appId: string, title: string, background = false): Promise<void> {
-    await bridge.preview.openRelease({ appId, title, background })
+  async openRelease(appId: string, title: string, background = false, taskId?: string): Promise<void> {
+    await bridge.preview.openRelease({ appId, title, background, taskId })
   },
   async closePreview(): Promise<void> {
     await bridge.preview.closePreview({})

@@ -8,7 +8,7 @@ import type { BuiltInChatWallpaper, ChatWallpaper } from '../shared/wallpapers'
 
 declare global {
   interface Window {
-    CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string }
+    CRAFT_CONTEXT?: { appId: string; environment: 'draft' | 'release'; scheduleId?: string; developmentTaskId?: string }
   }
 }
 
@@ -59,6 +59,10 @@ const settings = {
   pickWallpaper(): void {
     systemInvoke('settings:pickWallpaper')
   },
+  /** Opens the official DeepSeek page for creating an API key. */
+  openApiKeyPage(): void {
+    systemInvoke('settings:openApiKeyPage')
+  },
   async balance(): Promise<ModelBalance> {
     const { apiKey } = settings.get()
     if (!apiKey) throw new Error('Add an API key to see the balance')
@@ -75,6 +79,8 @@ const development = {
   snapshot() {
     return JSON.parse(systemInvoke('development:snapshot')) as DevelopmentSnapshot
   },
+  /** Set when a chat work card opens one task directly; absent when opening the task list. */
+  initialTaskId: context.developmentTaskId,
 }
 
 const schedules = {
