@@ -7,4 +7,6 @@
     <color name="app_float_stroke">#3A3D4A</color>
     <color name="app_sheet_bg">#1C1C1E</color>
     <color name="app_sheet_handle">#56575E</color>
+    <color name="app_sheet_track">#2A2B31</color>
+    <color name="app_sheet_selected">#3A3B42</color>
 </resources>

@@ -6,6 +6,9 @@
     <string name="app_nav_close">退出</string>
     <string name="app_menu_builtin">开物内置应用</string>
     <string name="app_menu_custom_detail">由开物创建的应用</string>
+    <string name="app_menu_version">版本</string>
+    <string name="app_menu_release">发布版</string>
+    <string name="app_menu_draft">草稿版</string>
     <string name="app_loading">正在打开…</string>
     <string name="agent_channel">后台运行</string>
     <string name="agent_working">运行中</string>

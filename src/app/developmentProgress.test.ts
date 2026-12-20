@@ -14,8 +14,6 @@ function input(overrides: Partial<DevelopmentInput> = {}): DevelopmentInput {
     busy: false,
     queued: 0,
     waiting: false,
-    hasRelease: false,
-    hasDraft: false,
     ...overrides,
   }
 }
@@ -54,19 +52,25 @@ describe('development progress', () => {
     assert.equal(queued.active, true)
   })
 
-  it('keeps runnable Apps with version switches and tracks a starting App with no plan yet', () => {
+  it('excludes settled completed plans while keeping active Apps with a plan', () => {
     const progress = summarizeDevelopment([
       input({ id: 'idle' }),
+      input({ id: 'finished', todos: [
+        { id: 'f1', content: 'Done one', status: 'completed' },
+        { id: 'f2', content: 'Done two', status: 'completed' },
+      ] }),
+      input({ id: 'partial', todos: [
+        { id: 'p1', content: 'Done', status: 'completed' },
+        { id: 'p2', content: 'Next', status: 'pending' },
+      ] }),
       input({ id: 'new', busy: true }),
-      input({ id: 'release-only', hasRelease: true }),
-      input({ id: 'both', hasRelease: true, hasDraft: true }),
     ])
-    assert.deepEqual(progress.entries.map((entry) => entry.id), ['new', 'release-only', 'both'])
-    assert.equal(progress.total, 0)
+    assert.deepEqual(progress.entries.map((entry) => entry.id), ['new', 'partial'])
+    assert.equal(progress.completed, 1)
+    assert.equal(progress.total, 2)
+    assert.equal(progress.percent, 50)
     assert.equal(progress.entries[0].state, 'working')
-    assert.equal(progress.entries[1].state, 'idle')
-    assert.equal(progress.entries[2].hasRelease, true)
-    assert.equal(progress.entries[2].hasDraft, true)
+    assert.equal(progress.entries[1].state, 'paused')
     assert.equal(progress.active, true)
   })
 

@@ -46,7 +46,7 @@ const LONG_PRESS_MS = 450
  *  voice controls while recording, and opens Apps when input is blank. A ring around + fills as
  *  context approaches its compaction trigger; the Apps button's outer ring shows overall App
  *  development progress, and a long press opens the per-App progress sheet. */
-export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, onOpenApp, contextPercent, composerRef, imageInputRef, t }: {
+export function Composer({ input, onInput, onSend, busy, onStop, placeholder, tips, panel, onPanel, voice, onVoice, pendingImage, onPickImage, onRemoveImage, matches, plusEntries, appEntries, development, contextPercent, composerRef, imageInputRef, t }: {
   input: string
   onInput: (value: string) => void
   onSend: (event: FormEvent) => void
@@ -67,7 +67,6 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
   plusEntries: ActionEntry[]
   appEntries: PlusAppEntry[]
   development: DevelopmentProgress
-  onOpenApp: (appId: string, environment: 'release' | 'draft') => void
   /** 0-100: how much of the model context the conversation uses; absent before any usage. */
   contextPercent?: number
   composerRef: RefObject<HTMLTextAreaElement | null>
@@ -159,10 +158,7 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
               </div>
               : <p className="plus-empty">{t('apps.empty')}</p>}
           </section>
-          : <DevelopmentProgressPanel development={development} t={t} onOpenApp={(appId, environment) => {
-          onPanel(null)
-          onOpenApp(appId, environment)
-        }} />}
+          : <DevelopmentProgressPanel development={development} t={t} />}
     </>}
     {voice !== 'idle' && <div className={`voice-status ${voice}`}>
       {voice === 'recording' ? <i className="voice-dot" /> : <LoaderCircle className="spin" size={15} />}
@@ -180,11 +176,10 @@ export function Composer({ input, onInput, onSend, busy, onStop, placeholder, ti
         disabled={voice !== 'idle'}
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => onPanel(panel === 'plus' ? null : 'plus')}>
-        {contextPercent !== undefined && voice === 'idle' && <svg className="context-ring" viewBox="0 0 38 38" aria-hidden="true">
-          <circle className="context-ring-track" cx="19" cy="19" r="17" />
-          <circle className="context-ring-value" cx="19" cy="19" r="17" pathLength="100"
-            strokeDasharray={`${Math.min(100, contextPercent)} 100`} />
-        </svg>}
+        {voice === 'idle' && (contextPercent !== undefined || busy) && <ProgressRing className="context-ring"
+          progress={contextPercent ?? 0}
+          active={busy}
+          indeterminate={contextPercent === undefined} />}
         <Plus size={21} strokeWidth={2.2} />
       </button>
       <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden

@@ -6,6 +6,9 @@
     <string name="app_nav_close">Exit</string>
     <string name="app_menu_builtin">Kaiwu Craft built-in app</string>
     <string name="app_menu_custom_detail">App created with Kaiwu Craft</string>
+    <string name="app_menu_version">Version</string>
+    <string name="app_menu_release">Release</string>
+    <string name="app_menu_draft">Draft</string>
     <string name="app_loading">Opening…</string>
     <!-- The foreground service that keeps an agent working in the background. -->
     <string name="agent_channel">Background work</string>

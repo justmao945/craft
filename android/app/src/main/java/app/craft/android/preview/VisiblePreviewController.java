@@ -55,7 +55,16 @@ public final class VisiblePreviewController {
         } catch (Exception ignored) {
             // A bad or missing icon must never stop the App from opening.
         }
-        AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, this::handleBack);
+        boolean canSwitchVersion = false;
+        try {
+            CraftStore.AppInfo app = store.requireApp(appId);
+            canSwitchVersion = !app.system && app.releaseSnapshotId != null && app.hasDraft
+                    && store.hasBuild(appId, "release") && store.hasBuild(appId, "draft");
+        } catch (Exception ignored) {
+            // A missing or unreadable App has no version switch.
+        }
+        AppContainerView container = new AppContainerView(activity, appId, appTitle, icon, environment,
+                canSwitchVersion, this::handleBack, next -> switchVersion(appId, next));
         int index = Math.min(parent.indexOfChild(chatWebView) + 1, parent.getChildCount());
         parent.addView(container, index, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -97,6 +106,19 @@ public final class VisiblePreviewController {
             if (!"true".equals(handled) && preview == current) close();
         });
         return true;
+    }
+
+    private void switchVersion(String appId, String nextEnvironment) {
+        PreviewRenderer current = preview;
+        if (current == null || !appId.equals(current.appId) || nextEnvironment.equals(current.environment)) return;
+        try {
+            if (!store.hasBuild(appId, nextEnvironment)) return;
+        } catch (Exception ignored) {
+            return;
+        }
+        String title = activity.getTitle().toString();
+        String taskId = current.developmentTaskId;
+        open(appId, nextEnvironment, title, taskId, null);
     }
 
     public void onResume() {
