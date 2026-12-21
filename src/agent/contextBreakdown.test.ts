@@ -37,6 +37,23 @@ describe('context breakdown', () => {
     }
   })
 
+  it('weights inline base64 images by attachment count instead of payload size', () => {
+    const make = (payload: string): ModelMessage[] => [
+      { role: 'system', content: 'You are Craft.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'describe '.repeat(100) },
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${payload}` } },
+        ],
+      },
+    ]
+    const small = buildContextBreakdown(make('AAAA'), [], undefined, 10_000)
+    const huge = buildContextBreakdown(make('A'.repeat(400_000)), [], undefined, 10_000)
+    assert.deepEqual(huge, small)
+    assert.ok((small?.parts.find((part) => part.id === 'attachments')?.tokens ?? 0) > 9_000)
+  })
+
   it('returns undefined without a positive token total', () => {
     assert.equal(buildContextBreakdown([], tools, undefined, 0), undefined)
     assert.equal(buildContextBreakdown([], tools, undefined, -5), undefined)

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeContextJsonl, encodeContextJsonl, findCompactionCut, repairModelContext, stampMessage, stripMessageMetadata } from './context.ts'
+import { contextChars, decodeContextJsonl, encodeContextJsonl, findCompactionCut, repairModelContext, stampMessage, stripMessageMetadata } from './context.ts'
 import type { ModelMessage } from './context.ts'
 
 describe('model context codec and recovery', () => {
@@ -51,6 +51,25 @@ describe('model context codec and recovery', () => {
     assert.equal(result.role, 'tool')
     if (result.role === 'tool') assert.equal(result.tool_call_id, 'call-1')
     assert.match(result.role === 'tool' ? result.content : '', /lost when the context was compacted/)
+  })
+
+  it('ignores inline base64 image payload size in compaction cuts and char counts', () => {
+    const make = (payload: string): ModelMessage[] => [
+      { role: 'system', content: 'system' },
+      { role: 'user', content: 'older request '.repeat(500) },
+      { role: 'assistant', content: 'recent reply' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'look' },
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${payload}` } },
+        ],
+      },
+    ]
+    const small = make('AAAA')
+    const huge = make('A'.repeat(400_000))
+    assert.equal(findCompactionCut(huge, 10_000), findCompactionCut(small, 10_000))
+    assert.equal(contextChars(huge), contextChars(small))
   })
 
   it('never cuts inside a tool-call batch or leaves a tool result leading', () => {

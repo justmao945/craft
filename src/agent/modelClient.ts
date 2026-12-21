@@ -2,23 +2,26 @@ import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
 import { ModelStreamError, openModelStream } from '../platform/modelStream'
-import { stripMessageMetadata } from './context'
 import type { AssistantMessage, ModelMessage } from './context'
-import { wireMessagesWithPlan, wireSystemContent } from './contextBreakdown'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
+import { providerFor } from './providers'
+import type { ToolList } from './providers/types'
 
-/** The DeepSeek Chat Completions client: one native streaming request per round. No agent or tool
- *  logic lives here; native delivery keeps the round alive when the chat document is hidden. */
+/** The Chat Completions client: one native streaming request per round through the configured
+ *  provider adapter. No agent or tool logic lives here; native delivery keeps the round alive when
+ *  the chat document is hidden. */
 
 export const STOP_MESSAGE = 'Kaiwu Craft was stopped by the user'
 
-/** The provider's usage block; DeepSeek also reports the cached part of the prompt. */
+/** The provider's usage block; DeepSeek reports cached prompt tokens in its own field, OpenAI-style
+ *  gateways under prompt_tokens_details. */
 const UsageSchema = z.object({
   prompt_tokens: z.number(),
   completion_tokens: z.number().optional(),
   total_tokens: z.number().optional(),
   prompt_cache_hit_tokens: z.number().optional(),
   prompt_cache_miss_tokens: z.number().optional(),
+  prompt_tokens_details: z.object({ cached_tokens: z.number().optional() }).nullish(),
 })
 /** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
 const StreamChunkSchema = z.object({
@@ -60,12 +63,9 @@ function resetUsage(usage: UsageState): void {
 function recordUsage(usage: UsageState, reported: z.infer<typeof UsageSchema>): void {
   usage.promptTokens = reported.prompt_tokens
   usage.completionTokens = reported.completion_tokens ?? 0
-  usage.cacheHitTokens = reported.prompt_cache_hit_tokens ?? 0
+  usage.cacheHitTokens = reported.prompt_cache_hit_tokens ?? reported.prompt_tokens_details?.cached_tokens ?? 0
   usage.reported = true
 }
-
-/** The function tools a round offers, as sent to the provider. */
-export type ToolList = readonly { type: string; function: { name: string; description: string; parameters: unknown } }[]
 
 /** How the runtime controls one request: the run's stop signal and live text deltas for the chat. */
 export interface RequestControl {
@@ -75,6 +75,8 @@ export interface RequestControl {
   onDelta?: (text: string) => void
   /** Reasoning text accumulated so far in this round; nothing arrives when the model sends none. */
   onReasoning?: (text: string) => void
+  /** Stable id of this conversation, sent to gateways that route or cache by session header. */
+  sessionId?: string
 }
 
 /** DeepSeek user metadata marker (latest_reminder): date, weekday, platform and UI language.
@@ -87,36 +89,11 @@ export function latestReminder(): string {
   return `${date},${weekday},,App,${chinese ? '中文' : 'English'}`
 }
 
-/** Wire form of a context message; tool calls saved before their kind was kept gain it here. */
-function toProviderMessage(message: ModelMessage): ModelMessage {
-  const wire = stripMessageMetadata(message)
-  if (wire.role !== 'assistant' || !wire.tool_calls) return wire
-  return { ...wire, tool_calls: wire.tool_calls.map((call) => ({ ...call, type: call.type ?? 'function' })) }
-}
-
-/** Adds a generated manifest to the wire system prompt so capability answers use this request's
- *  actual tools, never a stale hard-coded list or an assistant's earlier claim in the history. */
-function messagesWithToolManifest(messages: ModelMessage[], activeTools: ToolList, plan?: string): ModelMessage[] {
-  const wire = messages.map(toProviderMessage)
-  const system = wire[0]
-  if (system?.role !== 'system' || typeof system.content !== 'string') return wire
-  wire[0] = { ...system, content: wireSystemContent(system.content, activeTools) }
-  return wireMessagesWithPlan(wire, plan)
-}
-
-function requestBody(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, plan?: string) {
-  return {
-    model: config.model, messages: messagesWithToolManifest(messages, activeTools, plan), reasoning_effort: config.reasoningEffort,
-    stream: true, stream_options: { include_usage: true },
-    ...(activeTools.length ? { tools: activeTools, tool_choice: 'auto' } : {}),
-  }
-}
-
 function checkEndpoint(config: AgentConfig): void {
   if (!config.baseUrl.startsWith('https://')) throw new Error('Model endpoint must use HTTPS')
 }
 
-async function modelError(status: number, payload: unknown): Promise<Error> {
+function modelError(status: number, payload: unknown): Error {
   const apiError = ModelErrorSchema.safeParse(payload)
   return new Error(apiError.success ? apiError.data.error.message : `Model request failed (${status})`)
 }
@@ -126,12 +103,14 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
   checkEndpoint(config)
   resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
+  const provider = providerFor(config)
   let response
   try {
     response = await openModelStream({
       url: config.baseUrl,
       authorization: `Bearer ${config.apiKey}`,
-      body: JSON.stringify(requestBody(config, messages, activeTools, plan)),
+      headers: provider.chatHeaders(control.sessionId || crypto.randomUUID()),
+      body: JSON.stringify(provider.chatBody(config, messages, activeTools, plan)),
       signal: control.signal,
       connectTimeout: CONNECT_TIMEOUT_MS,
       readTimeout: STREAM_STALL_MS,
@@ -142,7 +121,15 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
   }
   try {
     if (response.status < 200 || response.status >= 300) {
-      throw await modelError(response.status, response.errorBody ? JSON.parse(response.errorBody) : undefined)
+      let payload: unknown
+      if (response.errorBody) {
+        try {
+          payload = JSON.parse(response.errorBody)
+        } catch {
+          payload = undefined
+        }
+      }
+      throw modelError(response.status, payload)
     }
     const reader = response.body.getReader()
     let buffer = ''
@@ -187,6 +174,8 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     }
     usage.finishReason = finishReason
     const assistant: AssistantMessage = { role: 'assistant', content: content || null }
+    // DeepSeek V4 requires reasoning_content replayed on assistant turns once thinking was used.
+    if (reasoning) assistant.reasoning_content = reasoning
     if (calls.length) {
       assistant.tool_calls = calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
     }

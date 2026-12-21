@@ -37,6 +37,7 @@ public final class CraftModelPlugin extends Plugin {
         String endpoint = call.getString("url");
         String authorization = call.getString("authorization");
         String body = call.getString("body");
+        JSObject headers = call.getObject("headers");
         if (id == null || id.isEmpty() || endpoint == null || authorization == null || body == null) {
             call.reject("Missing model stream parameters");
             return;
@@ -48,7 +49,7 @@ public final class CraftModelPlugin extends Plugin {
         int connectTimeout = call.getInt("connectTimeout", 30_000);
         int readTimeout = call.getInt("readTimeout", 120_000);
         try {
-            executor.execute(() -> run(id, endpoint, authorization, body, connectTimeout, readTimeout));
+            executor.execute(() -> run(id, endpoint, authorization, body, headers, connectTimeout, readTimeout));
             call.resolve();
         } catch (RuntimeException error) {
             call.reject("Could not start model stream: " + error.getMessage(), error);
@@ -63,7 +64,7 @@ public final class CraftModelPlugin extends Plugin {
         call.resolve();
     }
 
-    private void run(String id, String endpoint, String authorization, String body,
+    private void run(String id, String endpoint, String authorization, String body, JSObject headers,
                      int connectTimeout, int readTimeout) {
         HttpURLConnection connection = null;
         try {
@@ -76,6 +77,14 @@ public final class CraftModelPlugin extends Plugin {
             connection.setRequestProperty("Accept", "text/event-stream");
             connection.setRequestProperty("Authorization", authorization);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (headers != null) {
+                java.util.Iterator<String> keys = headers.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    String value = headers.optString(key, null);
+                    if (value != null) connection.setRequestProperty(key, value);
+                }
+            }
             byte[] payload = body.getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(payload.length);
             try (OutputStream output = connection.getOutputStream()) {

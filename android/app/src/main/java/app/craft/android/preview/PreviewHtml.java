@@ -46,7 +46,7 @@ final class PreviewHtml {
     }
 
     /** Mini-Apps are offline client-side modules: no network leaves the page. System Apps may read
-     *  the DeepSeek balance and the wallpaper image through the host's intercepted URLs. */
+     *  provider account info (DeepSeek balance, OpenCode usage limits) and wallpaper images. */
     private static String csp(PreviewRenderer renderer) {
         boolean system;
         try {
@@ -54,7 +54,7 @@ final class PreviewHtml {
         } catch (Exception e) {
             system = false;
         }
-        String connect = system ? "connect-src https://api.deepseek.com;" : "connect-src 'none';";
+        String connect = system ? "connect-src https://api.deepseek.com https://opencode.ai;" : "connect-src 'none';";
         return "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
                 + "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                 + "img-src data: https://craft.local; font-src data:; " + connect + "\">";

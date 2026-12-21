@@ -1,3 +1,5 @@
+import type { CostCurrency, ProviderId, ReasoningEffort } from './providers'
+
 export interface AppIcon {
   /** Canonical, sanitized SVG image; safe to render as an image, never as host markup. */
   svg: string
@@ -67,11 +69,12 @@ export interface BuildArtifact {
 }
 
 export interface AgentConfig {
+  provider: ProviderId
   apiKey: string
   baseUrl: string
   model: string
-  reasoningEffort: 'none' | 'low' | 'high' | 'max'
-  /** Model context window in tokens; drives the usage-based compaction trigger (default 1M, DeepSeek Flash). */
+  reasoningEffort: ReasoningEffort
+  /** Model context window in tokens; drives the usage-based compaction trigger (default 1M). */
   contextWindow?: number
   /** Compaction trigger as a percent of the context window (default 50). */
   compactionPercent?: number
@@ -112,8 +115,10 @@ export interface TokenUsage {
   requests?: number
   /** Direct Search/Fetch API requests billed separately from model tokens. */
   webRequests?: number
-  /** Estimated cost in CNY at DeepSeek Flash list prices, including web API fees. */
+  /** Estimated cost at the provider's list prices, in `currency`. */
   cost?: number
+  /** Currency of `cost`; absent on older records, where it is CNY. */
+  currency?: CostCurrency
 }
 
 export interface ChatMessage {
@@ -121,7 +126,7 @@ export interface ChatMessage {
   /** `work`: an App the home chat opened, shown as a card and never sent to the model. */
   role: 'user' | 'assistant' | 'status' | 'work'
   text: string
-  /** Local UI preview; uploaded to DeepSeek Files API before entering model context. */
+  /** Local UI preview; converted to the provider's attachment form before entering model context. */
   image?: string
   createdAt: number
   /** End-to-end generation time of an assistant reply, in milliseconds. */
@@ -182,6 +187,7 @@ export interface TaskUsageRecord {
   requests: number
   webRequests?: number
   cost: number
+  currency?: CostCurrency
   failed?: boolean
 }
 

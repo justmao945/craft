@@ -53,9 +53,41 @@ declare module '@craft/sdk' {
     currency: string
     total: string
   }
+  export interface ModelUsageLimit {
+    id: 'rolling' | 'weekly' | 'monthly'
+    status: 'ok' | 'rate-limited'
+    /** Used share of the limit, 0-100. */
+    percent: number
+    /** ISO-8601 timestamp when this window resets. */
+    resetsAt: string
+  }
+  export interface ModelUsage {
+    limits: ModelUsageLimit[]
+  }
+  export type ProviderId = 'deepseek' | 'opencode-go'
+  export type ReasoningEffort = 'none' | 'low' | 'high' | 'max'
+  export type CostCurrency = 'CNY' | 'USD'
+  export interface ModelProvider {
+    id: ProviderId
+    name: string
+    /** Model id shown to the user; OpenCode Go uses the `opencode-go/<model>` form. */
+    model: string
+    contextWindow: number
+    efforts: ReasoningEffort[]
+    defaultEffort: ReasoningEffort
+    capabilities: {
+      /** `deepseek`: provider search/fetch APIs; `public`: keyless public search and local reader. */
+      web: 'deepseek' | 'public'
+      speech: boolean
+      balance: boolean
+      usage: boolean
+    }
+  }
   export interface ModelSettings {
-    apiKey: string
-    reasoningEffort: 'none' | 'low' | 'high' | 'max'
+    provider: ProviderId
+    /** Per-provider API keys; an empty string clears that provider's saved key. */
+    apiKeys: Partial<Record<ProviderId, string>>
+    reasoningEffort: ReasoningEffort
     compactionPercent: number
   }
   export type PermissionId = 'storage' | 'notifications' | 'battery' | 'background' | 'exactAlarm' | 'microphone' | 'calendar' | 'contacts' | 'location'
@@ -71,14 +103,18 @@ declare module '@craft/sdk' {
   /** Manifest-gated Settings API. No App handles native action names or bridge objects. */
   export const settings: {
     get(): SettingsData
+    /** The model providers the host supports, with model and capability metadata. */
+    providers(): ModelProvider[]
     saveConfig(config: ModelSettings): void
     setWallpaper(wallpaper: BuiltInChatWallpaper): void
     /** Opens the system photo picker and applies the chosen image to the chat background. */
     pickWallpaper(): void
-    /** Opens the official DeepSeek API key page in the browser. */
-    openApiKeyPage(): void
-    /** Reads the saved key's DeepSeek account balance. */
-    balance(): Promise<ModelBalance>
+    /** Opens the selected provider's API key page in the browser. */
+    openApiKeyPage(provider: ProviderId): void
+    /** Reads the saved provider key's account balance; providers without one reject. */
+    balance(provider?: ProviderId): Promise<ModelBalance>
+    /** Reads the saved provider key's account usage limits; providers without them reject. */
+    usage(provider?: ProviderId): Promise<ModelUsage>
     /** Current host permission states for the Settings permission page. */
     permissions(): PermissionItem[]
     /** Opens the relevant system permission page or runtime permission dialog. */
@@ -105,8 +141,10 @@ declare module '@craft/sdk' {
     cacheRate: number
     requests: number
     webRequests?: number
-    /** Estimated CNY cost at DeepSeek Flash list prices. */
+    /** Estimated cost at the provider's list prices, in `currency`. */
     cost: number
+    /** Absent on older records, where it is CNY. */
+    currency?: CostCurrency
   }
   export interface DevelopmentProject {
     id: string

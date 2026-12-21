@@ -27,15 +27,21 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 
 1. Install `craft-release.apk`.
 2. Allow file access so Kaiwu Craft can save conversations, source code, and builds.
-3. Add your DeepSeek API key in Model Settings.
+3. Pick a model in Model and configure its API key under Sign in: DeepSeek or OpenCode Go.
 4. Tell Kaiwu Craft what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
 
 ## Data and Boundaries
 
 - App source code, builds, and version history are stored on your device in `Documents/Craft`; the
   assistant's conversation database, tasks and encrypted settings live in Craft's private storage.
-- Your API key is encrypted with Android Keystore and sent only to DeepSeek.
-- Model inference, web search, and image uploads currently use DeepSeek; they are not processed locally.
+- API keys are encrypted with Android Keystore; each provider key is sent only to that provider.
+- Sign in shows each provider's API account info: DeepSeek balance, or OpenCode Go's 5-hour, weekly and monthly usage limits.
+- Model inference uses the selected provider. DeepSeek also provides its search/fetch APIs, speech,
+  image uploads and account balance; OpenCode Go uses keyless public search (Parallel and Exa MCP
+  primary; Keenable public endpoint only as a fallback when both return nothing) with a local page
+  reader, and has no speech or balance service.
+- Attached images are resized to at most 1568px and compressed toward 500 KiB before upload;
+  DeepSeek stores them through its Files API, while OpenCode Go receives inline image URLs.
 - Every App and environment runs on its own origin with isolated data, and the assistant's memory
   does not belong to any app.
 

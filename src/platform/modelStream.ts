@@ -16,6 +16,7 @@ interface CraftModelPlugin {
     url: string
     authorization: string
     body: string
+    headers?: Record<string, string>
     connectTimeout: number
     readTimeout: number
   }): Promise<void>
@@ -46,6 +47,7 @@ export async function openModelStream(options: {
   url: string
   authorization: string
   body: string
+  headers?: Record<string, string>
   signal: AbortSignal
   connectTimeout: number
   readTimeout: number
@@ -112,6 +114,7 @@ export async function openModelStream(options: {
       url: options.url,
       authorization: options.authorization,
       body: options.body,
+      headers: options.headers,
       connectTimeout: options.connectTimeout,
       readTimeout: options.readTimeout,
     })

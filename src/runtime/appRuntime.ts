@@ -2,9 +2,28 @@ import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import type { DevelopmentSnapshot } from '../shared/development'
-import { DEEPSEEK_BALANCE_URL, parseModelBalance, type ModelBalance } from '../shared/modelBalance'
+import { fetchModelBalance, type ModelBalance } from '../shared/modelBalance'
+import { fetchModelUsage, type ModelUsage } from '../shared/modelUsage'
+import { providerList, type ProviderId, type ReasoningEffort } from '../shared/providers'
 import type { ScheduleTask } from '../shared/schedules'
 import type { BuiltInChatWallpaper, ChatWallpaper } from '../shared/wallpapers'
+
+interface ModelProvider {
+  id: ProviderId
+  name: string
+  model: string
+  contextWindow: number
+  efforts: ReasoningEffort[]
+  defaultEffort: ReasoningEffort
+  capabilities: { web: 'deepseek' | 'public'; speech: boolean; balance: boolean; usage: boolean }
+}
+
+interface ModelSettings {
+  provider: ProviderId
+  apiKeys: Partial<Record<ProviderId, string>>
+  reasoningEffort: ReasoningEffort
+  compactionPercent: number
+}
 
 declare global {
   interface Window {
@@ -42,14 +61,21 @@ const systemInvoke = (action: string, payload = ''): string => {
 
 const settings = {
   get() {
-    return JSON.parse(systemInvoke('settings:data')) as {
-      apiKey: string
-      reasoningEffort: 'none' | 'low' | 'high' | 'max'
-      compactionPercent: number
-      wallpaper: ChatWallpaper
-    }
+    return JSON.parse(systemInvoke('settings:data')) as ModelSettings & { wallpaper: ChatWallpaper }
   },
-  saveConfig(config: { apiKey: string; reasoningEffort: 'none' | 'low' | 'high' | 'max'; compactionPercent: number }): void {
+  /** The provider catalog the Settings App renders; model and capability metadata lives in shared/providers. */
+  providers(): ModelProvider[] {
+    return providerList().map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      model: provider.model,
+      contextWindow: provider.contextWindow,
+      efforts: [...provider.efforts],
+      defaultEffort: provider.defaultEffort,
+      capabilities: { ...provider.capabilities },
+    }))
+  },
+  saveConfig(config: ModelSettings): void {
     systemInvoke('settings:saveConfig', JSON.stringify(config))
   },
   setWallpaper(wallpaper: BuiltInChatWallpaper): void {
@@ -59,9 +85,9 @@ const settings = {
   pickWallpaper(): void {
     systemInvoke('settings:pickWallpaper')
   },
-  /** Opens the official DeepSeek page for creating an API key. */
-  openApiKeyPage(): void {
-    systemInvoke('settings:openApiKeyPage')
+  /** Opens the selected provider's API key page in the browser. */
+  openApiKeyPage(provider: ProviderId): void {
+    systemInvoke('settings:openApiKeyPage', JSON.stringify({ provider }))
   },
   permissions() {
     return JSON.parse(systemInvoke('settings:permissions')) as Array<{
@@ -73,15 +99,17 @@ const settings = {
   openPermission(id: string): void {
     systemInvoke('settings:openPermission', JSON.stringify({ id }))
   },
-  async balance(): Promise<ModelBalance> {
-    const { apiKey } = settings.get()
-    if (!apiKey) throw new Error('Add an API key to see the balance')
-    const response = await fetch(DEEPSEEK_BALANCE_URL, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(15000),
-    })
-    if (!response.ok) throw new Error(`Balance request failed (${response.status})`)
-    return parseModelBalance(await response.json())
+  /** Reads the saved key's account balance for a provider that reports one. */
+  async balance(provider?: ProviderId): Promise<ModelBalance> {
+    const data = settings.get()
+    const id = provider ?? data.provider
+    return fetchModelBalance(id, data.apiKeys?.[id] ?? '')
+  },
+  /** Reads the saved key's account usage limits for a provider that reports them. */
+  async usage(provider?: ProviderId): Promise<ModelUsage> {
+    const data = settings.get()
+    const id = provider ?? data.provider
+    return fetchModelUsage(id, data.apiKeys?.[id] ?? '')
   },
 }
 

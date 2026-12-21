@@ -1,5 +1,7 @@
 /** Pure model-context helpers: JSONL codec, file edits and compaction cut points. No platform imports. */
 
+import type { CostCurrency } from '../shared/providers'
+
 /** Status emitted while a bounded text digest replaces earlier working-context messages. */
 export const COMPACTION_STATUS = 'Compacting earlier context and building a text digest'
 
@@ -24,6 +26,12 @@ export type ContentPart =
   | { type: 'image_url'; image_url: { url: string } }
   | { type: 'file'; file_id: string }
 
+/** Conservative vision token estimate per attached image for relative weights. */
+export const IMAGE_TOKEN_WEIGHT = 1_000
+/** Equivalent text chars per image for char-based recent-tail and compaction heuristics. */
+const IMAGE_CONTEXT_CHARS = 4_000
+const INLINE_IMAGE_PAYLOAD = /"url":"data:image\/[^"]*"/g
+
 export interface TimestampedMessage {
   /** ISO-8601 time this message entered the context; persisted in JSONL and stripped on the wire. */
   at?: string
@@ -36,8 +44,10 @@ export interface ContextUsage {
   cache: number
   /** Cached share of input prompt tokens, 0-100. */
   cacheRate: number
-  /** Estimated CNY cost of this round at list prices. */
+  /** Estimated cost of this round at the provider's list prices, in `currency`. */
   cost: number
+  /** Currency of `cost`; absent on older saved rounds, where it is CNY. */
+  currency?: CostCurrency
 }
 
 export type AssistantMessage = TimestampedMessage & {
@@ -117,8 +127,24 @@ export function applyFileEdit(content: string, oldString: string, newString: str
   }
 }
 
+/** Message JSON with inline base64 image payloads collapsed; base64 length is not prompt size. */
+export function messageWeightJson(message: ModelMessage): string {
+  return JSON.stringify(message).replace(INLINE_IMAGE_PAYLOAD, '"url":"data:image/[inline]"')
+}
+
+/** Number of non-text attachments in a user message. */
+export function messageImageCount(message: ModelMessage): number {
+  return message.role === 'user' && Array.isArray(message.content)
+    ? message.content.filter((part) => part.type !== 'text').length
+    : 0
+}
+
+function contextMessageChars(message: ModelMessage): number {
+  return messageWeightJson(message).length + messageImageCount(message) * IMAGE_CONTEXT_CHARS
+}
+
 export function contextChars(messages: ModelMessage[]): number {
-  return messages.reduce((total, message) => total + JSON.stringify(message).length, 0)
+  return messages.reduce((total, message) => total + contextMessageChars(message), 0)
 }
 
 /** The digest of an earlier compaction: the inside of its note. */
@@ -188,7 +214,7 @@ export function findCompactionCut(messages: ModelMessage[], recentCharLimit: num
   let cut = messages.length - 1
   let kept = 0
   while (cut > 1 && kept < recentCharLimit) {
-    kept += JSON.stringify(messages[cut]).length
+    kept += contextMessageChars(messages[cut])
     if (kept >= recentCharLimit) break
     cut -= 1
   }

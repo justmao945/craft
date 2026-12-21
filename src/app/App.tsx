@@ -15,7 +15,8 @@ import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, runnable } from './appPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from '../shared/i18n'
 import type { Language, MessageKey } from '../shared/i18n'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appManifest, foreground, appStore, launch, preview } from '../platform/native'
+import { appManifest, foreground, appStore, launch, preview } from '../platform/native'
+import { DEFAULT_COMPACTION_PERCENT, providerInfo } from '../shared/providers'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useRecentApps } from './useRecentApps'
@@ -27,6 +28,17 @@ import { developmentFingerprint, summarizeDevelopment } from './developmentProgr
 import type { DevelopmentInput } from './developmentProgress'
 import type { AgentConfig, AppInfo } from '../shared/types'
 import './styles.css'
+
+const DEFAULT_PROVIDER = providerInfo('deepseek')
+const INITIAL_CONFIG: AgentConfig = {
+  provider: DEFAULT_PROVIDER.id,
+  apiKey: '',
+  baseUrl: DEFAULT_PROVIDER.baseUrl,
+  model: DEFAULT_PROVIDER.wireModel,
+  reasoningEffort: DEFAULT_PROVIDER.defaultEffort,
+  contextWindow: DEFAULT_PROVIDER.contextWindow,
+  compactionPercent: DEFAULT_COMPACTION_PERCENT,
+}
 
 /** Real-time development plans for every user App plus a newly starting App that has no id yet. */
 function collectDevelopment(apps: AppInfo[], conversations: Conversations, newAppName: string, newAppInitial: string): DevelopmentInput[] {
@@ -63,7 +75,7 @@ export default function App() {
   /** The open conversation. Leaving its screen does not stop its agent. */
   const [active, setActive] = useState<Conversation>()
   const [input, setInput] = useState('')
-  const [config, setConfig] = useState<AgentConfig>({ apiKey: '', baseUrl: '', model: '', reasoningEffort: 'high', contextWindow: DEEPSEEK_CONTEXT_WINDOW, compactionPercent: COMPACTION_PERCENT })
+  const [config, setConfig] = useState<AgentConfig>(INITIAL_CONFIG)
   /** The visible composer panel: Plus tools (photo, camera, voice), Apps or development progress. */
   const [panel, setPanel] = useState<ComposerPanel>(null)
   /** The image attached to the next message, as a data URL. */
@@ -74,8 +86,10 @@ export default function App() {
 
   const t = useCallback((key: MessageKey, vars: Record<string, string | number> = {}) => translate(language, key, vars), [language])
   const locale = localeOf(language)
+  const provider = providerInfo(config.provider)
+  const speechSupported = provider.capabilities.speech
   const { voice, speakingId, speechBusyId, toggleSpeech, startVoice, stopVoice } = useVoice({
-    apiKey: config.apiKey, composerRef, setInput, closePanel: () => setPanel(null), notice: setNotice, showError, t,
+    config, composerRef, setInput, closePanel: () => setPanel(null), notice: setNotice, showError, t,
   })
 
   const refreshApps = useCallback(async () => {
@@ -268,11 +282,13 @@ export default function App() {
       showError(error)
     }
   }
-  // The Plus panel's tools attach/capture an image or start voice input.
+  // The Plus panel's tools attach/capture an image or start voice input where the provider has speech.
   const plusEntries: ActionEntry[] = [
     { key: 'image', Icon: ImagePlus, tone: 'accent', name: t('composer.attach'), run: () => imageInputRef.current?.click() },
     { key: 'camera', Icon: Camera, tone: 'accent', name: t('composer.camera'), run: () => void takePhoto() },
-    { key: 'voice', Icon: Mic, tone: 'accent', name: t('composer.voice'), run: () => { if (voice === 'recording') void stopVoice(); else void startVoice() } },
+    ...(speechSupported
+      ? [{ key: 'voice', Icon: Mic, tone: 'accent', name: t('composer.voice'), run: () => { if (voice === 'recording') void stopVoice(); else void startVoice() } }]
+      : []),
   ]
   const launcherOf = (app: AppInfo): PlusAppEntry => {
     const { Icon, tone } = appearanceOf(app, apps)
@@ -311,9 +327,9 @@ export default function App() {
     ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage
     : undefined
   const lastContextTokens = latestUsage?.context
-  const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW
+  const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : provider.contextWindow
   const triggerTokens = contextWindow
-    * (config.compactionPercent && config.compactionPercent > 0 ? config.compactionPercent : COMPACTION_PERCENT) / 100
+    * (config.compactionPercent && config.compactionPercent > 0 ? config.compactionPercent : DEFAULT_COMPACTION_PERCENT) / 100
   const contextPercent = lastContextTokens && triggerTokens > 0
     ? Math.min(100, lastContextTokens / triggerTokens * 100)
     : undefined
@@ -326,6 +342,7 @@ export default function App() {
     {active && <main className={`screen craft-screen wallpaper-${typeof wallpaper === 'string' ? wallpaper : 'image'}`}
       style={typeof wallpaper === 'object' ? { backgroundImage: `url("${wallpaper.uri}")` } : undefined}>
       <ConversationView active={active} apps={apps} locale={locale}
+        speechSupported={speechSupported}
         speakingId={speakingId} speechBusyId={speechBusyId} onToggleSpeech={(id, text) => void toggleSpeech(id, text)}
         onRunApp={(app) => void runApp(app)} onSuggestion={startSuggestion}
         sessionOf={(id) => conversations.peek(id)} onAppProgress={openProgress}
@@ -333,7 +350,7 @@ export default function App() {
 
       <Composer input={input} onInput={setInput} onSend={send} busy={busy} onStop={stopAgent}
         placeholder={composerPlaceholder}
-        tips={[t('composer.tip.create'), t('composer.tip.voice'), t('composer.tip.image')]} panel={panel} onPanel={setPanel}
+        tips={[t('composer.tip.create'), ...(speechSupported ? [t('composer.tip.voice')] : []), t('composer.tip.image')]} panel={panel} onPanel={setPanel}
         voice={voice} onVoice={() => { if (voice === 'recording') void stopVoice(); else void startVoice() }}
         pendingImage={pendingImage} onPickImage={pickImage} onRemoveImage={() => setPendingImage(undefined)}
         matches={quickMatches} plusEntries={plusEntries} appEntries={appEntries} development={development}

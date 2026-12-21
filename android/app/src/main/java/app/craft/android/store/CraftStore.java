@@ -38,7 +38,7 @@ import java.util.List;
  *   files/craft-state/work/{<appId>|new}.json        App work mailbox and latest report
  *   files/craft-state/session.json                   UI session: { drafts }
  *   files/craft-state/todos.json                     shared task plans keyed by conversation or App id
- *   files/craft-state/agent-config.json              { apiKey(encrypted), reasoningEffort, compactionPercent }
+ *   files/craft-state/agent-config.json              { provider, apiKeys{provider: encrypted}, reasoningEffort, compactionPercent }
  *
  * Layers: release.json + builds/<id> are the installed App; workspace/ and snapshots/ are the
  * development project. Uninstalling removes only the release, deleting the project leaves an
@@ -53,8 +53,6 @@ import java.util.List;
  */
 public class CraftStore {
 
-    public static final String DEFAULT_AGENT_BASE_URL = "https://api.deepseek.com/chat/completions";
-    public static final String DEFAULT_AGENT_MODEL = "deepseek-flash";
     /** Virtual release pointer of a bundled system App (not a snapshot). */
     public static final String SYSTEM_RELEASE = "system";
 
@@ -439,9 +437,9 @@ public class CraftStore {
 
     // -------------------------------------------------------- agent config
 
-    public synchronized void setAgentConfig(String apiKey, String baseUrl, String model, String reasoningEffort, Long contextWindow, Double compactionPercent)
+    public synchronized void setAgentConfig(String provider, JSONObject apiKeys, String reasoningEffort, Double compactionPercent)
             throws IOException, GeneralSecurityException, JSONException {
-        stateFiles.setAgentConfig(apiKey, baseUrl, model, reasoningEffort, contextWindow, compactionPercent);
+        stateFiles.setAgentConfig(provider, apiKeys, reasoningEffort, compactionPercent);
     }
 
     public synchronized JSONObject getAgentConfig() throws IOException, GeneralSecurityException, JSONException {

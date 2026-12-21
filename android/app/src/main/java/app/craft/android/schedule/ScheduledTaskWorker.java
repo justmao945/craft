@@ -1,6 +1,7 @@
 package app.craft.android.schedule;
 
 import app.craft.android.R;
+import app.craft.android.core.ModelProviders;
 import app.craft.android.store.CraftStore;
 
 import android.content.Context;
@@ -94,7 +95,7 @@ public final class ScheduledTaskWorker extends Worker {
             }
         }
         try {
-            String result = ScheduleStore.AGENT.equals(task.kind) ? runAgent(store, task.brief) : task.brief;
+            String result = ScheduleStore.AGENT.equals(task.kind) ? runAgent(store, task.brief, id) : task.brief;
             return complete(store, task, id, result, "");
         } catch (Exception error) {
             if (getRunAttemptCount() < 2 && retryable(error)) return Result.retry();
@@ -118,22 +119,25 @@ public final class ScheduledTaskWorker extends Worker {
         return Result.success();
     }
 
-    private static String runAgent(CraftStore store, String brief) throws Exception {
+    private static String runAgent(CraftStore store, String brief, String taskId) throws Exception {
         JSONObject config = store.getAgentConfig();
         String apiKey = config.getString("apiKey");
         if (apiKey.isEmpty()) throw new IllegalStateException("Configure the model API key before running scheduled AI tasks");
-        // DeepSeek is the only provider; never send the decrypted key to an endpoint read from disk.
-        String endpoint = CraftStore.DEFAULT_AGENT_BASE_URL;
+        // Resolve the endpoint/model from the allowlisted provider catalog; never read them from disk.
+        String provider = ModelProviders.normalize(config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+        String endpoint = ModelProviders.baseUrl(provider);
+        String model = ModelProviders.model(provider);
+        String effort = ModelProviders.normalizeEffort(provider, config.optString("reasoningEffort", "high"));
         JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content",
                         agentSystemPrompt(ZonedDateTime.now())))
                 .put(new JSONObject().put("role", "user").put("content", brief));
         JSONObject body = new JSONObject()
-                .put("model", config.getString("model"))
-                .put("reasoning_effort", config.optString("reasoningEffort", "high"))
+                .put("model", model)
+                .put("reasoning_effort", effort)
                 .put("messages", messages)
                 .put("stream", false);
-        JSONObject response = request(endpoint, apiKey, body);
+        JSONObject response = request(endpoint, apiKey, body, ModelProviders.requestHeaders(provider, "craft-schedule-" + taskId));
         String content = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
         if (content.trim().isEmpty()) throw new JSONException("Model returned an empty response");
         return content;
@@ -147,7 +151,7 @@ public final class ScheduledTaskWorker extends Worker {
                 + "if required information is unavailable, state that plainly.";
     }
 
-    private static JSONObject request(String endpoint, String apiKey, JSONObject body) throws IOException, JSONException {
+    private static JSONObject request(String endpoint, String apiKey, JSONObject body, java.util.Map<String, String> headers) throws IOException, JSONException {
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         try {
             connection.setRequestMethod("POST");
@@ -157,6 +161,9 @@ public final class ScheduledTaskWorker extends Worker {
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("Authorization", "Bearer " + apiKey);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            for (java.util.Map.Entry<String, String> header : headers.entrySet()) {
+                connection.setRequestProperty(header.getKey(), header.getValue());
+            }
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(payload.length);
             try (OutputStream output = connection.getOutputStream()) {

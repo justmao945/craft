@@ -326,6 +326,7 @@ export class Conversation {
             requests: usage.requests ?? 0,
             webRequests: usage.webRequests ?? 0,
             cost: usage.cost ?? 0,
+            ...(usage.currency ? { currency: usage.currency } : {}),
             failed: failed || undefined,
           }
           this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
@@ -507,7 +508,7 @@ export class Conversation {
   private agent(): Promise<AgentRuntime> {
     this.runtimeReady ??= (async () => {
       await this.load()
-      const runtime = new AgentRuntime(this.hooks, this.app, this.app || this.isNew ? 'app' : 'general')
+      const runtime = new AgentRuntime(this.hooks, this.app, this.app || this.isNew ? 'app' : 'general', this.key)
       if (this.contextStore) {
         const context = await this.contextStore.load()
         runtime.restoreContext(context.jsonl, context.lastSeq, context.tail)

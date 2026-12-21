@@ -1,5 +1,6 @@
 import type { ContextBreakdown, ContextCategory } from '../shared/types'
-import type { ModelMessage } from './context'
+import { IMAGE_TOKEN_WEIGHT, messageImageCount, messageWeightJson } from './context.ts'
+import type { ModelMessage } from './context.ts'
 
 /** Mirrors COMPACTION_NOTE in context.ts; kept local so this module stays dependency-free for tests. */
 const COMPACTION_PREFIX = '[Context compacted]'
@@ -65,17 +66,17 @@ function contentText(content: Extract<ModelMessage, { role: 'system' | 'user' }>
 
 function classify(message: ModelMessage, weights: Record<ContextCategory, number>): void {
   if (message.role === 'system') {
-    weights.system += tokenWeight(JSON.stringify(message))
+    weights.system += tokenWeight(messageWeightJson(message))
     return
   }
   if (message.role === 'user') {
     if (typeof message.content === 'string') {
       const bucket = message.content.startsWith(COMPACTION_PREFIX) ? 'compaction' : 'dialogue'
-      weights[bucket] += tokenWeight(JSON.stringify(message))
+      weights[bucket] += tokenWeight(messageWeightJson(message))
       return
     }
-    const hasAttachment = message.content.some((part) => part.type !== 'text')
-    weights[hasAttachment ? 'attachments' : 'dialogue'] += tokenWeight(JSON.stringify(message))
+    const images = messageImageCount(message)
+    weights[images > 0 ? 'attachments' : 'dialogue'] += tokenWeight(messageWeightJson(message)) + images * IMAGE_TOKEN_WEIGHT
     return
   }
   if (message.role === 'assistant') {

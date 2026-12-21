@@ -1,3 +1,4 @@
+import type { CostCurrency } from './providers'
 import type { AppIcon } from './types'
 
 export interface DevelopmentTodo {
@@ -17,8 +18,10 @@ export interface DevelopmentTaskUsage {
   cacheRate: number
   requests: number
   webRequests?: number
-  /** Estimated CNY cost at DeepSeek Flash list prices. */
+  /** Estimated cost at the provider's list prices, in `currency`. */
   cost: number
+  /** Absent on older records, where it is CNY. */
+  currency?: CostCurrency
 }
 
 export interface DevelopmentProject {

@@ -2,6 +2,7 @@ package app.craft.android.bridge;
 
 import app.craft.android.agent.AssistantMemory;
 import app.craft.android.agent.EventStore;
+import app.craft.android.core.ModelProviders;
 import app.craft.android.store.CraftStore;
 
 import com.getcapacitor.JSObject;
@@ -23,6 +24,7 @@ public final class AssistantBridge {
         try {
             JSONObject config = store.getAgentConfig();
             JSObject ret = new JSObject();
+            ret.put("provider", config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
             ret.put("apiKey", config.optString("apiKey", ""));
             ret.put("baseUrl", config.optString("baseUrl"));
             ret.put("model", config.optString("model"));

@@ -25,7 +25,7 @@ const LABELS = {
   cost: zh ? '花费' : 'Cost',
   requests: zh ? '次请求' : 'requests',
   runningTask: zh ? '进行中' : 'Running',
-  costNote: zh ? '按 DeepSeek Flash 官方峰谷价估算' : 'Estimated with DeepSeek Flash list prices',
+  costNote: zh ? '按供应商官方标价估算' : 'Estimated with provider list prices',
 }
 
 function stateLabel(project: DevelopmentProject): string {
@@ -43,11 +43,12 @@ function formatElapsed(ms: number): string {
   return hours > 0 ? `${hours}:${minutes}:${rest}` : `${minutes}:${rest}`
 }
 
-function formatCny(cost: number): string {
-  if (!Number.isFinite(cost) || cost <= 0) return '¥0'
-  if (cost >= 1) return `¥${(Math.round(cost * 100) / 100).toFixed(2)}`
-  if (cost >= 0.01) return `¥${(Math.round(cost * 1000) / 1000).toFixed(3)}`
-  return `¥${(Math.round(cost * 10000) / 10000).toFixed(4)}`
+function formatMoney(cost: number, currency?: 'CNY' | 'USD'): string {
+  const symbol = currency === 'USD' ? '$' : '¥'
+  if (!Number.isFinite(cost) || cost <= 0) return `${symbol}0`
+  if (cost >= 1) return `${symbol}${(Math.round(cost * 100) / 100).toFixed(2)}`
+  if (cost >= 0.01) return `${symbol}${(Math.round(cost * 1000) / 1000).toFixed(3)}`
+  return `${symbol}${(Math.round(cost * 10000) / 10000).toFixed(4)}`
 }
 
 function formatTokens(count: number): string {
@@ -88,7 +89,7 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         {history.slice(0, 12).map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
           <div className="dev-usage-head">
             <span>{record.finishedAt ? formatTaskTime(record.startedAt) : LABELS.runningTask}</span>
-            <strong>{formatCny(record.cost)}</strong>
+            <strong>{formatMoney(record.cost, record.currency)}</strong>
           </div>
           <div className="dev-usage-meta">
             <span>{LABELS.cacheHit} {Math.round(record.cacheRate)}%</span>
@@ -145,7 +146,7 @@ function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: n
       </div>}
       {project.taskUsage && <div className="dev-task-usage">
         <span>{LABELS.cacheHit} <b>{Math.round(project.taskUsage.cacheRate)}%</b></span>
-        <span>{LABELS.cost} <b>{formatCny(project.taskUsage.cost)}</b></span>
+        <span>{LABELS.cost} <b>{formatMoney(project.taskUsage.cost, project.taskUsage.currency)}</b></span>
       </div>}
       {focus && <p className={`dev-task-todo ${focus.status}`}><b>{LABELS.todos}</b><span>{focus.content}</span></p>}
     </div>

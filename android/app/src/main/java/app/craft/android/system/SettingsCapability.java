@@ -1,6 +1,7 @@
 package app.craft.android.system;
 
 import app.craft.android.MainActivity;
+import app.craft.android.core.ModelProviders;
 import app.craft.android.store.CraftStore;
 
 import android.Manifest;
@@ -33,7 +34,7 @@ final class SettingsCapability {
         if ("settings:saveConfig".equals(action)) return saveConfig(bridge, new JSONObject(payload));
         if ("settings:setWallpaper".equals(action)) return setWallpaper(bridge, payload);
         if ("settings:pickWallpaper".equals(action)) return pickWallpaper(bridge);
-        if ("settings:openApiKeyPage".equals(action)) return openApiKeyPage(bridge);
+        if ("settings:openApiKeyPage".equals(action)) return openApiKeyPage(bridge, payload);
         if ("settings:permissions".equals(action)) return permissions(bridge.context());
         if ("settings:openPermission".equals(action)) return openPermission(bridge, new JSONObject(payload).optString("id", ""));
         throw new IllegalArgumentException("Unknown settings action: " + action);
@@ -191,28 +192,28 @@ final class SettingsCapability {
     private static String data(CraftStore store) throws Exception {
         JSONObject out = new JSONObject();
         JSONObject config = store.getAgentConfig();
-        out.put("apiKey", config.optString("apiKey", ""));
+        out.put("provider", config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+        JSONObject keys = config.optJSONObject("apiKeys");
+        out.put("apiKeys", keys == null ? new JSONObject() : keys);
         out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
-        out.put("compactionPercent", config.optInt("compactionPercent", 50));
+        out.put("compactionPercent", config.optDouble("compactionPercent", 50.0));
         out.put("wallpaper", WallpaperStore.read(store));
         return out.toString();
     }
 
     private static String saveConfig(SystemAppBridge bridge, JSONObject input) throws Exception {
         JSONObject current = bridge.store().getAgentConfig();
-        String apiKey = input.optString("apiKey", current.optString("apiKey", ""));
-        String baseUrl = current.optString("baseUrl", "");
-        String model = current.optString("model", "");
+        String provider = ModelProviders.normalize(input.optString("provider", current.optString("provider", ModelProviders.DEFAULT_PROVIDER)));
+        JSONObject apiKeys = input.optJSONObject("apiKeys");
+        if (apiKeys == null) {
+            apiKeys = new JSONObject();
+            if (input.has("apiKey")) apiKeys.put(provider, input.optString("apiKey", ""));
+        }
         String effort = input.optString("reasoningEffort", current.optString("reasoningEffort", "high"));
-        long contextWindow = current.optLong("contextWindow", 0L);
-        if (contextWindow <= 0) contextWindow = 1_000_000L;
         double compaction = input.optDouble("compactionPercent", current.optDouble("compactionPercent", 50.0));
-        bridge.store().setAgentConfig(apiKey, baseUrl, model, effort, contextWindow, compaction);
-        current.put("apiKey", apiKey);
-        current.put("reasoningEffort", effort);
-        current.put("compactionPercent", compaction);
-        String json = current.toString();
-        bridge.emit("settings:config", json);
+        bridge.store().setAgentConfig(provider, apiKeys, effort, compaction);
+        JSONObject updated = bridge.store().getAgentConfig();
+        bridge.emit("settings:config", updated.toString());
         return "";
     }
 
@@ -233,9 +234,17 @@ final class SettingsCapability {
         return "";
     }
 
-    private static String openApiKeyPage(SystemAppBridge bridge) {
+    private static String openApiKeyPage(SystemAppBridge bridge, String payload) {
+        String provider = ModelProviders.DEFAULT_PROVIDER;
+        if (!payload.isEmpty()) {
+            try {
+                provider = new JSONObject(payload).optString("provider", provider);
+            } catch (JSONException ignored) {
+                // A malformed payload opens the default provider's page.
+            }
+        }
         Context context = bridge.context();
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/api_keys"));
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(ModelProviders.apiKeyUrl(provider)));
         if (!(context instanceof MainActivity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(intent);

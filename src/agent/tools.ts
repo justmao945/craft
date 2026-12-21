@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ToolList } from './modelClient'
+import type { ToolList } from './providers/types'
 
 export type ToolArguments = Record<string, unknown>
 export const ToolArgumentsSchema = z.record(z.string(), z.unknown())

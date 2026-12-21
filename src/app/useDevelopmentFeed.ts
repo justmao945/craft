@@ -4,6 +4,7 @@ import { developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
 import type { AppInfo } from '../shared/types'
 import type { DevelopmentProject, DevelopmentTaskUsage } from '../shared/development'
+import type { CostCurrency } from '../shared/providers'
 import type { Translator } from '../shared/i18n'
 
 const OUTPUT_LINES = 8
@@ -43,6 +44,7 @@ type TaskUsageSource = {
   requests?: number
   webRequests?: number
   cost?: number
+  currency?: CostCurrency
 }
 
 function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
@@ -59,6 +61,7 @@ function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
     requests: source.requests ?? 0,
     ...(source.webRequests ? { webRequests: source.webRequests } : {}),
     cost: Math.max(0, source.cost ?? 0),
+    ...(source.currency ? { currency: source.currency } : {}),
   }
 }
 

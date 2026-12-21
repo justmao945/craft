@@ -7,7 +7,7 @@ import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
 import { appearanceOf, appStatus, appTargets, statusText, workingLabel } from '../app/appPresentation'
 import type { AppInfo } from '../shared/types'
 import type { MessageKey, Translator } from '../shared/i18n'
-import { formatCny } from '../shared/pricing'
+import { formatMoney } from '../shared/pricing'
 import { Markdown } from './Markdown'
 import { CraftMark, PlanCard, WorkCard } from './workViews'
 
@@ -56,10 +56,12 @@ function CompactedDivider({ text, t }: { text: string; t: Translator }) {
 
 /** The conversation on screen: the welcome screen with its suggestions while it is empty, then the
  *  messages, work cards, live agent text and the card that asks for a destructive confirmation. */
-export function ConversationView({ active, apps, locale, speakingId, speechBusyId, onToggleSpeech, onRunApp, sessionOf, onAppProgress, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
+export function ConversationView({ active, apps, locale, speechSupported, speakingId, speechBusyId, onToggleSpeech, onRunApp, sessionOf, onAppProgress, onSuggestion, atBottom, onScrollToLatest, conversationRef, onScroll, t }: {
   active: Conversation
   apps: AppInfo[]
   locale: string
+  /** Whether the active provider has a speech service; hides read-aloud controls when it does not. */
+  speechSupported: boolean
   speakingId?: string
   speechBusyId?: string
   onToggleSpeech: (id: string, text: string) => void
@@ -247,11 +249,11 @@ export function ConversationView({ active, apps, locale, speakingId, speechBusyI
                   {message.usage && <span className="message-usage">{t('chat.cacheRate', {
                     percent: message.usage.input > 0 ? Math.min(100, Math.round(message.usage.cache / message.usage.input * 100)) : 0,
                   })}</span>}
-                  {message.usage?.cost !== undefined && <span className="message-usage">{t('chat.cost', { cost: formatCny(message.usage.cost) })}</span>}
-                  <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
+                  {message.usage?.cost !== undefined && <span className="message-usage">{t('chat.cost', { cost: formatMoney(message.usage.cost, message.usage.currency) })}</span>}
+                  {speechSupported && <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
                     onClick={() => onToggleSpeech(message.id, message.text)}>
                     {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}
-                  </button>
+                  </button>}
                 </div>
               </>}
           </article></Fragment>

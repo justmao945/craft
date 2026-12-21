@@ -1,5 +1,5 @@
 import { compileProject } from '../compiler/compiler'
-import { COMPACTION_PERCENT, DEEPSEEK_CONTEXT_WINDOW, appStore, preview } from '../platform/native'
+import { appStore, preview } from '../platform/native'
 import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { executeAppTool } from './appTools'
 import { buildStatus } from './apps'
@@ -9,7 +9,9 @@ import type { AssistantMessage, ContentPart, ModelMessage } from './context'
 import { decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext, stampMessage } from './context'
 import { runFileTool, runMemoryTool, runPreviewTool } from './toolRunners'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
-import type { RequestControl, ToolList, UsageState } from './modelClient'
+import type { RequestControl, UsageState } from './modelClient'
+import type { ToolList } from './providers/types'
+import { DEFAULT_COMPACTION_PERCENT, providerInfo } from '../shared/providers'
 import { readUrl, webSearch } from './webTools'
 import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
@@ -21,7 +23,7 @@ import { generalTools, optionalNumber, projectTools, stringArgument, subagentToo
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
 import { capText, clampWebCount } from './toolOutput'
-import { modelCostCny, webRequestCostCny } from '../shared/pricing'
+import { modelCost, webRequestCost } from '../shared/pricing'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
@@ -88,7 +90,7 @@ export class AgentRuntime {
     }
   }
 
-  constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app') {
+  constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app', private readonly sessionId?: string) {
     if (mode === 'general') this.messages[0] = stampMessage({ role: 'system', content: generalSystemPrompt })
     if (app) {
       this.currentAppId = app.id
@@ -167,6 +169,7 @@ export class AgentRuntime {
       this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } }))
       const config = await appStore.getAgentConfig()
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
+      turnUsage.currency = providerInfo(config.provider).pricing.currency
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
         this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
@@ -247,10 +250,10 @@ export class AgentRuntime {
   private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>, turnUsage?: TokenUsage): Promise<AssistantMessage> {
     const subagent = this.subagentRunning
     const usage: UsageState = { promptTokens: subagent ? 0 : this.lastContextTokens, completionTokens: 0, cacheHitTokens: 0, reported: false }
-    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : DEEPSEEK_CONTEXT_WINDOW
+    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : providerInfo(config.provider).contextWindow
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
       ? config.compactionPercent
-      : COMPACTION_PERCENT
+      : DEFAULT_COMPACTION_PERCENT
     const triggerTokens = Math.floor(contextWindow * percent / 100)
     const pendingScreenshots: ContentPart[] = []
     let round = 0
@@ -260,6 +263,7 @@ export class AgentRuntime {
       aborted: () => this.abortRequested,
       onDelta: this.subagentRunning ? undefined : (text) => this.hooks.onDelta?.(text),
       onReasoning: (text) => this.hooks.onReasoning?.(text, this.subagentRunning),
+      sessionId: this.sessionId,
     }
     // The Development App follows the run through its latest action and output.
     const record = (step: WorkStep) => this.hooks.onStep?.(step)
@@ -283,7 +287,7 @@ export class AgentRuntime {
       assistant = stampMessage(assistant)
       if (usage.reported && turnUsage) {
         if (!subagent) this.lastContextTokens = usage.promptTokens
-        const roundCost = modelCostCny({
+        const roundCost = modelCost(config.provider, {
           promptTokens: usage.promptTokens,
           cacheHitTokens: usage.cacheHitTokens,
           completionTokens: usage.completionTokens,
@@ -293,13 +297,15 @@ export class AgentRuntime {
           output: usage.completionTokens,
           cache: usage.cacheHitTokens,
           cacheRate: usage.promptTokens > 0 ? usage.cacheHitTokens / usage.promptTokens * 100 : 0,
-          cost: roundCost,
+          cost: roundCost.amount,
+          currency: roundCost.currency,
         }
         turnUsage.input += usage.promptTokens
         turnUsage.output += usage.completionTokens
         turnUsage.cache += usage.cacheHitTokens
         turnUsage.requests = (turnUsage.requests ?? 0) + 1
-        turnUsage.cost = (turnUsage.cost ?? 0) + roundCost
+        turnUsage.cost = (turnUsage.cost ?? 0) + roundCost.amount
+        turnUsage.currency = roundCost.currency
         if (!subagent) {
           // The final round's prompt is the context the next reply starts from.
           turnUsage.context = usage.promptTokens
@@ -325,8 +331,10 @@ export class AgentRuntime {
           output = await this.executeTool(call.function.name, toolArgs, config)
           if (call.function.name === 'web' && (toolArgs.action === 'search' || toolArgs.action === 'read')) {
             if (turnUsage) {
+              const fee = webRequestCost(config.provider)
               turnUsage.webRequests = (turnUsage.webRequests ?? 0) + 1
-              turnUsage.cost = (turnUsage.cost ?? 0) + webRequestCostCny()
+              turnUsage.cost = (turnUsage.cost ?? 0) + fee.amount
+              turnUsage.currency = fee.currency
               this.hooks.onUsage?.({ ...turnUsage })
             }
           }

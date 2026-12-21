@@ -2,6 +2,15 @@ import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TaskUsageRecord, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
+import { DEFAULT_COMPACTION_PERCENT, normalizeEffort, providerInfo } from '../shared/providers'
+
+/** The raw agent-config record as native storage returns it; provider metadata is resolved here. */
+interface StoredAgentConfig {
+  provider?: string
+  apiKey?: string
+  reasoningEffort?: string
+  compactionPercent?: number
+}
 
 /** What decides whether a task fires on time and is seen. */
 export interface ScheduleHealth {
@@ -101,7 +110,7 @@ export interface CraftStorePlugin {
   saveSession(options: { json: string }): Promise<{ ok: boolean }>
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
-  getAgentConfig(): Promise<AgentConfig>
+  getAgentConfig(): Promise<StoredAgentConfig>
   setDevelopmentSnapshot(options: { json: string }): Promise<{ ok: boolean }>
   createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string; health: string }>
   listScheduledTasks(): Promise<{ tasks: string; health: string; recent: string }>
@@ -217,25 +226,9 @@ export function appManifest(app: AppInfo): string {
   return JSON.stringify({ id: app.id, name: app.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
 }
 
-/** DeepSeek is the only provider: the endpoint, model and context window are fixed; the compaction
- * trigger and the reasoning effort are the model settings. */
-export const DEEPSEEK_API_ORIGIN = 'https://api.deepseek.com'
-export const DEEPSEEK_BASE_URL = `${DEEPSEEK_API_ORIGIN}/chat/completions`
-export const DEEPSEEK_MODEL = 'deepseek-flash'
-export const DEEPSEEK_CONTEXT_WINDOW = 1_000_000
-/** Default compaction trigger as a percent of the fixed window (500k tokens). */
-export const COMPACTION_PERCENT = 50
-
 /** The saved trigger when it is in range, else the default. */
 function normalizeCompactionPercent(percent: number | undefined): number {
-  return percent && percent > 0 && percent <= 100 ? percent : COMPACTION_PERCENT
-}
-
-/** DeepSeek compatibility aliases: minimal->low, medium/xhigh->high. */
-function normalizeEffort(effort: string): AgentConfig['reasoningEffort'] {
-  if (effort === 'none' || effort === 'low' || effort === 'high' || effort === 'max') return effort
-  if (effort === 'minimal') return 'low'
-  return 'high'
+  return percent && percent > 0 && percent <= 100 ? percent : DEFAULT_COMPACTION_PERCENT
 }
 
 function assertPath(path: string): void {
@@ -337,9 +330,10 @@ export const appStore = {
           output: raw.output as number,
           cache: raw.cache as number,
           requests: raw.requests as number,
-    webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
-    cost: raw.cost as number,
-    failed: raw.failed === true ? true : undefined,
+          webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
+          cost: raw.cost as number,
+          currency: raw.currency === 'USD' ? 'USD' : raw.currency === 'CNY' ? 'CNY' : undefined,
+          failed: raw.failed === true ? true : undefined,
   }]
       }) : []
       return {
@@ -369,15 +363,18 @@ export const appStore = {
   },
 
   async getAgentConfig(): Promise<AgentConfig> {
-    const config = await bridge.store.getAgentConfig()
-    // Only the key and the thinking level are user choices; everything else follows DeepSeek.
+    const stored = await bridge.store.getAgentConfig()
+    const provider = providerInfo(stored.provider)
+    // Only the provider, key, thinking level and compaction trigger are user choices; the endpoint,
+    // model and context window come from the provider catalog, never from the stored payload.
     return {
-      apiKey: config.apiKey ?? '',
-      reasoningEffort: normalizeEffort(config.reasoningEffort),
-      baseUrl: DEEPSEEK_BASE_URL,
-      model: DEEPSEEK_MODEL,
-      contextWindow: DEEPSEEK_CONTEXT_WINDOW,
-      compactionPercent: normalizeCompactionPercent(config.compactionPercent),
+      provider: provider.id,
+      apiKey: stored.apiKey ?? '',
+      baseUrl: provider.baseUrl,
+      model: provider.wireModel,
+      reasoningEffort: normalizeEffort(provider.id, stored.reasoningEffort),
+      contextWindow: provider.contextWindow,
+      compactionPercent: normalizeCompactionPercent(stored.compactionPercent),
     }
   },
 

@@ -1,5 +1,6 @@
 package app.craft.android.store;
 
+import app.craft.android.core.ModelProviders;
 import app.craft.android.core.AgentCrypto;
 import app.craft.android.core.StoreIo;
 
@@ -106,23 +107,37 @@ final class StateFiles {
     }
 
     /**
-     * Stores agent configuration. The API key is AES/GCM encrypted with an Android Keystore key and
-     * never logged; an empty string clears it, null keeps the previous key. Optional fields keep
-     * their previous values when absent. The endpoint and model are fixed to DeepSeek.
+     * Stores agent configuration. Each provider's API key is AES/GCM encrypted with an Android
+     * Keystore key and never logged; an empty string clears that key, absent keeps it. The endpoint
+     * and model are resolved from the provider id at read time, never stored or trusted.
      */
-    public void setAgentConfig(String apiKey, String baseUrl, String model, String reasoningEffort, Long contextWindow, Double compactionPercent)
+    public void setAgentConfig(String provider, JSONObject apiKeys, String reasoningEffort, Double compactionPercent)
             throws IOException, GeneralSecurityException, JSONException {
         JSONObject config = readAgentConfig();
-        if (apiKey != null) {
-            if (apiKey.isEmpty()) config.remove("apiKey");
-            else config.put("apiKey", AgentCrypto.encrypt(apiKey));
+        String nextProvider = ModelProviders.normalize(provider);
+        config.put("provider", nextProvider);
+        JSONObject storedKeys = config.optJSONObject("apiKeys");
+        if (storedKeys == null) {
+            storedKeys = new JSONObject();
+            // Keep a pre-provider DeepSeek key when upgrading the config shape.
+            String legacy = config.optString("apiKey", "");
+            if (!legacy.isEmpty()) storedKeys.put(ModelProviders.DEEPSEEK, legacy);
         }
-        if (reasoningEffort != null && !reasoningEffort.isEmpty()) {
-            config.put("reasoningEffort", reasoningEffort);
+        if (apiKeys != null) {
+            for (String id : ModelProviders.ids()) {
+                if (!apiKeys.has(id)) continue;
+                String plain = apiKeys.isNull(id) ? "" : apiKeys.optString(id, "");
+                if (plain.isEmpty()) storedKeys.remove(id);
+                else storedKeys.put(id, AgentCrypto.encrypt(plain));
+            }
         }
-        if (contextWindow != null && contextWindow > 0) {
-            config.put("contextWindow", contextWindow.longValue());
-        }
+        config.put("apiKeys", storedKeys);
+        config.remove("apiKey");
+        config.remove("baseUrl");
+        config.remove("model");
+        config.remove("contextWindow");
+        config.put("reasoningEffort", ModelProviders.normalizeEffort(
+                nextProvider, reasoningEffort == null ? config.optString("reasoningEffort", "high") : reasoningEffort));
         if (compactionPercent != null && compactionPercent > 0 && compactionPercent <= 100) {
             config.put("compactionPercent", compactionPercent);
         }
@@ -132,25 +147,38 @@ final class StateFiles {
     public JSONObject getAgentConfig() throws IOException, GeneralSecurityException, JSONException {
         JSONObject config = readAgentConfig();
         JSONObject out = new JSONObject();
-
-        String encrypted = config.optString("apiKey", "");
-        String apiKey = "";
-        if (!encrypted.isEmpty()) {
-            try {
-                apiKey = AgentCrypto.decrypt(encrypted);
-            } catch (GeneralSecurityException error) {
-                // The ciphertext survives reinstall, but its Android Keystore key does not.
-                apiKey = "";
+        String provider = ModelProviders.normalize(config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+        JSONObject storedKeys = config.optJSONObject("apiKeys");
+        JSONObject keys = new JSONObject();
+        for (String id : ModelProviders.ids()) {
+            String encrypted = storedKeys == null ? "" : storedKeys.optString(id, "");
+            // Pre-provider layout: a single root key belonged to DeepSeek.
+            if (storedKeys == null && ModelProviders.DEEPSEEK.equals(id)) {
+                encrypted = config.optString("apiKey", "");
             }
+            keys.put(id, decryptKey(encrypted));
         }
-        out.put("apiKey", apiKey);
-        // DeepSeek is the only provider; stored endpoint/model are never trusted by native callers.
-        out.put("baseUrl", CraftStore.DEFAULT_AGENT_BASE_URL);
-        out.put("model", CraftStore.DEFAULT_AGENT_MODEL);
-        out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
-        out.put("contextWindow", config.optLong("contextWindow", 0L));
-        out.put("compactionPercent", config.optDouble("compactionPercent", 0d));
+        out.put("provider", provider);
+        out.put("apiKeys", keys);
+        out.put("apiKey", keys.optString(provider, ""));
+        out.put("baseUrl", ModelProviders.baseUrl(provider));
+        out.put("model", ModelProviders.model(provider));
+        out.put("reasoningEffort", ModelProviders.normalizeEffort(provider, config.optString("reasoningEffort", "high")));
+        out.put("contextWindow", ModelProviders.contextWindow(provider));
+        double compaction = config.optDouble("compactionPercent", 0d);
+        if (!(compaction > 0 && compaction <= 100)) compaction = 50d;
+        out.put("compactionPercent", compaction);
         return out;
+    }
+
+    private static String decryptKey(String encrypted) {
+        if (encrypted == null || encrypted.isEmpty()) return "";
+        try {
+            return AgentCrypto.decrypt(encrypted);
+        } catch (GeneralSecurityException error) {
+            // The ciphertext survives reinstall, but its Android Keystore key does not.
+            return "";
+        }
     }
 
     private JSONObject readAgentConfig() throws IOException {

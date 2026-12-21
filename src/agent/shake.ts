@@ -1,12 +1,11 @@
-import type { ModelMessage } from './context'
+import { IMAGE_TOKEN_WEIGHT, messageImageCount, messageWeightJson } from './context.ts'
+import type { ModelMessage } from './context.ts'
 
 /** Prefix of a tool result that local shake has already elided. */
 export const SHAKEN_PREFIX = '[shaken ~'
 
 const PREVIEW_SCREENSHOT_PREFIX = 'Latest real Kaiwu Craft preview screenshot'
 const PREVIEW_ELIDED_TEXT = `${PREVIEW_SCREENSHOT_PREFIX}. [older preview screenshot elided to save context; take a new screenshot if needed]`
-/** Conservative token weight per attached preview image for relative shake budgeting. */
-const PREVIEW_IMAGE_TOKENS = 1_000
 
 /** Auto-shake defaults, matching the shape of omp's mechanical shake: protect a recent tail
  * and only rewrite when the batch saves enough tokens to justify invalidating a warm prompt prefix. */
@@ -66,10 +65,7 @@ export function estimateTextTokens(text: string): number {
 }
 
 function messageTokens(message: ModelMessage): number {
-  const images = message.role === 'user' && Array.isArray(message.content)
-    ? message.content.filter((part) => part.type !== 'text').length
-    : 0
-  return estimateTextTokens(JSON.stringify(message)) + images * PREVIEW_IMAGE_TOKENS
+  return estimateTextTokens(messageWeightJson(message)) + messageImageCount(message) * IMAGE_TOKEN_WEIGHT
 }
 
 function placeholder(toolName: string | undefined, tokens: number): string {
