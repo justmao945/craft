@@ -219,7 +219,17 @@
   box-shadow: var(--dev-card-shadow);
 }
 .dev-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; }
-.dev-panel-head h2 { margin: 0; color: var(--dev-muted); font-size: 12px; font-weight: 650; letter-spacing: .04em; }
+.dev-panel-head h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dev-muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dev-badge {
   display: inline-grid;
   min-width: 21px;
@@ -268,21 +278,34 @@
 .dev-timeline li.in_progress { background: var(--dev-accent-soft); color: var(--dev-accent-strong); font-weight: 600; }
 .dev-timeline li.in_progress .dev-todo-mark { border-color: currentColor; color: var(--dev-accent); }
 
-/* Latest output. */
-.dev-live { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--dev-accent-strong); font-size: 10.5px; font-weight: 650; }
+/* Live output: fixed to three lines, showing the newest tail when content overflows. */
+.dev-live { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; margin-left: auto; color: var(--dev-accent-strong); font-size: 10.5px; font-weight: 650; }
 .dev-live i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: dev-pulse 1.2s ease-in-out infinite; }
-.dev-output {
-  margin: 0;
+.dev-output-box {
+  height: calc(3 * 19.8px + 24px);
   border: 1px solid var(--dev-line);
   border-radius: 14px;
   background: var(--dev-code);
   padding: 11px 12px;
+}
+.dev-output-window {
+  display: flex;
+  height: calc(3 * 19.8px);
+  align-items: flex-end;
+  overflow: hidden;
+}
+.dev-output-box.empty .dev-output-window { align-items: flex-start; }
+.dev-output {
+  width: 100%;
+  min-width: 0;
+  flex: 0 0 auto;
+  margin: 0;
   color: var(--dev-ink);
-  font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 12px/19.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dev-output.empty { color: var(--dev-muted); font-family: inherit; font-size: 12.5px; }
+.dev-output-box.empty .dev-output { color: var(--dev-muted); font-family: inherit; font-size: 12.5px; }
 
 /* Task history records. */
 .dev-records { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

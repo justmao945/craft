@@ -7,7 +7,7 @@ import type { DevelopmentProject, DevelopmentTaskUsage } from '../shared/develop
 import type { CostCurrency } from '../shared/providers'
 import type { Translator } from '../shared/i18n'
 
-const OUTPUT_LINES = 8
+const OUTPUT_LINES = 3
 
 const active = (live: Conversation | undefined) => !!(live?.busy || live?.queued || live?.waitingForConfirmation)
 const openPlan = (live: Conversation | undefined) => !!live?.todos.some((item) => item.status !== 'completed')

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { development } from '@craft/sdk'
-import type { DevelopmentProject, DevelopmentSnapshot } from '@craft/sdk'
+import type { DevelopmentProject, DevelopmentSnapshot, DevelopmentTaskUsage } from '@craft/sdk'
 import './base.css'
 import './styles.css'
 
 const ZH = navigator.language.toLowerCase().startsWith('zh')
-const RECORD_PREVIEW = 12
+const RECORD_PREVIEW = 2
 
 const LABELS = {
   title: ZH ? '开发' : 'Development',
@@ -23,7 +23,8 @@ const LABELS = {
   empty: ZH ? '还没有开发任务' : 'No development tasks yet',
   emptyHint: ZH ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
   unavailable: ZH ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
-  latestOutput: ZH ? '最新输出' : 'Latest output',
+  taskOutput: ZH ? '任务输出' : 'Task output',
+  thinking: ZH ? '正在思考…' : 'Thinking…',
   waitingOutput: ZH ? '等待模型输出…' : 'Waiting for model output…',
   live: ZH ? '实时' : 'Live',
   taskRecords: ZH ? '任务记录' : 'Task history',
@@ -32,11 +33,11 @@ const LABELS = {
   cacheShort: ZH ? '缓存' : 'Cache',
   cost: ZH ? '花费' : 'Cost',
   latestCost: ZH ? '最近花费' : 'Latest cost',
+  rate: ZH ? '速率' : 'Speed',
   requests: ZH ? '请求' : 'Requests',
   tokens: 'Tokens',
-  records: ZH ? '记录' : 'Records',
   costNote: ZH ? '按供应商官方标价估算' : 'Estimated with provider list prices',
-  showAll: (count: number) => ZH ? `显示全部 ${count} 条` : `Show all ${count}`,
+  showMore: (count: number) => ZH ? `展开其余 ${count} 条` : `Show ${count} more`,
   showLess: ZH ? '收起' : 'Show less',
 }
 
@@ -75,6 +76,18 @@ function formatTokens(count: number): string {
 
 function formatTaskTime(time: number): string {
   return new Date(time).toLocaleString(ZH ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function outputRate(usage: DevelopmentTaskUsage | undefined, now: number): number {
+  if (!usage) return 0
+  const seconds = ((usage.finishedAt ?? now) - usage.startedAt) / 1000
+  return seconds > 0 ? Math.max(0, usage.output) / seconds : 0
+}
+
+function formatRate(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return '0.0'
+  if (rate >= 1000) return `${(rate / 1000).toFixed(1)}k`
+  return rate >= 100 ? String(Math.round(rate)) : rate.toFixed(1)
 }
 
 function toneOf(id: string): number {
@@ -217,6 +230,11 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
   const usage = project.taskUsage
   const cls = stateClass(project)
   const showOutput = !!project.output || project.state === 'running'
+  const outputTitle = project.completed
+    ? LABELS.taskOutput
+    : project.state === 'running'
+      ? project.latestAction || LABELS.thinking
+      : stateLabel(project)
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
     <section className={`dev-hero ${cls}`}>
       <div className="dev-hero-head">
@@ -236,10 +254,10 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         <div className="dev-hero-progress-head"><span>{LABELS.todo}</span><b>{done}/{total}</b></div>
         <div className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></div>
       </div>}
-      {history.length > 0 && <div className="dev-hero-stats">
-        {usage && <span><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>}
-        {usage && <span><em>{LABELS.latestCost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>}
-        <span><em>{LABELS.records}</em><b>{history.length}</b></span>
+      {usage && <div className="dev-hero-stats">
+        <span><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>
+        <span><em>{LABELS.latestCost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>
+        <span><em>{LABELS.rate}</em><b>{formatRate(outputRate(usage, now))} toks/s</b></span>
       </div>}
     </section>
 
@@ -262,10 +280,14 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
 
     {showOutput && <section className="dev-panel dev-output-panel">
       <header className="dev-panel-head">
-        <h2>{LABELS.latestOutput}</h2>
+        <h2>{outputTitle}</h2>
         {project.state === 'running' && <span className="dev-live"><i aria-hidden="true" />{LABELS.live}</span>}
       </header>
-      <pre className={`dev-output${project.output ? '' : ' empty'}`}>{project.output || LABELS.waitingOutput}</pre>
+      <div className={`dev-output-box${project.output ? '' : ' empty'}`}>
+        <div className="dev-output-window">
+          <pre className="dev-output">{project.output || LABELS.waitingOutput}</pre>
+        </div>
+      </div>
     </section>}
 
     {history.length > 0 && <section className="dev-panel" data-testid="development-task-usage">
@@ -289,7 +311,7 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         </li>)}
       </ul>
       {history.length > RECORD_PREVIEW && <button type="button" className="dev-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-        {showAll ? LABELS.showLess : LABELS.showAll(history.length)}
+        {showAll ? LABELS.showLess : LABELS.showMore(history.length - RECORD_PREVIEW)}
         <ChevronIcon className={showAll ? 'dev-more-chevron flip' : 'dev-more-chevron'} />
       </button>}
       <p className="dev-note">{LABELS.costNote}</p>
