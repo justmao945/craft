@@ -1,0 +1,109 @@
+import { z } from 'zod'
+import type { AssistantMessage } from './context.ts'
+
+/** The provider's usage block; DeepSeek reports cached prompt tokens in its own field, OpenAI-style
+ *  gateways under prompt_tokens_details. */
+const UsageSchema = z.object({
+  prompt_tokens: z.number(),
+  completion_tokens: z.number().optional(),
+  total_tokens: z.number().optional(),
+  prompt_cache_hit_tokens: z.number().optional(),
+  prompt_cache_miss_tokens: z.number().optional(),
+  prompt_tokens_details: z.object({ cached_tokens: z.number().optional() }).nullish(),
+})
+
+export type StreamUsage = z.infer<typeof UsageSchema>
+
+/** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index.
+ *  OpenCode Go sends explicit nulls on continuation fragments (`id: null`, `function.name: null`),
+ *  so nullable tool-call fields are accepted rather than treated as malformed chunks. */
+export const StreamChunkSchema = z.object({
+  choices: z.array(z.object({
+    delta: z.object({
+      content: z.string().nullish(),
+      reasoning_content: z.string().nullish(),
+      tool_calls: z.array(z.object({
+        index: z.number(),
+        id: z.string().nullish(),
+        function: z.object({
+          name: z.string().nullish(),
+          arguments: z.string().nullish(),
+        }).nullish(),
+      })).nullish(),
+    }).nullish(),
+    finish_reason: z.string().nullish(),
+  })).nullish(),
+  // Null on every chunk but the last one when stream_options.include_usage is set.
+  usage: UsageSchema.nullish(),
+  // A generation failure ends the stream with this field and empty choices, without [DONE].
+  error: z.object({ message: z.string() }).nullish(),
+})
+
+export interface CompletionStreamHandlers {
+  /** The accumulated content so far, or the accumulated reasoning so far. */
+  onContent?(text: string): void
+  onReasoning?(text: string): void
+  onUsage?(usage: StreamUsage): void
+}
+
+interface StreamCall {
+  id: string
+  name: string
+  arguments: string
+}
+
+/** Accumulates one Chat Completions SSE stream into the assistant message it describes. */
+export class CompletionStream {
+  finishReason: string | undefined
+  private content = ''
+  private reasoning = ''
+  private readonly calls = new Map<number, StreamCall>()
+  private readonly handlers: CompletionStreamHandlers
+
+  constructor(handlers: CompletionStreamHandlers = {}) {
+    this.handlers = handlers
+  }
+
+  /** Parses and applies one `data:` JSON payload; malformed chunks and provider errors throw. */
+  push(payload: string): void {
+    const chunk = StreamChunkSchema.parse(JSON.parse(payload))
+    if (chunk.error) throw new Error(chunk.error.message)
+    if (chunk.usage) this.handlers.onUsage?.(chunk.usage)
+    for (const choice of chunk.choices ?? []) {
+      if (choice.finish_reason) this.finishReason = choice.finish_reason
+      const delta = choice.delta
+      if (!delta) continue
+      if (delta.content) {
+        this.content += delta.content
+        this.handlers.onContent?.(this.content)
+      }
+      if (delta.reasoning_content) {
+        this.reasoning += delta.reasoning_content
+        this.handlers.onReasoning?.(this.reasoning)
+      }
+      for (const fragment of delta.tool_calls ?? []) {
+        let call = this.calls.get(fragment.index)
+        if (!call) {
+          call = { id: '', name: '', arguments: '' }
+          this.calls.set(fragment.index, call)
+        }
+        if (fragment.id) call.id = fragment.id
+        if (fragment.function?.name) call.name += fragment.function.name
+        if (fragment.function?.arguments) call.arguments += fragment.function.arguments
+      }
+    }
+  }
+
+  /** The completed assistant turn, including any replayed reasoning and assembled tool calls. */
+  assistant(): AssistantMessage {
+    const assistant: AssistantMessage = { role: 'assistant', content: this.content || null }
+    // DeepSeek V4 requires reasoning_content replayed on assistant turns once thinking was used.
+    if (this.reasoning) assistant.reasoning_content = this.reasoning
+    if (this.calls.size) {
+      assistant.tool_calls = [...this.calls.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([, call]) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
+    }
+    return assistant
+  }
+}

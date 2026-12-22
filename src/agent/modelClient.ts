@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import type { AgentConfig } from '../shared/types'
 import { ModelErrorSchema } from '../shared/modelError'
 import { ModelStreamError, openModelStream } from '../platform/modelStream'
@@ -6,42 +5,14 @@ import type { AssistantMessage, ModelMessage } from './context'
 import { asStreamNetworkError, CONNECT_TIMEOUT_MS, NetworkError, STREAM_STALL_MS } from './network'
 import { providerFor } from './providers'
 import type { ToolList } from './providers/types'
+import { CompletionStream } from './stream.ts'
+import type { StreamUsage } from './stream.ts'
 
 /** The Chat Completions client: one native streaming request per round through the configured
  *  provider adapter. No agent or tool logic lives here; native delivery keeps the round alive when
  *  the chat document is hidden. */
 
 export const STOP_MESSAGE = 'Kaiwu Craft was stopped by the user'
-
-/** The provider's usage block; DeepSeek reports cached prompt tokens in its own field, OpenAI-style
- *  gateways under prompt_tokens_details. */
-const UsageSchema = z.object({
-  prompt_tokens: z.number(),
-  completion_tokens: z.number().optional(),
-  total_tokens: z.number().optional(),
-  prompt_cache_hit_tokens: z.number().optional(),
-  prompt_cache_miss_tokens: z.number().optional(),
-  prompt_tokens_details: z.object({ cached_tokens: z.number().optional() }).nullish(),
-})
-/** One SSE chunk of a streaming completion: text deltas and tool-call fragments by index. */
-const StreamChunkSchema = z.object({
-  choices: z.array(z.object({
-    delta: z.object({
-      content: z.string().nullish(),
-      reasoning_content: z.string().nullish(),
-      tool_calls: z.array(z.object({
-        index: z.number(),
-        id: z.string().optional(),
-        function: z.object({ name: z.string().optional(), arguments: z.string().optional() }).optional(),
-      })).optional(),
-    }).nullish(),
-    finish_reason: z.string().nullish(),
-  })).optional(),
-  // Null on every chunk but the last one when stream_options.include_usage is set.
-  usage: UsageSchema.nullish(),
-  // A generation failure ends the stream with this field and empty choices, without [DONE].
-  error: z.object({ message: z.string() }).optional(),
-})
 
 /** Per-round provider telemetry: the live prompt usage drives the compaction trigger and the
  *  billed input/output/cache totals shown under the reply. */
@@ -60,7 +31,7 @@ function resetUsage(usage: UsageState): void {
   usage.reported = false
 }
 
-function recordUsage(usage: UsageState, reported: z.infer<typeof UsageSchema>): void {
+function recordUsage(usage: UsageState, reported: StreamUsage): void {
   usage.promptTokens = reported.prompt_tokens
   usage.completionTokens = reported.completion_tokens ?? 0
   usage.cacheHitTokens = reported.prompt_cache_hit_tokens ?? reported.prompt_tokens_details?.cached_tokens ?? 0
@@ -133,10 +104,11 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     }
     const reader = response.body.getReader()
     let buffer = ''
-    let content = ''
-    let reasoning = ''
-    const calls: { id: string; name: string; arguments: string }[] = []
-    let finishReason: string | undefined
+    const stream = new CompletionStream({
+      onContent: control.onDelta,
+      onReasoning: control.onReasoning,
+      onUsage: (reported) => recordUsage(usage, reported),
+    })
     for (;;) {
       const { done, value } = await reader.read()
       buffer += value ?? ''
@@ -147,39 +119,12 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
         if (!data.startsWith('data:')) continue
         const payload = data.slice(5).trim()
         if (payload === '[DONE]') continue
-        const chunk = StreamChunkSchema.parse(JSON.parse(payload))
-        if (chunk.error) throw new Error(chunk.error.message)
-        if (chunk.usage) recordUsage(usage, chunk.usage)
-        for (const choice of chunk.choices ?? []) {
-          if (choice.finish_reason) finishReason = choice.finish_reason
-          const delta = choice.delta
-          if (!delta) continue
-          if (delta.content) {
-            content += delta.content
-            control.onDelta?.(content)
-          }
-          if (delta.reasoning_content) {
-            reasoning += delta.reasoning_content
-            control.onReasoning?.(reasoning)
-          }
-          for (const call of delta.tool_calls ?? []) {
-            const target = (calls[call.index] ??= { id: '', name: '', arguments: '' })
-            if (call.id) target.id = call.id
-            if (call.function?.name) target.name += call.function.name
-            if (call.function?.arguments) target.arguments += call.function.arguments
-          }
-        }
+        stream.push(payload)
       }
       if (done) break
     }
-    usage.finishReason = finishReason
-    const assistant: AssistantMessage = { role: 'assistant', content: content || null }
-    // DeepSeek V4 requires reasoning_content replayed on assistant turns once thinking was used.
-    if (reasoning) assistant.reasoning_content = reasoning
-    if (calls.length) {
-      assistant.tool_calls = calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
-    }
-    return assistant
+    usage.finishReason = stream.finishReason
+    return stream.assistant()
   } catch (error) {
     if (control.aborted()) throw new Error(STOP_MESSAGE)
     const networkError = asStreamNetworkError(error)

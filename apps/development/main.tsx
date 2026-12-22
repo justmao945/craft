@@ -1,38 +1,54 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { development } from '@craft/sdk'
 import type { DevelopmentProject, DevelopmentSnapshot } from '@craft/sdk'
+import './base.css'
 import './styles.css'
 
-const zh = navigator.language.toLowerCase().startsWith('zh')
+const ZH = navigator.language.toLowerCase().startsWith('zh')
+const RECORD_PREVIEW = 12
+
 const LABELS = {
-  title: zh ? '开发' : 'Development',
-  empty: zh ? '没有进行中的开发任务' : 'No active development tasks',
-  emptyHint: zh ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
-  todos: zh ? 'Todo' : 'Todo',
-  noTodos: zh ? '等待任务计划' : 'Waiting for a task plan',
-  noTodosDone: zh ? '没有任务计划记录' : 'No task plan recorded',
-  running: zh ? '进行中' : 'Running',
-  queued: zh ? '排队中' : 'Queued',
-  idle: zh ? '已暂停' : 'Idle',
-  completed: zh ? '已完成' : 'Completed',
-  inProgress: zh ? '开发中' : 'In progress',
-  unavailable: zh ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
-  back: zh ? '返回' : 'Back',
-  waitingOutput: zh ? '等待模型输出…' : 'Waiting for model output…',
-  taskRecords: zh ? '任务记录' : 'Task history',
-  cacheHit: zh ? '缓存命中' : 'Cache hit',
-  cost: zh ? '花费' : 'Cost',
-  requests: zh ? '次请求' : 'requests',
-  runningTask: zh ? '进行中' : 'Running',
-  costNote: zh ? '按供应商官方标价估算' : 'Estimated with provider list prices',
+  title: ZH ? '开发' : 'Development',
+  overview: ZH ? '开发总览' : 'Overview',
+  active: ZH ? '进行中' : 'Active',
+  completed: ZH ? '已完成' : 'Completed',
+  queued: ZH ? '排队中' : 'Queued',
+  idle: ZH ? '已暂停' : 'Paused',
+  running: ZH ? '进行中' : 'Running',
+  allDone: ZH ? '全部已完成' : 'All caught up',
+  todo: 'Todo',
+  noTodos: ZH ? '等待任务计划' : 'Waiting for a task plan',
+  noTodosDone: ZH ? '没有任务计划记录' : 'No task plan recorded',
+  empty: ZH ? '还没有开发任务' : 'No development tasks yet',
+  emptyHint: ZH ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
+  unavailable: ZH ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
+  latestOutput: ZH ? '最新输出' : 'Latest output',
+  waitingOutput: ZH ? '等待模型输出…' : 'Waiting for model output…',
+  live: ZH ? '实时' : 'Live',
+  taskRecords: ZH ? '任务记录' : 'Task history',
+  runningTask: ZH ? '进行中' : 'Running',
+  cacheHit: ZH ? '缓存命中' : 'Cache hit',
+  cacheShort: ZH ? '缓存' : 'Cache',
+  cost: ZH ? '花费' : 'Cost',
+  latestCost: ZH ? '最近花费' : 'Latest cost',
+  requests: ZH ? '请求' : 'Requests',
+  tokens: 'Tokens',
+  records: ZH ? '记录' : 'Records',
+  costNote: ZH ? '按供应商官方标价估算' : 'Estimated with provider list prices',
+  showAll: (count: number) => ZH ? `显示全部 ${count} 条` : `Show all ${count}`,
+  showLess: ZH ? '收起' : 'Show less',
 }
 
 function stateLabel(project: DevelopmentProject): string {
   if (project.completed) return LABELS.completed
   if (project.state === 'running') return LABELS.running
-  if (project.state === 'queued') return `${LABELS.queued}${project.queued ? ` · ${project.queued}` : ''}`
+  if (project.state === 'queued') return project.queued ? `${LABELS.queued} · ${project.queued}` : LABELS.queued
   return LABELS.idle
+}
+
+function stateClass(project: DevelopmentProject): string {
+  return project.completed ? 'completed' : project.state
 }
 
 function formatElapsed(ms: number): string {
@@ -58,57 +74,7 @@ function formatTokens(count: number): string {
 }
 
 function formatTaskTime(time: number): string {
-  return new Date(time).toLocaleString(zh ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
-  const done = project.todos.filter((item) => item.status === 'completed').length
-  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : '')
-  const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
-  const showActivity = !!(action || elapsed || project.output || project.state === 'running')
-  const stateClass = project.completed ? 'completed' : project.state
-  const history = project.taskHistory ?? []
-  return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
-    <header className="dev-detail-head">
-      <span className={`dev-state ${stateClass}`}><i />{stateLabel(project)}</span>
-    </header>
-
-    <section className="dev-section dev-detail-todos">
-      <h2>{LABELS.todos}{project.todos.length > 0 && <span>{done}/{project.todos.length}</span>}</h2>
-      {project.todos.length === 0 ? <p className="dev-muted">{project.completed ? LABELS.noTodosDone : LABELS.noTodos}</p> : <ul className="dev-todos">
-        {project.todos.map((item) => <li className={item.status} key={item.id}>
-          <span className="dev-todo-mark" aria-hidden="true">{item.status === 'completed' ? <svg viewBox="0 0 16 16"><path d="m3.5 8 3 3 6-6" /></svg> : <i />}</span>
-          <span>{item.content}</span>
-        </li>)}
-      </ul>}
-    </section>
-
-    {history.length > 0 && <section className="dev-section dev-usage" data-testid="development-task-usage">
-      <h2>{LABELS.taskRecords}<span>{history.length}</span></h2>
-      <ul className="dev-usage-list">
-        {history.slice(0, 12).map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
-          <div className="dev-usage-head">
-            <span>{record.finishedAt ? formatTaskTime(record.startedAt) : LABELS.runningTask}</span>
-            <strong>{formatMoney(record.cost, record.currency)}</strong>
-          </div>
-          <div className="dev-usage-meta">
-            <span>{LABELS.cacheHit} {Math.round(record.cacheRate)}%</span>
-            <span>{record.requests} {LABELS.requests}</span>
-            <span>{formatTokens(record.input)} / {formatTokens(record.output)} tokens</span>
-          </div>
-        </li>)}
-      </ul>
-      <p className="dev-usage-note">{LABELS.costNote}</p>
-    </section>}
-
-    {showActivity && <section className="dev-activity">
-      {(action || elapsed) && <div className="dev-activity-head">
-        <span className={`dev-action ${project.state === 'running' ? 'running' : ''}`}>{action}</span>
-        {elapsed && <time className="dev-timer">{elapsed}</time>}
-      </div>}
-      <pre className={`dev-output${project.output ? '' : ' empty'}`}>{project.output || LABELS.waitingOutput}</pre>
-    </section>}
-  </div>
+  return new Date(time).toLocaleString(ZH ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function toneOf(id: string): number {
@@ -117,41 +83,218 @@ function toneOf(id: string): number {
   return Math.abs(hash) % 5
 }
 
+function BackIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
+}
+
+function ChevronIcon({ className }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" /></svg>
+}
+
+function CheckIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+}
+
+function SparkleIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3.5 14 9l5.5 2L14 13l-2 5.5L10 13l-5.5-2L10 9l2-5.5Z" />
+    <path d="m18.5 15.5.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
+    <path d="m5.5 16.5.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" />
+  </svg>
+}
+
+function ProjectIcon({ project, large = false }: { project: DevelopmentProject; large?: boolean }) {
+  const initial = Array.from(project.name.trim())[0] || '?'
+  const iconSrc = project.icon ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(project.icon.svg)}` : undefined
+  return <span
+    className={`dev-app-icon${large ? ' lg' : ''}${project.icon ? ' custom' : ` tone-${toneOf(project.id)}`}`}
+    style={project.icon ? { background: project.icon.background } : undefined}
+    aria-hidden="true">
+    {iconSrc ? <img src={iconSrc} alt="" draggable={false} /> : <span>{initial}</span>}
+  </span>
+}
+
+function StatusPill({ project }: { project: DevelopmentProject }) {
+  return <span className={`dev-status ${stateClass(project)}`}><i aria-hidden="true" />{stateLabel(project)}</span>
+}
+
+function SummaryRing({ percent, active }: { percent?: number; active: boolean }) {
+  if (percent === undefined) {
+    return <span className={`dev-ring dev-ring-icon${active ? '' : ' complete'}`} aria-hidden="true">
+      {active ? <SparkleIcon /> : <CheckIcon />}
+    </span>
+  }
+  const radius = 25
+  const circumference = 2 * Math.PI * radius
+  const value = Math.max(0, Math.min(100, Math.round(percent)))
+  return <span className={`dev-ring${value >= 100 ? ' complete' : ''}`} role="img" aria-label={`${value}%`}>
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <circle className="dev-ring-track" cx="32" cy="32" r={radius} />
+      <circle className="dev-ring-fill" cx="32" cy="32" r={radius}
+        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDashoffset={circumference * (1 - value / 100)} />
+    </svg>
+    <b>{value}%</b>
+  </span>
+}
+
+function SummaryCard({ projects }: { projects: DevelopmentProject[] }) {
+  const activeCount = projects.filter((project) => !project.completed).length
+  const completedCount = projects.length - activeCount
+  const todos = projects.flatMap((project) => project.todos)
+  const total = todos.length
+  const done = todos.filter((item) => item.status === 'completed').length
+  const records = projects.reduce((sum, project) => sum + (project.taskHistory?.length ?? 0), 0)
+  const queued = projects.reduce((sum, project) => sum + project.queued, 0)
+  const details: string[] = []
+  if (total > 0) details.push(`Todo ${done}/${total}`)
+  if (activeCount > 0 && completedCount > 0) {
+    details.push(ZH ? `${completedCount} 个已完成` : `${completedCount} completed`)
+  }
+  if (queued > 0) details.push(ZH ? `${queued} 个排队` : `${queued} queued`)
+  if (records > 0) details.push(ZH ? `${records} 条记录` : `${records} ${records === 1 ? 'record' : 'records'}`)
+  return <section className="dev-summary" data-testid="development-summary">
+    <SummaryRing percent={total > 0 ? done / total * 100 : undefined} active={activeCount > 0} />
+    <div className="dev-summary-copy">
+      <span className="dev-eyebrow">{LABELS.overview}</span>
+      <strong>{activeCount > 0 ? (ZH ? `${activeCount} 个进行中` : `${activeCount} active`) : LABELS.allDone}</strong>
+      {details.length > 0 && <small>{details.join(' · ')}</small>}
+    </div>
+  </section>
+}
+
 function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: number; onOpen: () => void }) {
   const total = project.todos.length
   const done = project.todos.filter((item) => item.status === 'completed').length
   const percent = total > 0 ? Math.round(done / total * 100) : 0
-  const focus = project.completed ? undefined : project.todos.find((item) => item.status === 'in_progress') ?? project.todos.find((item) => item.status === 'pending')
-  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : total === 0 ? LABELS.noTodos : '')
+  const focus = project.completed
+    ? undefined
+    : project.todos.find((item) => item.status === 'in_progress') ?? project.todos.find((item) => item.status === 'pending')
+  const action = project.completed
+    ? ''
+    : project.latestAction || (project.state === 'running' ? LABELS.running : total === 0 ? LABELS.noTodos : '')
   const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
-  const initial = Array.from(project.name.trim())[0] || '?'
-  const iconSrc = project.icon ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(project.icon.svg)}` : undefined
-  const stateClass = project.completed ? 'completed' : project.state
-  return <button type="button" className={`dev-task ${stateClass}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
-    <span className={`dev-task-icon ${project.icon ? 'custom' : `tone-${toneOf(project.id)}`}`} style={project.icon ? { background: project.icon.background } : undefined} aria-hidden="true">
-      {iconSrc ? <img src={iconSrc} alt="" draggable={false} /> : <span>{initial}</span>}
+  const usage = project.taskUsage
+  const cls = stateClass(project)
+  return <button type="button" className={`dev-task ${cls}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
+    <ProjectIcon project={project} />
+    <span className="dev-task-body">
+      <span className="dev-task-head">
+        <strong className="dev-task-name">{project.name}</strong>
+        <StatusPill project={project} />
+      </span>
+      {(action || elapsed) && <span className="dev-task-action">
+        {action && <span className="dev-action-text">{action}</span>}
+        {elapsed && <span className="dev-timer">{elapsed}</span>}
+      </span>}
+      {total > 0 && <span className="dev-task-progress">
+        <span className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></span>
+        <span className="dev-task-count">{done}/{total}</span>
+      </span>}
+      {focus && <span className={`dev-task-todo ${focus.status}`}>
+        <span className="dev-todo-mark" aria-hidden="true">{focus.status === 'in_progress' && <i />}</span>
+        <span className="dev-todo-label">{LABELS.todo}</span>
+        <span className="dev-todo-text">{focus.content}</span>
+      </span>}
+      {usage && <span className="dev-task-usage">
+        <span className="dev-chip"><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>
+        <span className="dev-chip"><em>{LABELS.cost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>
+      </span>}
     </span>
-    <div className="dev-task-body">
-      <div className="dev-task-title">
-        <strong>{project.name}</strong>
-        <span className={`dev-state ${stateClass}`}><i />{stateLabel(project)}</span>
-      </div>
-      {(action || elapsed) && <div className="dev-task-action">
-        {action && <span>{action}</span>}
-        {elapsed && <time>{elapsed}</time>}
-      </div>}
-      {total > 0 && <div className="dev-task-progress">
-        <span className="dev-task-bar"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></span>
-        <span>{done}/{total}</span>
-      </div>}
-      {project.taskUsage && <div className="dev-task-usage">
-        <span>{LABELS.cacheHit} <b>{Math.round(project.taskUsage.cacheRate)}%</b></span>
-        <span>{LABELS.cost} <b>{formatMoney(project.taskUsage.cost, project.taskUsage.currency)}</b></span>
-      </div>}
-      {focus && <p className={`dev-task-todo ${focus.status}`}><b>{LABELS.todos}</b><span>{focus.content}</span></p>}
-    </div>
-    <svg className="dev-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" /></svg>
+    <ChevronIcon className="dev-chevron" />
   </button>
+}
+
+function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
+  const [showAll, setShowAll] = useState(false)
+  const total = project.todos.length
+  const done = project.todos.filter((item) => item.status === 'completed').length
+  const percent = total > 0 ? Math.round(done / total * 100) : 0
+  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : '')
+  const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
+  const history = project.taskHistory ?? []
+  const visible = showAll ? history : history.slice(0, RECORD_PREVIEW)
+  const usage = project.taskUsage
+  const cls = stateClass(project)
+  const showOutput = !!project.output || project.state === 'running'
+  return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
+    <section className={`dev-hero ${cls}`}>
+      <div className="dev-hero-head">
+        <ProjectIcon project={project} large />
+        <div className="dev-hero-copy">
+          <div className="dev-hero-title">
+            <h2>{project.name}</h2>
+            <StatusPill project={project} />
+          </div>
+          {(action || elapsed) && <div className="dev-hero-activity">
+            {action && <span className={`dev-action-text${project.state === 'running' ? ' running' : ''}`}>{action}</span>}
+            {elapsed && <span className="dev-timer">{elapsed}</span>}
+          </div>}
+        </div>
+      </div>
+      {total > 0 && <div className="dev-hero-progress">
+        <div className="dev-hero-progress-head"><span>{LABELS.todo}</span><b>{done}/{total}</b></div>
+        <div className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></div>
+      </div>}
+      {history.length > 0 && <div className="dev-hero-stats">
+        {usage && <span><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>}
+        {usage && <span><em>{LABELS.latestCost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>}
+        <span><em>{LABELS.records}</em><b>{history.length}</b></span>
+      </div>}
+    </section>
+
+    <section className="dev-panel">
+      <header className="dev-panel-head">
+        <h2>{LABELS.todo}</h2>
+        {total > 0 && <span className="dev-badge">{done}/{total}</span>}
+      </header>
+      {total === 0
+        ? <p className="dev-muted">{project.completed ? LABELS.noTodosDone : LABELS.noTodos}</p>
+        : <ol className="dev-timeline">
+          {project.todos.map((item) => <li className={item.status} key={item.id}>
+            <span className="dev-todo-mark" aria-hidden="true">
+              {item.status === 'completed' ? <CheckIcon /> : item.status === 'in_progress' ? <i /> : null}
+            </span>
+            <span>{item.content}</span>
+          </li>)}
+        </ol>}
+    </section>
+
+    {showOutput && <section className="dev-panel dev-output-panel">
+      <header className="dev-panel-head">
+        <h2>{LABELS.latestOutput}</h2>
+        {project.state === 'running' && <span className="dev-live"><i aria-hidden="true" />{LABELS.live}</span>}
+      </header>
+      <pre className={`dev-output${project.output ? '' : ' empty'}`}>{project.output || LABELS.waitingOutput}</pre>
+    </section>}
+
+    {history.length > 0 && <section className="dev-panel" data-testid="development-task-usage">
+      <header className="dev-panel-head">
+        <h2>{LABELS.taskRecords}</h2>
+        <span className="dev-badge">{history.length}</span>
+      </header>
+      <ul className="dev-records">
+        {visible.map((record, index) => <li className={record.finishedAt ? '' : 'live'} key={record.id ?? `${record.startedAt}-${index}`}>
+          <div className="dev-record-head">
+            <span className="dev-record-time">
+              {record.finishedAt ? <time>{formatTaskTime(record.startedAt)}</time> : <><i aria-hidden="true" />{LABELS.runningTask}</>}
+            </span>
+            <strong>{formatMoney(record.cost, record.currency)}</strong>
+          </div>
+          <div className="dev-record-grid">
+            <span><em>{LABELS.cacheShort}</em><b>{Math.round(record.cacheRate)}%</b></span>
+            <span><em>{LABELS.requests}</em><b>{record.requests}</b></span>
+            <span><em>{LABELS.tokens}</em><b>{formatTokens(record.input)} / {formatTokens(record.output)}</b></span>
+          </div>
+        </li>)}
+      </ul>
+      {history.length > RECORD_PREVIEW && <button type="button" className="dev-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        {showAll ? LABELS.showLess : LABELS.showAll(history.length)}
+        <ChevronIcon className={showAll ? 'dev-more-chevron flip' : 'dev-more-chevron'} />
+      </button>}
+      <p className="dev-note">{LABELS.costNote}</p>
+    </section>}
+  </div>
 }
 
 function DevelopmentApp() {
@@ -165,9 +308,12 @@ function DevelopmentApp() {
   const [now, setNow] = useState(() => Date.now())
   const [failed, setFailed] = useState(false)
   const [selectedId, setSelectedId] = useState<string | undefined>(() => development.initialTaskId)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const listScroll = useRef(0)
   const selected = selectedId ? snapshot.projects.find((project) => project.id === selectedId) : undefined
   const activeProjects = snapshot.projects.filter((project) => !project.completed)
   const completedProjects = snapshot.projects.filter((project) => project.completed)
+
   useEffect(() => {
     let active = true
     const load = () => {
@@ -182,9 +328,15 @@ function DevelopmentApp() {
         if (active) setFailed(true)
       }
     }
+    const onVisibility = () => { if (!document.hidden) load() }
     load()
     const timer = window.setInterval(load, 750)
-    return () => { active = false; window.clearInterval(timer) }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [])
 
   useEffect(() => {
@@ -196,29 +348,54 @@ function DevelopmentApp() {
     return () => { delete window.craftSystemBack }
   }, [selectedId])
 
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = selectedId ? 0 : listScroll.current
+  }, [selectedId])
+
+  const openProject = (id: string) => {
+    listScroll.current = scrollRef.current?.scrollTop ?? 0
+    setSelectedId(id)
+  }
+
   return <main className="dev-root">
     <header className="dev-nav">
-      {selected && <button type="button" className="dev-back" aria-label={LABELS.back} onClick={() => setSelectedId(undefined)}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" /></svg>
+      {selected && <button type="button" className="dev-back" aria-label={ZH ? '返回' : 'Back'} onClick={() => setSelectedId(undefined)}>
+        <BackIcon />
       </button>}
       <h1>{selected ? selected.name : LABELS.title}</h1>
     </header>
-    <div className="dev-scroll">
-      {failed && <p className="dev-error">{LABELS.unavailable}</p>}
-      {selected ? <ProjectDetail project={selected} now={now} /> : snapshot.projects.length === 0 ? <section className="dev-empty">
-        <span className="dev-empty-mark"><i /><i /><i /></span>
-        <strong>{LABELS.empty}</strong>
-        <p>{LABELS.emptyHint}</p>
-      </section> : <>
-        {activeProjects.length > 0 && <section className="dev-group" aria-label={LABELS.inProgress}>
-          <h2>{LABELS.inProgress}</h2>
-          {activeProjects.map((project) => <TaskRow project={project} now={now} onOpen={() => setSelectedId(project.id)} key={project.id} />)}
-        </section>}
-        {completedProjects.length > 0 && <section className="dev-group" aria-label={LABELS.completed}>
-          <h2>{LABELS.completed}</h2>
-          {completedProjects.map((project) => <TaskRow project={project} now={now} onOpen={() => setSelectedId(project.id)} key={project.id} />)}
-        </section>}
-      </>}
+    <div className="dev-scroll" ref={scrollRef}>
+      {failed && <p className="dev-notice" role="status">{LABELS.unavailable}</p>}
+      {selected
+        ? <ProjectDetail key={selected.id} project={selected} now={now} />
+        : snapshot.projects.length === 0
+          ? <section className="dev-empty" data-testid="development-empty">
+            <span className="dev-empty-art" aria-hidden="true"><SparkleIcon /></span>
+            <strong>{LABELS.empty}</strong>
+            <p>{LABELS.emptyHint}</p>
+          </section>
+          : <>
+            <SummaryCard projects={snapshot.projects} />
+            {activeProjects.length > 0 && <section className="dev-group" aria-labelledby="dev-active-title">
+              <header className="dev-group-head">
+                <h2 id="dev-active-title">{LABELS.active}</h2>
+                <span>{activeProjects.length}</span>
+              </header>
+              <div className="dev-list">
+                {activeProjects.map((project) => <TaskRow key={project.id} project={project} now={now} onOpen={() => openProject(project.id)} />)}
+              </div>
+            </section>}
+            {completedProjects.length > 0 && <section className="dev-group" aria-labelledby="dev-completed-title">
+              <header className="dev-group-head">
+                <h2 id="dev-completed-title">{LABELS.completed}</h2>
+                <span>{completedProjects.length}</span>
+              </header>
+              <div className="dev-list">
+                {completedProjects.map((project) => <TaskRow key={project.id} project={project} now={now} onOpen={() => openProject(project.id)} />)}
+              </div>
+            </section>}
+          </>}
     </div>
   </main>
 }
