@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { development } from '@craft/sdk'
-import type { DevelopmentProject, DevelopmentSnapshot, DevelopmentTaskUsage } from '@craft/sdk'
+import type { DevelopmentProject, DevelopmentSnapshot } from '@craft/sdk'
 import './base.css'
 import './styles.css'
 
 const ZH = navigator.language.toLowerCase().startsWith('zh')
-const RECORD_PREVIEW = 2
+const PAGE_SIZE = 5
 
 const LABELS = {
   title: ZH ? '开发' : 'Development',
@@ -23,22 +23,21 @@ const LABELS = {
   empty: ZH ? '还没有开发任务' : 'No development tasks yet',
   emptyHint: ZH ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
   unavailable: ZH ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
-  taskOutput: ZH ? '任务输出' : 'Task output',
   thinking: ZH ? '正在思考…' : 'Thinking…',
-  waitingOutput: ZH ? '等待模型输出…' : 'Waiting for model output…',
-  live: ZH ? '实时' : 'Live',
   taskRecords: ZH ? '任务记录' : 'Task history',
-  runningTask: ZH ? '进行中' : 'Running',
-  cacheHit: ZH ? '缓存命中' : 'Cache hit',
+  metrics: ZH ? '任务指标' : 'Task metrics',
+  workingTime: ZH ? '工作时间' : 'Working time',
+  speed: ZH ? '速度' : 'Speed',
   cacheShort: ZH ? '缓存' : 'Cache',
-  cost: ZH ? '花费' : 'Cost',
-  latestCost: ZH ? '最近花费' : 'Latest cost',
-  rate: ZH ? '速率' : 'Speed',
+  cacheHit: ZH ? '缓存命中' : 'Cache hit',
   requests: ZH ? '请求' : 'Requests',
   tokens: 'Tokens',
+  cost: ZH ? '花费' : 'Cost',
   costNote: ZH ? '按供应商官方标价估算' : 'Estimated with provider list prices',
-  showMore: (count: number) => ZH ? `展开其余 ${count} 条` : `Show ${count} more`,
-  showLess: ZH ? '收起' : 'Show less',
+  pagination: ZH ? '任务记录分页' : 'Task history pages',
+  prevPage: ZH ? '上一页' : 'Previous',
+  nextPage: ZH ? '下一页' : 'Next',
+  pageOf: (page: number, count: number) => ZH ? `第 ${page} / ${count} 页` : `Page ${page} of ${count}`,
 }
 
 function stateLabel(project: DevelopmentProject): string {
@@ -74,20 +73,36 @@ function formatTokens(count: number): string {
   return String(Math.round(count))
 }
 
+function formatRate(rate: number | undefined): string {
+  if (rate === undefined || !Number.isFinite(rate) || rate < 0) return '—'
+  const value = rate >= 1000
+    ? `${(rate / 1000).toFixed(1)}k`
+    : rate >= 100
+      ? String(Math.round(rate))
+      : rate.toFixed(1)
+  return `${value} tok/s`
+}
+
+function workingTime(project: DevelopmentProject, now: number): string {
+  const usage = project.taskUsage
+  if (!project.completed && project.state === 'running') {
+    const startedAt = project.startedAt || usage?.startedAt || 0
+    return startedAt > 0 ? formatElapsed(now - startedAt) : '—'
+  }
+  if (usage?.finishedAt !== undefined && usage.startedAt > 0) {
+    return formatElapsed(usage.finishedAt - usage.startedAt)
+  }
+  return '—'
+}
+
 function formatTaskTime(time: number): string {
   return new Date(time).toLocaleString(ZH ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-function outputRate(usage: DevelopmentTaskUsage | undefined, now: number): number {
-  if (!usage) return 0
-  const seconds = ((usage.finishedAt ?? now) - usage.startedAt) / 1000
-  return seconds > 0 ? Math.max(0, usage.output) / seconds : 0
-}
-
-function formatRate(rate: number): string {
-  if (!Number.isFinite(rate) || rate <= 0) return '0.0'
-  if (rate >= 1000) return `${(rate / 1000).toFixed(1)}k`
-  return rate >= 100 ? String(Math.round(rate)) : rate.toFixed(1)
+function progressOf(todos: DevelopmentProject['todos']): { total: number; done: number; percent: number } {
+  const total = todos.length
+  const done = todos.filter((item) => item.status === 'completed').length
+  return { total, done, percent: total > 0 ? Math.round(done / total * 100) : 0 }
 }
 
 function toneOf(id: string): number {
@@ -152,11 +167,10 @@ function SummaryRing({ percent, active }: { percent?: number; active: boolean })
 }
 
 function SummaryCard({ projects }: { projects: DevelopmentProject[] }) {
-  const activeCount = projects.filter((project) => !project.completed).length
+  const activeProjects = projects.filter((project) => !project.completed)
+  const activeCount = activeProjects.length
   const completedCount = projects.length - activeCount
-  const todos = projects.flatMap((project) => project.todos)
-  const total = todos.length
-  const done = todos.filter((item) => item.status === 'completed').length
+  const { total, done } = progressOf(activeProjects.flatMap((project) => project.todos))
   const records = projects.reduce((sum, project) => sum + (project.taskHistory?.length ?? 0), 0)
   const queued = projects.reduce((sum, project) => sum + project.queued, 0)
   const details: string[] = []
@@ -176,18 +190,7 @@ function SummaryCard({ projects }: { projects: DevelopmentProject[] }) {
   </section>
 }
 
-function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: number; onOpen: () => void }) {
-  const total = project.todos.length
-  const done = project.todos.filter((item) => item.status === 'completed').length
-  const percent = total > 0 ? Math.round(done / total * 100) : 0
-  const focus = project.completed
-    ? undefined
-    : project.todos.find((item) => item.status === 'in_progress') ?? project.todos.find((item) => item.status === 'pending')
-  const action = project.completed
-    ? ''
-    : project.latestAction || (project.state === 'running' ? LABELS.running : total === 0 ? LABELS.noTodos : '')
-  const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
-  const usage = project.taskUsage
+function TaskRow({ project, onOpen }: { project: DevelopmentProject; onOpen: () => void }) {
   const cls = stateClass(project)
   return <button type="button" className={`dev-task ${cls}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
     <ProjectIcon project={project} />
@@ -196,45 +199,34 @@ function TaskRow({ project, now, onOpen }: { project: DevelopmentProject; now: n
         <strong className="dev-task-name">{project.name}</strong>
         <StatusPill project={project} />
       </span>
-      {(action || elapsed) && <span className="dev-task-action">
-        {action && <span className="dev-action-text">{action}</span>}
-        {elapsed && <span className="dev-timer">{elapsed}</span>}
-      </span>}
-      {total > 0 && <span className="dev-task-progress">
-        <span className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></span>
-        <span className="dev-task-count">{done}/{total}</span>
-      </span>}
-      {focus && <span className={`dev-task-todo ${focus.status}`}>
-        <span className="dev-todo-mark" aria-hidden="true">{focus.status === 'in_progress' && <i />}</span>
-        <span className="dev-todo-label">{LABELS.todo}</span>
-        <span className="dev-todo-text">{focus.content}</span>
-      </span>}
-      {usage && <span className="dev-task-usage">
-        <span className="dev-chip"><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>
-        <span className="dev-chip"><em>{LABELS.cost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>
-      </span>}
     </span>
     <ChevronIcon className="dev-chevron" />
   </button>
 }
 
 function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
-  const [showAll, setShowAll] = useState(false)
-  const total = project.todos.length
-  const done = project.todos.filter((item) => item.status === 'completed').length
-  const percent = total > 0 ? Math.round(done / total * 100) : 0
-  const action = project.completed ? '' : project.latestAction || (project.state === 'running' ? LABELS.running : '')
-  const elapsed = project.state === 'running' && project.startedAt > 0 ? formatElapsed(now - project.startedAt) : ''
-  const history = project.taskHistory ?? []
-  const visible = showAll ? history : history.slice(0, RECORD_PREVIEW)
+  const [page, setPage] = useState(1)
+  const { total, done, percent } = progressOf(project.todos)
+  const action = project.completed
+    ? ''
+    : project.latestAction || (project.state === 'running' ? LABELS.thinking : '')
+  const history = (project.taskHistory ?? []).filter((record) => record.finishedAt !== undefined)
+  const pageCount = Math.max(1, Math.ceil(history.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const visible = history.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage)
+  }, [page, currentPage])
   const usage = project.taskUsage
+  const metrics = [
+    { label: LABELS.workingTime, value: workingTime(project, now) },
+    { label: LABELS.speed, value: formatRate(usage?.outputRate) },
+    { label: LABELS.cacheHit, value: usage ? `${Math.round(usage.cacheRate)}%` : '—' },
+    { label: LABELS.requests, value: usage ? String(usage.requests) : '—' },
+    { label: LABELS.tokens, value: usage ? `${formatTokens(usage.input)} / ${formatTokens(usage.output)}` : '—' },
+    { label: LABELS.cost, value: usage ? formatMoney(usage.cost, usage.currency) : '—' },
+  ]
   const cls = stateClass(project)
-  const showOutput = !!project.output || project.state === 'running'
-  const outputTitle = project.completed
-    ? LABELS.taskOutput
-    : project.state === 'running'
-      ? project.latestAction || LABELS.thinking
-      : stateLabel(project)
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
     <section className={`dev-hero ${cls}`}>
       <div className="dev-hero-head">
@@ -244,21 +236,21 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
             <h2>{project.name}</h2>
             <StatusPill project={project} />
           </div>
-          {(action || elapsed) && <div className="dev-hero-activity">
-            {action && <span className={`dev-action-text${project.state === 'running' ? ' running' : ''}`}>{action}</span>}
-            {elapsed && <span className="dev-timer">{elapsed}</span>}
-          </div>}
         </div>
       </div>
       {total > 0 && <div className="dev-hero-progress">
         <div className="dev-hero-progress-head"><span>{LABELS.todo}</span><b>{done}/{total}</b></div>
         <div className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></div>
       </div>}
-      {usage && <div className="dev-hero-stats">
-        <span><em>{LABELS.cacheHit}</em><b>{Math.round(usage.cacheRate)}%</b></span>
-        <span><em>{LABELS.latestCost}</em><b>{formatMoney(usage.cost, usage.currency)}</b></span>
-        <span><em>{LABELS.rate}</em><b>{formatRate(outputRate(usage, now))} toks/s</b></span>
+      {action && <div className="dev-hero-activity">
+        <span className={`dev-action-text${project.state === 'running' ? ' running' : ''}`}>{action}</span>
       </div>}
+      <dl className="dev-hero-stats" aria-label={LABELS.metrics}>
+        {metrics.map((metric) => <div className="dev-hero-metric" key={metric.label}>
+          <dt>{metric.label}</dt>
+          <dd>{metric.value}</dd>
+        </div>)}
+      </dl>
     </section>
 
     <section className="dev-panel">
@@ -278,29 +270,15 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         </ol>}
     </section>
 
-    {showOutput && <section className="dev-panel dev-output-panel">
-      <header className="dev-panel-head">
-        <h2>{outputTitle}</h2>
-        {project.state === 'running' && <span className="dev-live"><i aria-hidden="true" />{LABELS.live}</span>}
-      </header>
-      <div className={`dev-output-box${project.output ? '' : ' empty'}`}>
-        <div className="dev-output-window">
-          <pre className="dev-output">{project.output || LABELS.waitingOutput}</pre>
-        </div>
-      </div>
-    </section>}
-
     {history.length > 0 && <section className="dev-panel" data-testid="development-task-usage">
       <header className="dev-panel-head">
         <h2>{LABELS.taskRecords}</h2>
         <span className="dev-badge">{history.length}</span>
       </header>
       <ul className="dev-records">
-        {visible.map((record, index) => <li className={record.finishedAt ? '' : 'live'} key={record.id ?? `${record.startedAt}-${index}`}>
+        {visible.map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
           <div className="dev-record-head">
-            <span className="dev-record-time">
-              {record.finishedAt ? <time>{formatTaskTime(record.startedAt)}</time> : <><i aria-hidden="true" />{LABELS.runningTask}</>}
-            </span>
+            <span className="dev-record-time"><time>{formatTaskTime(record.startedAt)}</time></span>
             <strong>{formatMoney(record.cost, record.currency)}</strong>
           </div>
           <div className="dev-record-grid">
@@ -310,10 +288,19 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
           </div>
         </li>)}
       </ul>
-      {history.length > RECORD_PREVIEW && <button type="button" className="dev-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-        {showAll ? LABELS.showLess : LABELS.showMore(history.length - RECORD_PREVIEW)}
-        <ChevronIcon className={showAll ? 'dev-more-chevron flip' : 'dev-more-chevron'} />
-      </button>}
+      {pageCount > 1 && <nav className="dev-pager" aria-label={LABELS.pagination} data-testid="development-pagination">
+        <button type="button" className="dev-pager-button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+          <ChevronIcon className="dev-pager-chevron flip" />
+          <span>{LABELS.prevPage}</span>
+        </button>
+        <span className="dev-pager-status" aria-live="polite" data-testid="development-page-status">
+          {LABELS.pageOf(currentPage, pageCount)}
+        </span>
+        <button type="button" className="dev-pager-button" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+          <span>{LABELS.nextPage}</span>
+          <ChevronIcon className="dev-pager-chevron" />
+        </button>
+      </nav>}
       <p className="dev-note">{LABELS.costNote}</p>
     </section>}
   </div>
@@ -405,7 +392,7 @@ function DevelopmentApp() {
                 <span>{activeProjects.length}</span>
               </header>
               <div className="dev-list">
-                {activeProjects.map((project) => <TaskRow key={project.id} project={project} now={now} onOpen={() => openProject(project.id)} />)}
+                {activeProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={() => openProject(project.id)} />)}
               </div>
             </section>}
             {completedProjects.length > 0 && <section className="dev-group" aria-labelledby="dev-completed-title">
@@ -414,7 +401,7 @@ function DevelopmentApp() {
                 <span>{completedProjects.length}</span>
               </header>
               <div className="dev-list">
-                {completedProjects.map((project) => <TaskRow key={project.id} project={project} now={now} onOpen={() => openProject(project.id)} />)}
+                {completedProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={() => openProject(project.id)} />)}
               </div>
             </section>}
           </>}

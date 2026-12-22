@@ -3,6 +3,7 @@ import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TaskUsageRecord, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
 import { DEFAULT_COMPACTION_PERCENT, normalizeEffort, providerInfo } from '../shared/providers'
+import { sanitizeOutputRate } from '../shared/outputRate'
 
 /** The raw agent-config record as native storage returns it; provider metadata is resolved here. */
 interface StoredAgentConfig {
@@ -333,6 +334,7 @@ export const appStore = {
           webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
           cost: raw.cost as number,
           currency: raw.currency === 'USD' ? 'USD' : raw.currency === 'CNY' ? 'CNY' : undefined,
+          outputRate: sanitizeOutputRate(raw.outputRate),
           failed: raw.failed === true ? true : undefined,
   }]
       }) : []

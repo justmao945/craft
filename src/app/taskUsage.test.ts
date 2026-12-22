@@ -1,0 +1,89 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { taskUsageOf, taskUsageView } from './taskUsage.ts'
+
+const done = {
+  id: 'done',
+  startedAt: 1,
+  finishedAt: 2,
+  input: 100,
+  output: 20,
+  cache: 50,
+  requests: 3,
+  cost: 0.1,
+  outputRate: 12.5,
+}
+
+describe('development task usage', () => {
+  it('keeps live usage out of history and exposes it as the current task', () => {
+    const usage = taskUsageOf({
+      startedAt: 10,
+      busy: true,
+      liveTaskUsage: { input: 50, output: 10, cache: 25, requests: 1, cost: 0.02, outputRate: 8 },
+      taskRecords: [done],
+    })
+    assert.equal(usage.taskUsage?.startedAt, 10)
+    assert.equal(usage.taskUsage?.finishedAt, undefined)
+    assert.equal(usage.taskUsage?.cacheRate, 50)
+    assert.equal(usage.taskUsage?.requests, 1)
+    assert.equal(usage.taskUsage?.input, 50)
+    assert.equal(usage.taskUsage?.output, 10)
+    assert.equal(usage.taskUsage?.cost, 0.02)
+    assert.equal(usage.taskUsage?.outputRate, 8)
+    assert.deepEqual(usage.taskHistory?.map((record) => record.id), ['done'])
+    assert.equal(usage.taskHistory?.[0].outputRate, 12.5)
+  })
+
+  it('returns history newest first and uses the latest finished task when idle', () => {
+    const usage = taskUsageOf({
+      startedAt: 99,
+      busy: false,
+      taskRecords: [
+        { ...done, id: 'older', startedAt: 1, finishedAt: 2, outputRate: 3 },
+        { ...done, id: 'newer', startedAt: 5, finishedAt: 8, outputRate: 12.5 },
+      ],
+    })
+    assert.deepEqual(usage.taskHistory?.map((record) => record.id), ['newer', 'older'])
+    assert.equal(usage.taskUsage?.id, 'newer')
+    assert.equal(usage.taskUsage?.outputRate, 12.5)
+    assert.equal(usage.taskUsage?.finishedAt, 8)
+  })
+
+  it('creates an honest zeroed current placeholder while busy before the first round reports', () => {
+    const usage = taskUsageOf({
+      startedAt: 100,
+      busy: true,
+      taskRecords: [done],
+    })
+    assert.equal(usage.taskUsage?.startedAt, 100)
+    assert.equal(usage.taskUsage?.finishedAt, undefined)
+    assert.equal(usage.taskUsage?.input, 0)
+    assert.equal(usage.taskUsage?.output, 0)
+    assert.equal(usage.taskUsage?.cache, 0)
+    assert.equal(usage.taskUsage?.cacheRate, 0)
+    assert.equal(usage.taskUsage?.requests, 0)
+    assert.equal(usage.taskUsage?.cost, 0)
+    assert.equal('outputRate' in (usage.taskUsage ?? {}), false)
+    assert.deepEqual(usage.taskHistory?.map((record) => record.id), ['done'])
+  })
+
+  it('omits usage when idle without history and omits missing or invalid rates', () => {
+    assert.deepEqual(taskUsageOf({ startedAt: 1, busy: false, taskRecords: [] }), { taskUsage: undefined, taskHistory: undefined })
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -5]) {
+      const view = taskUsageView({ startedAt: 1, input: 1, output: 1, cache: 0, outputRate: bad })
+      assert.equal('outputRate' in view, false)
+    }
+    const usage = taskUsageOf({
+      startedAt: 5,
+      busy: true,
+      taskRecords: [],
+      liveTaskUsage: { input: 1, output: 1, cache: 0, requests: 1, cost: 0, outputRate: Number.NaN },
+    })
+    assert.equal('outputRate' in (usage.taskUsage ?? {}), false)
+    assert.equal(usage.taskHistory, undefined)
+  })
+
+  it('returns nothing without a live conversation', () => {
+    assert.deepEqual(taskUsageOf(undefined), {})
+  })
+})

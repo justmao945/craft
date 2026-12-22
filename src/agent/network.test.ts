@@ -29,3 +29,27 @@ test('does not retry an ordinary provider or parse error', async () => {
   }), /Provider rejected/)
   assert.equal(attempts, 1)
 })
+
+test('clears the retry status once a retried stream connects, before it finishes', { timeout: 10_000 }, async () => {
+  let attempts = 0
+  const events: string[] = []
+  const { promise: connectedSignal, resolve: markConnected } = Promise.withResolvers<void>()
+  const { promise: streamEnd, resolve: endStream } = Promise.withResolvers<string>()
+  const answer = withNetworkRetry(async (connected) => {
+    attempts += 1
+    if (attempts === 1) throw new NetworkError('connection reset')
+    connected()
+    markConnected()
+    return streamEnd
+  }, {
+    onRetry: () => events.push('retry'),
+    onRetryEnd: () => events.push('retry-end'),
+  })
+
+  await connectedSignal
+  // The stream is still open, yet the step is no longer waiting on the network retry.
+  assert.deepEqual(events, ['retry', 'retry-end'])
+  endStream('done')
+  assert.equal(await answer, 'done')
+  assert.deepEqual(events, ['retry', 'retry-end'])
+})

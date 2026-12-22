@@ -13,7 +13,6 @@
   --dev-line: rgba(22, 26, 44, .08);
   --dev-line-strong: rgba(22, 26, 44, .14);
   --dev-soft: #eef0f6;
-  --dev-code: #f4f5fa;
   --dev-accent: #625bf0;
   --dev-accent-strong: #4e46d8;
   --dev-accent-soft: rgba(98, 91, 240, .10);
@@ -41,7 +40,6 @@
     --dev-line: rgba(255, 255, 255, .075);
     --dev-line-strong: rgba(255, 255, 255, .14);
     --dev-soft: rgba(255, 255, 255, .055);
-    --dev-code: #11131b;
     --dev-accent: #a79bff;
     --dev-accent-strong: #c5bcff;
     --dev-accent-soft: rgba(167, 155, 255, .13);
@@ -213,7 +211,7 @@ svg { display: block; }
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.dev-list { display: grid; gap: 11px; }
+.dev-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 
 /* Empty state. */
 .dev-empty { display: grid; justify-items: center; margin-top: 15vh; text-align: center; animation: dev-rise .35s cubic-bezier(.2, .8, .25, 1) both; }
@@ -240,6 +238,6 @@ svg { display: block; }
 
 @media (prefers-reduced-motion: reduce) {
   .dev-summary, .dev-group, .dev-detail, .dev-empty { animation: none; }
-  .dev-status.running i, .dev-live i, .dev-record-time i { animation: none; }
-  .dev-bar i, .dev-ring-fill, .dev-task, .dev-chevron, .dev-more-chevron, .dev-back { transition: none; }
+  .dev-status.running i { animation: none; }
+  .dev-bar i, .dev-ring-fill, .dev-task, .dev-chevron, .dev-pager-button, .dev-back { transition: none; }
 }

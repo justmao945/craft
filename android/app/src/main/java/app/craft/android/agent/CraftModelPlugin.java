@@ -21,12 +21,14 @@ import java.util.concurrent.Executors;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 /** Native Server-Sent Events for model rounds. Unlike WebView fetch, its callbacks do not depend
  *  on the chat document staying visible; Capacitor delivers each event to the suspended page. */
 @CapacitorPlugin(name = "CraftModel")
 public final class CraftModelPlugin extends Plugin {
     private static final String EVENT = "modelStream";
+    private static final String TAG = "CraftModel";
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final Map<String, HttpURLConnection> connections = new ConcurrentHashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -109,6 +111,12 @@ public final class CraftModelPlugin extends Plugin {
             emit(new JSObject().put("id", id).put("kind", "done"));
         } catch (Exception error) {
             String message = error.getMessage();
+            // Keep the transport cause observable: only the message reaches the page and is
+            // shown transiently, while the retry loop retries it as a NetworkError.
+            if (connections.containsKey(id)) {
+                Log.w(TAG, "model stream failed: " + error.getClass().getSimpleName()
+                        + (message == null ? "" : ": " + message));
+            }
             emit(new JSObject().put("id", id).put("kind", "error")
                     .put("message", message == null ? error.getClass().getSimpleName() : message));
         } finally {

@@ -44,18 +44,26 @@ export interface NetworkRetryHooks {
   onRetryEnd?(): void
 }
 
-/** Runs `run`; a `NetworkError` is retried after a growing delay, at most `NETWORK_RETRY_DELAYS_MS` times. */
-export async function withNetworkRetry<T>(run: () => Promise<T>, hooks: NetworkRetryHooks = {}): Promise<T> {
+/** Runs `run`; a `NetworkError` is retried after a growing delay, at most `NETWORK_RETRY_DELAYS_MS` times.
+ *  A retried call reports `connected()` as soon as its response arrives so the retry status can
+ *  return to the step's own status while the stream is still producing output. */
+export async function withNetworkRetry<T>(run: (connected: () => void) => Promise<T>, hooks: NetworkRetryHooks = {}): Promise<T> {
   const total = NETWORK_RETRY_DELAYS_MS.length
   for (let attempt = 0; ; attempt++) {
-    try {
-      const result = await run()
+    let connected = false
+    const signalConnected = () => {
+      if (connected) return
+      connected = true
       if (attempt > 0) hooks.onRetryEnd?.()
+    }
+    try {
+      const result = await run(signalConnected)
+      if (attempt > 0 && !connected) hooks.onRetryEnd?.()
       return result
     } catch (error) {
       const delay: number | undefined = NETWORK_RETRY_DELAYS_MS[attempt]
       if (!(error instanceof NetworkError) || delay === undefined) {
-        if (attempt > 0) hooks.onRetryEnd?.()
+        if (attempt > 0 && !connected) hooks.onRetryEnd?.()
         throw error
       }
       hooks.onRetry?.(attempt + 1, total)

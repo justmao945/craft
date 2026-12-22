@@ -119,6 +119,9 @@ export interface TokenUsage {
   cost?: number
   /** Currency of `cost`; absent on older records, where it is CNY. */
   currency?: CostCurrency
+  /** Model output speed in tokens/second: provider completion tokens over measured generation
+   *  time accumulated across the turn's rounds (first output fragment to stream end). */
+  outputRate?: number
 }
 
 export interface ChatMessage {
@@ -188,6 +191,8 @@ export interface TaskUsageRecord {
   webRequests?: number
   cost: number
   currency?: CostCurrency
+  /** Last valid model output speed in tokens/second measured for this task. */
+  outputRate?: number
   failed?: boolean
 }
 

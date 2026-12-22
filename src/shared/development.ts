@@ -22,6 +22,10 @@ export interface DevelopmentTaskUsage {
   cost: number
   /** Absent on older records, where it is CNY. */
   currency?: CostCurrency
+  /** Model output speed in tokens/second: provider completion tokens divided by cumulative time
+   *  from each round's first output fragment (content/reasoning/tool-call) to its stream end.
+   *  Tool, build and confirmation waits are excluded; absent when not measurable. */
+  outputRate?: number
 }
 
 export interface DevelopmentProject {
@@ -36,12 +40,10 @@ export interface DevelopmentProject {
   /** When the current run was requested, in epoch milliseconds. */
   startedAt: number
   latestAction: string
-  /** Latest model text stream (content or reasoning), already capped by the host; no tool history. */
-  output: string
   todos: DevelopmentTodo[]
-  /** Latest or currently running task's cache/cost record. */
+  /** Running task's usage (zeroed until its first round reports), or the latest finished task's usage when idle. */
   taskUsage?: DevelopmentTaskUsage
-  /** Recent task records, newest first (the running task first when present). */
+  /** Finished task records, newest first; never includes the running task. */
   taskHistory?: DevelopmentTaskUsage[]
 }
 

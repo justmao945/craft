@@ -27,7 +27,7 @@ function isContextOverflow(error: unknown): boolean {
  * `onCompacted` hears how many model messages a compaction archived.
  */
 export async function requestWithRecovery(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, triggerTokens: number, control: RequestControl, retry: NetworkRetryHooks, general: boolean, setStatus: (text: string) => void, plan?: string, onCompacted?: (archivedMessages: number) => void): Promise<AssistantMessage> {
-  const request = () => withNetworkRetry(() => requestAssistant(config, messages, activeTools, usage, control, plan), retry)
+  const request = () => withNetworkRetry((connected) => requestAssistant(config, messages, activeTools, usage, control, plan, connected), retry)
   const recover = async (): Promise<AssistantMessage | undefined> => {
     // Overflow/length recovery is already paying a cold prefix rebuild; mechanical shake first
     // keeps the useful recent context and avoids a full digest when it restores headroom.

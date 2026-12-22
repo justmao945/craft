@@ -10,6 +10,8 @@ import type { ChatMessage, AppInfo, AppWorkState, TaskUsageRecord, TokenUsage, T
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, writeTodo } from '../agent/plan'
 import { beginTodoItems, settleTodoItems } from '../agent/planState'
 import type { Confirmation } from './confirmations'
+import { StreamPacer } from './streamPacer'
+import { sanitizeOutputRate } from '../shared/outputRate'
 
 export const GENERAL_KEY = GENERAL_PLAN_KEY
 export const NEW_APP_KEY = NEW_APP_PLAN_KEY
@@ -55,7 +57,7 @@ export class Conversation {
   liveText = ''
   /** The development process of an App work session, oldest first: each round, remark and tool call. */
   steps: WorkStep[] = []
-  /** Reasoning streamed so far in the running model round; live in chat, never persisted. */
+  /** Reasoning streamed so far in the running model round; kept with the ended step, never persisted. */
   liveReasoning = ''
   /** When the current or last run began, in epoch milliseconds. */
   startedAt = 0
@@ -76,9 +78,7 @@ export class Conversation {
   private workWrites: Promise<void> = Promise.resolve()
   private history: Promise<void> | undefined
   private firstSeq: number | undefined
-  private deltaFrame: number | undefined
-  private lastHiddenStreamEmit = 0
-  private lastHiddenStreamText = false
+  private readonly visibleStream = new StreamPacer(() => this.emit())
   private writeQueue: Promise<void> = Promise.resolve()
   private contextStore: ModelContextStore | undefined
   private runtime: AgentRuntime | undefined
@@ -91,9 +91,9 @@ export class Conversation {
       this.status = text
       this.emit()
     },
-    onDelta: (text) => this.stream(() => { this.liveText = text }, true),
+    onDelta: (text) => this.stream(() => { this.liveText = text }),
     onReasoning: (text) => {
-      if (!this.isGeneral) this.stream(() => { this.liveReasoning = text }, false)
+      if (!this.isGeneral) this.stream(() => { this.liveReasoning = text })
     },
   onUsage: (usage) => {
     if (this.isGeneral) return
@@ -297,6 +297,7 @@ export class Conversation {
       this.append('assistant', error instanceof Error ? error.message : String(error), undefined, undefined, true)
     } finally {
       this.busy = false
+      this.visibleStream.reset()
       this.liveText = ''
       this.liveReasoning = ''
       this.status = ''
@@ -316,6 +317,7 @@ export class Conversation {
         }
         const usage = this.liveTaskUsage
         if (usage && ((usage.input ?? 0) > 0 || (usage.output ?? 0) > 0 || (usage.requests ?? 0) > 0 || (usage.webRequests ?? 0) > 0)) {
+          const outputRate = sanitizeOutputRate(usage.outputRate)
           const record: TaskUsageRecord = {
             id: crypto.randomUUID(),
             startedAt: this.startedAt,
@@ -327,6 +329,7 @@ export class Conversation {
             webRequests: usage.webRequests ?? 0,
             cost: usage.cost ?? 0,
             ...(usage.currency ? { currency: usage.currency } : {}),
+            ...(outputRate !== undefined ? { outputRate } : {}),
             failed: failed || undefined,
           }
           this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
@@ -391,8 +394,7 @@ export class Conversation {
       if (event.ui.role === 'assistant') {
         this.liveText = ''
         this.liveReasoning = ''
-        if (this.deltaFrame !== undefined) cancelAnimationFrame(this.deltaFrame)
-        this.deltaFrame = undefined
+        this.visibleStream.reset()
       }
       this.emit()
     }
@@ -425,31 +427,13 @@ export class Conversation {
     this.stop()
   }
 
-  /** Live text re-renders at most once per frame while visible. A hidden page has no frames, and
-   *  its timers may be throttled or frozen, so stream changes publish directly at a bounded rate
-   *  to keep the Development App's latest-output window moving. */
-  private stream(update: () => void, text: boolean): void {
+  /** Accumulates streamed text while a hidden page keeps state fresh without publishing deltas.
+   *  Visible live text re-renders at a bounded cadence so the whole live Markdown is not re-parsed
+   *  every animation frame; status, step, usage and final message events still emit normally. */
+  private stream(update: () => void): void {
     update()
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-      if (this.deltaFrame !== undefined) {
-        cancelAnimationFrame(this.deltaFrame)
-        this.deltaFrame = undefined
-      }
-      const now = performance.now()
-      // Reasoning streams while the model decides on a tool call; publish the first content
-      // delta immediately rather than letting the reasoning throttle hide it.
-      const contentStart = text && !this.lastHiddenStreamText
-      if (!contentStart && now - this.lastHiddenStreamEmit < 250) return
-      this.lastHiddenStreamEmit = now
-      this.lastHiddenStreamText = text
-      this.emit()
-      return
-    }
-    if (this.deltaFrame !== undefined) return
-    this.deltaFrame = requestAnimationFrame(() => {
-      this.deltaFrame = undefined
-      this.emit()
-    })
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    this.visibleStream.request()
   }
 
   private emit(): void {

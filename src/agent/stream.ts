@@ -59,9 +59,13 @@ export class CompletionStream {
   private reasoning = ''
   private readonly calls = new Map<number, StreamCall>()
   private readonly handlers: CompletionStreamHandlers
+  private readonly now: () => number
+  private firstOutputAt: number | undefined
+  private completedAt: number | undefined
 
-  constructor(handlers: CompletionStreamHandlers = {}) {
+  constructor(handlers: CompletionStreamHandlers = {}, now: () => number = () => performance.now()) {
     this.handlers = handlers
+    this.now = now
   }
 
   /** Parses and applies one `data:` JSON payload; malformed chunks and provider errors throw. */
@@ -74,14 +78,17 @@ export class CompletionStream {
       const delta = choice.delta
       if (!delta) continue
       if (delta.content) {
+        this.markOutput()
         this.content += delta.content
         this.handlers.onContent?.(this.content)
       }
       if (delta.reasoning_content) {
+        this.markOutput()
         this.reasoning += delta.reasoning_content
         this.handlers.onReasoning?.(this.reasoning)
       }
       for (const fragment of delta.tool_calls ?? []) {
+        if (fragment.id || fragment.function?.name || fragment.function?.arguments) this.markOutput()
         let call = this.calls.get(fragment.index)
         if (!call) {
           call = { id: '', name: '', arguments: '' }
@@ -92,6 +99,23 @@ export class CompletionStream {
         if (fragment.function?.arguments) call.arguments += fragment.function.arguments
       }
     }
+  }
+
+  /** Marks the end of the round's stream; time before the first actual output fragment (waiting
+   *  for the provider's first token) is excluded from the measured generation duration. */
+  complete(): void {
+    this.completedAt = this.now()
+  }
+
+  /** Milliseconds from the first content/reasoning/tool-call fragment to stream completion. */
+  get generationMs(): number | undefined {
+    if (this.firstOutputAt === undefined || this.completedAt === undefined) return undefined
+    const duration = this.completedAt - this.firstOutputAt
+    return Number.isFinite(duration) && duration > 0 ? duration : undefined
+  }
+
+  private markOutput(): void {
+    if (this.firstOutputAt === undefined) this.firstOutputAt = this.now()
   }
 
   /** The completed assistant turn, including any replayed reasoning and assembled tool calls. */

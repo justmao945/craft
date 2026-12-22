@@ -30,6 +30,7 @@ import type { ToolArguments } from './tools'
 import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './contracts'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, todoItems, todoPrompt } from './plan'
+import { OutputRateAccumulator } from '../shared/outputRate'
 /** Where a file tool reads and writes: an App's sources, or the assistant's general workspace. */
 interface FileTarget {
   /** The App whose sources are meant; absent for the general workspace. */
@@ -62,6 +63,8 @@ export class AgentRuntime {
   private lastContextTokens = 0
   /** Usage object shared by the running main turn and its subagents for live/cost accounting. */
   private activeTurnUsage: TokenUsage | undefined
+  /** Cumulative generation time of the running task; rounds without measurable timing are skipped. */
+  private activeOutputRate: OutputRateAccumulator | undefined
 
   /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
   private readonly compacted = (archivedMessages: number): void => {
@@ -164,6 +167,7 @@ export class AgentRuntime {
     // Billed usage of this reply, summed over every model round and subagent request it took.
     const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0, requests: 0, webRequests: 0, cost: 0 }
     this.activeTurnUsage = turnUsage
+    this.activeOutputRate = new OutputRateAccumulator()
     try {
       // Keep the visible request durable even when configuration or upload fails.
       this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } }))
@@ -233,6 +237,7 @@ export class AgentRuntime {
         this.hooks.onUsage?.({ ...turnUsage })
       }
       this.activeTurnUsage = undefined
+      this.activeOutputRate = undefined
       // Cleared once a run is over rather than when one begins, so a stop pressed before the
       // first round still ends that run. A stop aborts this run's controller; the next run
       // starts with a fresh one.
@@ -306,6 +311,8 @@ export class AgentRuntime {
         turnUsage.requests = (turnUsage.requests ?? 0) + 1
         turnUsage.cost = (turnUsage.cost ?? 0) + roundCost.amount
         turnUsage.currency = roundCost.currency
+        const outputRate = this.activeOutputRate?.add(usage.completionTokens, usage.generationMs)
+        if (outputRate !== undefined) turnUsage.outputRate = outputRate
         if (!subagent) {
           // The final round's prompt is the context the next reply starts from.
           turnUsage.context = usage.promptTokens

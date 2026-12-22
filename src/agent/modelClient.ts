@@ -22,6 +22,8 @@ export interface UsageState {
   cacheHitTokens: number
   /** True once the current request's response carried a usage block. */
   reported: boolean
+  /** Milliseconds from this request's first output fragment to its stream completion. */
+  generationMs?: number
   finishReason?: string
 }
 
@@ -29,6 +31,7 @@ function resetUsage(usage: UsageState): void {
   usage.completionTokens = 0
   usage.cacheHitTokens = 0
   usage.reported = false
+  usage.generationMs = undefined
 }
 
 function recordUsage(usage: UsageState, reported: StreamUsage): void {
@@ -70,7 +73,7 @@ function modelError(status: number, payload: unknown): Error {
 }
 
 /** Streams one completion over the native transport; stopping disconnects that request at once. */
-export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string): Promise<AssistantMessage> {
+export async function requestAssistant(config: AgentConfig, messages: ModelMessage[], activeTools: ToolList, usage: UsageState, control: RequestControl, plan?: string, connected?: () => void): Promise<AssistantMessage> {
   checkEndpoint(config)
   resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
@@ -91,6 +94,9 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
     throw new NetworkError(error instanceof Error ? error.message : String(error))
   }
   try {
+    // The transport is back once the HTTP response arrived, before the model has finished
+    // streaming: a retry must stop reading as "network interrupted" from here on.
+    connected?.()
     if (response.status < 200 || response.status >= 300) {
       let payload: unknown
       if (response.errorBody) {
@@ -123,6 +129,8 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
       }
       if (done) break
     }
+    stream.complete()
+    usage.generationMs = stream.generationMs
     usage.finishReason = stream.finishReason
     return stream.assistant()
   } catch (error) {

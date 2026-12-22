@@ -136,6 +136,8 @@ declare module '@craft/sdk' {
     finishedAt?: number
     input: number
     output: number
+    /** Model output tokens per second, excluding tool execution and other non-model wait. */
+    outputRate?: number
     cache: number
     /** Cached prompt share as a 0-100 percentage. */
     cacheRate: number
@@ -157,12 +159,10 @@ declare module '@craft/sdk' {
     /** When the current run was requested, in epoch milliseconds. */
     startedAt: number
     latestAction: string
-    /** Latest model text stream (content or reasoning), already capped by the host; no tool history. */
-    output: string
     todos: DevelopmentTodo[]
-    /** Latest or currently running task's cache/cost record. */
+    /** Running task's usage (zeroed until its first round reports), or the latest finished task's usage when idle. */
     taskUsage?: DevelopmentTaskUsage
-    /** Recent task records, newest first (the running task first when present). */
+    /** Finished task records, newest first; never includes the running task. */
     taskHistory?: DevelopmentTaskUsage[]
   }
   export interface DevelopmentSnapshot {
