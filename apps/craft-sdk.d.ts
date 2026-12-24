@@ -104,6 +104,8 @@ declare module '@craft/sdk' {
     /** Per-provider API keys; an empty string clears that provider's saved key. */
     apiKeys: Partial<Record<ProviderId, string>>
     compactionPercent: number
+    /** Max subagents running at once per parent session (1-6, default 3); extras queue. */
+    subagentConcurrency: number
   }
   export type PermissionId = 'storage' | 'notifications' | 'battery' | 'background' | 'exactAlarm' | 'microphone' | 'calendar' | 'contacts' | 'location'
   export interface PermissionItem {

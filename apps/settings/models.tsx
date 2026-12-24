@@ -10,7 +10,7 @@ import {
   tokenLabel,
   zh,
 } from './data'
-import { MODEL_PURPOSES, effortsForRoute, findModel } from './model-config'
+import { MAX_SUBAGENT_CONCURRENCY, MIN_SUBAGENT_CONCURRENCY, MODEL_PURPOSES, effortsForRoute, findModel } from './model-config'
 import type { ModelDraft } from './model-config'
 import { CheckIcon, Chevron, Notice, ProviderMark, PurposeIcon, SettingsNav, StatusPill, providerById } from './ui'
 
@@ -27,6 +27,7 @@ interface ModelsPageProps {
   onOpenPurpose: (purpose: ModelPurpose) => void
   onOpenLogin: (provider: ProviderId) => void
   onThreshold: (text: string) => void
+  onSubagentConcurrency: (value: number) => void
   onSave: () => void
 }
 
@@ -43,6 +44,7 @@ export function ModelsPage({
   onOpenPurpose,
   onOpenLogin,
   onThreshold,
+  onSubagentConcurrency,
   onSave,
 }: ModelsPageProps) {
   const chatFound = findModel(catalog, draft.routes.chat)
@@ -50,6 +52,7 @@ export function ModelsPage({
   const triggerTokens = threshold.value !== null && chatFound
     ? tokenLabel(chatFound.model.contextWindow * threshold.value / 100)
     : '—'
+  const concurrency = draft.subagentConcurrency
 
   return <div className="set-root">
     <SettingsNav title={LABELS.model} onBack={onBack} />
@@ -127,6 +130,39 @@ export function ModelsPage({
               />
               <span>%</span>
             </label>
+          </div>
+          <div className="set-concurrency-block">
+            <div className="set-setting set-concurrency">
+              <span>
+                <strong>{LABELS.subagentConcurrency}</strong>
+                <small>{LABELS.subagentConcurrencyHint}</small>
+              </span>
+              <div className="set-stepper" role="group" aria-label={LABELS.subagentConcurrency}>
+                <button
+                  type="button"
+                  className="set-stepper-btn"
+                  aria-label={LABELS.subagentConcurrencyDecrease}
+                  data-testid="subagent-concurrency-dec"
+                  disabled={concurrency <= MIN_SUBAGENT_CONCURRENCY}
+                  onClick={() => onSubagentConcurrency(concurrency - 1)}
+                >−</button>
+                <output
+                  className="set-stepper-value"
+                  aria-label={`${LABELS.subagentConcurrency}: ${concurrency}`}
+                  aria-live="polite"
+                  data-testid="subagent-concurrency-value"
+                >{concurrency}</output>
+                <button
+                  type="button"
+                  className="set-stepper-btn"
+                  aria-label={LABELS.subagentConcurrencyIncrease}
+                  data-testid="subagent-concurrency-inc"
+                  disabled={concurrency >= MAX_SUBAGENT_CONCURRENCY}
+                  onClick={() => onSubagentConcurrency(concurrency + 1)}
+                >+</button>
+              </div>
+            </div>
+            <p className="set-concurrency-note">{LABELS.subagentConcurrencyNote}</p>
           </div>
         </div>
       </section>

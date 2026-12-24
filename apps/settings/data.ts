@@ -22,6 +22,7 @@ import {
   defaultRoutes,
   isEffort,
   isProviderId,
+  normalizeSubagentConcurrency,
 } from './model-config'
 
 export const zh = navigator.language.toLowerCase().startsWith('zh')
@@ -84,11 +85,22 @@ export const LABELS = {
   unsaved: zh ? '有未保存的更改' : 'Unsaved changes',
   savedState: zh ? '所有更改已保存' : 'All changes saved',
   discardTitle: zh ? '放弃未保存的更改？' : 'Discard unsaved changes?',
-  discardHint: zh ? '模型路由和压缩阈值尚未保存。' : 'Model routes and compaction threshold have not been saved.',
+  discardHint: zh
+    ? '模型路由、压缩阈值和子代理并发尚未保存。'
+    : 'Model routes, compaction threshold and subagent concurrency have not been saved.',
   discard: zh ? '放弃' : 'Discard',
   compaction: zh ? '压缩阈值' : 'Compaction threshold',
   compactionTrigger: (tokens: string) => zh ? `上下文约 ${tokens} 时压缩` : `Compacts at about ${tokens} of context`,
   compactionInvalid: zh ? '请输入 1–100 的整数' : 'Enter a whole number from 1 to 100',
+  subagentConcurrency: zh ? '子代理并发' : 'Subagent concurrency',
+  subagentConcurrencyHint: zh
+    ? '每个父会话最多同时运行的子代理数，超出排队'
+    : 'Max subagents running at once per parent session; extras queue',
+  subagentConcurrencyDecrease: zh ? '减少子代理并发' : 'Decrease subagent concurrency',
+  subagentConcurrencyIncrease: zh ? '增加子代理并发' : 'Increase subagent concurrency',
+  subagentConcurrencyNote: zh
+    ? '聊天、定时助手和 App 开发都可调用子代理。所有子代理不能再次 delegate 或调用 work；定时任务子代理无工具。'
+    : 'Chat, scheduled assistant tasks and App development can all call subagents. No subagent can delegate again or call work; scheduled-task subagents have no tools.',
   effortNone: zh ? '关闭' : 'Off',
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
@@ -100,7 +112,7 @@ export const LABELS = {
   purposeChatHint: zh ? '日常对话与问答' : 'Everyday conversation',
   purposeDevelopmentHint: zh ? '编写与修改应用' : 'Build and edit apps',
   purposeTasksHint: zh ? '按计划自动运行的助手任务' : 'Agent tasks that run on a schedule',
-  purposeSubagentHint: zh ? '并行与后台任务' : 'Parallel and background work',
+  purposeSubagentHint: zh ? '并行处理独立子任务' : 'Parallel independent subtasks',
   pickModel: zh ? '选择模型' : 'Choose model',
   currentModel: zh ? '当前使用' : 'Current',
   routeLogin: zh ? '去登录' : 'Sign in',
@@ -289,6 +301,7 @@ export function loadSettings(catalog: ModelProvider[]): { data: SettingsData; se
     routes: defaultRoutes(catalog),
     apiKeys: {},
     compactionPercent: 50,
+    subagentConcurrency: normalizeSubagentConcurrency(undefined),
     wallpaper: 'default',
   }
   try {
@@ -327,6 +340,7 @@ export function loadSettings(catalog: ModelProvider[]): { data: SettingsData; se
         routes: nextRoutes,
         apiKeys: normalizeApiKeys(raw.apiKeys),
         compactionPercent,
+        subagentConcurrency: normalizeSubagentConcurrency(raw.subagentConcurrency),
         wallpaper: normalizeWallpaper(raw.wallpaper),
       },
       settingsFallback: !complete,

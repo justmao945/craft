@@ -27,7 +27,7 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 
 1. Install `craft-release.apk`.
 2. Allow file access so Kaiwu Craft can save conversations, source code, and builds.
-3. Pick the model for each purpose (chat, development, scheduled agent runs, subagent) in Model and configure each provider's API key under Sign in: DeepSeek, OpenCode Go or Kimi Code.
+3. Pick the model for each purpose (chat, development, scheduled agent runs, subagent) in Model, set subagent concurrency (1–6, default 3), and configure each provider's API key under Sign in: DeepSeek, OpenCode Go or Kimi Code.
 4. Tell Kaiwu Craft what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
 
 ## Data and Boundaries
@@ -42,6 +42,10 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
   primary; Keenable public endpoint only as a fallback when both return nothing) with a local page
   reader, and have no speech or balance service. Kimi Code has no published per-token price, so its
   usage shows cost as unavailable.
+- Chat, scheduled assistant runs and App development can all call subagents to handle independent
+  subtasks in parallel. Each parent session runs at most the configured number of subagents at once
+  (1–6, default 3); extra subagent tasks queue. No subagent can delegate again or call `work`;
+  scheduled-task subagents have no tools.
 - Attached images are resized to at most 1568px and compressed toward 500 KiB before upload;
   DeepSeek stores them through its Files API, while OpenCode Go and Kimi Code receive inline image
   URLs.

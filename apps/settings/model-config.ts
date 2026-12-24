@@ -14,15 +14,26 @@ const zhFallback = navigator.language.toLowerCase().startsWith('zh')
 export const PROVIDER_IDS: ProviderId[] = ['deepseek', 'opencode-go', 'kimi-code']
 export const MODEL_PURPOSES: ModelPurpose[] = ['chat', 'development', 'tasks', 'subagent']
 const EFFORTS: ReasoningEffort[] = ['none', 'low', 'high', 'max']
+export const DEFAULT_SUBAGENT_CONCURRENCY = 3
+export const MIN_SUBAGENT_CONCURRENCY = 1
+export const MAX_SUBAGENT_CONCURRENCY = 6
+
+/** Mirrors src/shared/providers.ts: unused values default to 3, finite numbers round and clamp 1..6. */
+export function normalizeSubagentConcurrency(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SUBAGENT_CONCURRENCY
+  return Math.min(MAX_SUBAGENT_CONCURRENCY, Math.max(MIN_SUBAGENT_CONCURRENCY, Math.round(value)))
+}
 
 export interface ModelDraft {
   routes: Record<ModelPurpose, ModelRoute>
   threshold: string
+  subagentConcurrency: number
 }
 
 export interface ModelBaseline {
   routes: Record<ModelPurpose, ModelRoute>
   compactionPercent: number
+  subagentConcurrency: number
 }
 
 const deepseekFallback: ModelDefinition = {
@@ -198,11 +209,19 @@ export function loadCatalog(): { catalog: ModelProvider[]; catalogFallback: bool
 }
 
 export function draftFromData(data: SettingsData): ModelDraft {
-  return { routes: cloneRoutes(data.routes), threshold: String(data.compactionPercent) }
+  return {
+    routes: cloneRoutes(data.routes),
+    threshold: String(data.compactionPercent),
+    subagentConcurrency: normalizeSubagentConcurrency(data.subagentConcurrency),
+  }
 }
 
 export function baselineFromData(data: SettingsData): ModelBaseline {
-  return { routes: cloneRoutes(data.routes), compactionPercent: data.compactionPercent }
+  return {
+    routes: cloneRoutes(data.routes),
+    compactionPercent: data.compactionPercent,
+    subagentConcurrency: normalizeSubagentConcurrency(data.subagentConcurrency),
+  }
 }
 
 export type { ModelDefinition, ModelProvider, ModelPurpose, ModelRoute, ReasoningEffort }

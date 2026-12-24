@@ -20,6 +20,7 @@ interface ModelSettings {
   routes: Record<ModelPurpose, ModelRoute>
   apiKeys: Partial<Record<ProviderId, string>>
   compactionPercent: number
+  subagentConcurrency: number
 }
 
 declare global {

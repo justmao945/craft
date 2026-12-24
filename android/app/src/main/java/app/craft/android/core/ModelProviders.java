@@ -3,6 +3,8 @@ package app.craft.android.core;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.json.JSONObject;
+
 /** Allowlisted provider -> model catalog for native callers (scheduled tasks, stored settings).
  *  Mirrors src/shared/providers.ts; endpoints, key pages, wire model ids, contexts and efforts are
  *  resolved here so stored settings can never redirect a decrypted key to an arbitrary host. */
@@ -18,6 +20,8 @@ public final class ModelProviders {
     public static final String PURPOSE_TASKS = "tasks";
     public static final String PURPOSE_SUBAGENT = "subagent";
     public static final String[] PURPOSES = {PURPOSE_CHAT, PURPOSE_DEVELOPMENT, PURPOSE_TASKS, PURPOSE_SUBAGENT};
+    public static final int DEFAULT_SUBAGENT_CONCURRENCY = 3;
+    public static final int MAX_SUBAGENT_CONCURRENCY = 6;
 
     private static final class ModelSpec {
         final String id;
@@ -106,6 +110,22 @@ public final class ModelProviders {
         if (PURPOSE_DEVELOPMENT.equals(purpose) || PURPOSE_TASKS.equals(purpose)
                 || PURPOSE_SUBAGENT.equals(purpose)) return purpose;
         return PURPOSE_CHAT;
+    }
+
+    /** Per-parent-session subagent limit from stored settings: missing/invalid falls back to 3,
+     *  finite numbers round to whole subagents and clamp to 1..6 (mirrors src/shared/providers.ts). */
+    public static int subagentConcurrency(JSONObject config) {
+        return normalizeSubagentConcurrency(config == null ? null : config.opt("subagentConcurrency"));
+    }
+
+    public static int normalizeSubagentConcurrency(Object value) {
+        if (!(value instanceof Number)) return DEFAULT_SUBAGENT_CONCURRENCY;
+        double number = ((Number) value).doubleValue();
+        if (Double.isNaN(number) || Double.isInfinite(number)) return DEFAULT_SUBAGENT_CONCURRENCY;
+        long rounded = Math.round(number);
+        if (rounded < 1) return 1;
+        if (rounded > MAX_SUBAGENT_CONCURRENCY) return MAX_SUBAGENT_CONCURRENCY;
+        return (int) rounded;
     }
 
     public static String defaultModel(String id) {

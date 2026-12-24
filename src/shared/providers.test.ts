@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  DEFAULT_SUBAGENT_CONCURRENCY,
+  MAX_SUBAGENT_CONCURRENCY,
   MODEL_PURPOSES,
   defaultModelSettings,
   modelInfo,
@@ -8,6 +10,7 @@ import {
   normalizeModelRoute,
   normalizeModelRoutes,
   normalizeModelSettings,
+  normalizeSubagentConcurrency,
   resolveAgentConfig,
   resolveModelRoute,
 } from './providers.ts'
@@ -29,6 +32,57 @@ describe('model routes and config normalization', () => {
     })
     assert.equal('reasoningEffort' in config, false)
     assert.equal(config.compactionPercent, 50)
+    assert.equal(DEFAULT_SUBAGENT_CONCURRENCY, 3)
+    assert.equal(MAX_SUBAGENT_CONCURRENCY, 6)
+    assert.equal(config.subagentConcurrency, 3)
+  })
+
+  it('normalizes subagent concurrency with rounding, clamping and invalid fallback', () => {
+    assert.equal(normalizeSubagentConcurrency(undefined), 3)
+    assert.equal(normalizeSubagentConcurrency(null), 3)
+    assert.equal(normalizeSubagentConcurrency('4'), 3)
+    assert.equal(normalizeSubagentConcurrency(Number.NaN), 3)
+    assert.equal(normalizeSubagentConcurrency(Number.POSITIVE_INFINITY), 3)
+    assert.equal(normalizeSubagentConcurrency(1.4), 1)
+    assert.equal(normalizeSubagentConcurrency(1.5), 2)
+    assert.equal(normalizeSubagentConcurrency(5.6), 6)
+    assert.equal(normalizeSubagentConcurrency(0), 1)
+    assert.equal(normalizeSubagentConcurrency(-4), 1)
+    assert.equal(normalizeSubagentConcurrency(6), 6)
+    assert.equal(normalizeSubagentConcurrency(99), 6)
+    assert.equal(normalizeModelSettings({ subagentConcurrency: 4.6 }).subagentConcurrency, 5)
+  })
+
+  it('migrates existing settings without a subagent limit while preserving routes, keys and effort', () => {
+    const settings = normalizeModelSettings({
+      routes: {
+        chat: { provider: 'kimi-code', model: 'k3.1-pro', effort: 'low' },
+        development: { provider: 'deepseek', model: 'deepseek-flash', effort: 'none' },
+        tasks: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' },
+        subagent: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' },
+      },
+      apiKeys: { deepseek: 'ds-key', 'kimi-code': 'kimi-key' },
+      compactionPercent: 65,
+    })
+    assert.equal(settings.subagentConcurrency, 3)
+    assert.deepEqual(settings.routes.chat, { provider: 'kimi-code', model: 'k3.1-pro', effort: 'low' })
+    assert.deepEqual(settings.routes.development, { provider: 'deepseek', model: 'deepseek-flash', effort: 'none' })
+    assert.deepEqual(settings.routes.tasks, { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' })
+    assert.deepEqual(settings.routes.subagent, { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' })
+    assert.equal(settings.apiKeys.deepseek, 'ds-key')
+    assert.equal(settings.apiKeys['kimi-code'], 'kimi-key')
+    assert.equal(settings.compactionPercent, 65)
+    assert.equal(resolveAgentConfig(settings, 'subagent').subagentConcurrency, 3)
+  })
+
+  it('round-trips a saved subagent concurrency through every purpose config', () => {
+    const saved = normalizeModelSettings({ ...defaultModelSettings(), subagentConcurrency: 6 })
+    assert.equal(saved.subagentConcurrency, 6)
+    const roundTrip = normalizeModelSettings(JSON.parse(JSON.stringify(saved)) as unknown)
+    assert.deepEqual(roundTrip, saved)
+    for (const purpose of MODEL_PURPOSES) {
+      assert.equal(resolveAgentConfig(roundTrip, purpose).subagentConcurrency, 6)
+    }
   })
 
   it('accepts each model documented effort ladder independently', () => {
@@ -121,6 +175,7 @@ describe('model routes and config normalization', () => {
       reasoningEffort: 'none',
       contextWindow: 1_000_000,
       compactionPercent: 60,
+      subagentConcurrency: 3,
     })
     const development = resolveAgentConfig(settings, 'development')
     assert.equal(development.provider, 'kimi-code')

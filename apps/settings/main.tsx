@@ -28,6 +28,7 @@ import {
   cloneRoutes,
   draftFromData,
   loadCatalog,
+  normalizeSubagentConcurrency,
   normalizedEffort,
   sameRoutes,
 } from './model-config'
@@ -74,6 +75,7 @@ function SettingsApp() {
   const modelDirty = !sameRoutes(draft.routes, baseline.routes)
     || thresholdState.error
     || thresholdState.value !== baseline.compactionPercent
+    || draft.subagentConcurrency !== baseline.subagentConcurrency
 
   useEffect(() => {
     if (!toast) return
@@ -202,6 +204,7 @@ function SettingsApp() {
       routes: cloneRoutes(data.routes),
       apiKeys: nextKeys,
       compactionPercent: data.compactionPercent,
+      subagentConcurrency: data.subagentConcurrency,
     }
     try {
       settings.saveConfig(payload)
@@ -266,6 +269,12 @@ function SettingsApp() {
     setModelError('')
   }
 
+  const changeSubagentConcurrency = (value: number) => {
+    setDraft((current) => ({ ...current, subagentConcurrency: normalizeSubagentConcurrency(value) }))
+    setJustSaved(false)
+    setModelError('')
+  }
+
   const saveModels = (): boolean => {
     const parsed = parseThreshold(draft.threshold)
     if (parsed.value === null) {
@@ -275,16 +284,18 @@ function SettingsApp() {
     }
     const routes = cloneRoutes(draft.routes)
     const compactionPercent = parsed.value
+    const subagentConcurrency = normalizeSubagentConcurrency(draft.subagentConcurrency)
     const payload: ModelSettings = {
       routes: cloneRoutes(routes),
       apiKeys: { ...data.apiKeys },
       compactionPercent,
+      subagentConcurrency,
     }
     try {
       settings.saveConfig(payload)
-      setData((current) => ({ ...current, routes: cloneRoutes(routes), compactionPercent }))
-      setBaseline({ routes: cloneRoutes(routes), compactionPercent })
-      setDraft({ routes: cloneRoutes(routes), threshold: String(compactionPercent) })
+      setData((current) => ({ ...current, routes: cloneRoutes(routes), compactionPercent, subagentConcurrency }))
+      setBaseline({ routes: cloneRoutes(routes), compactionPercent, subagentConcurrency })
+      setDraft({ routes: cloneRoutes(routes), threshold: String(compactionPercent), subagentConcurrency })
       setModelError('')
       setJustSaved(true)
       setToast({ text: LABELS.savedToast, tone: 'ok' })
@@ -301,6 +312,7 @@ function SettingsApp() {
     setDraft({
       routes: cloneRoutes(baseline.routes),
       threshold: String(baseline.compactionPercent),
+      subagentConcurrency: baseline.subagentConcurrency,
     })
     setJustSaved(false)
     setModelError('')
@@ -356,6 +368,7 @@ function SettingsApp() {
         onOpenPurpose={openPurpose}
         onOpenLogin={(id) => openProvider(id, 'model')}
         onThreshold={changeThreshold}
+        onSubagentConcurrency={changeSubagentConcurrency}
         onSave={saveModels}
       />
       {confirmLeave && <ConfirmDiscard

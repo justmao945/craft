@@ -93,6 +93,8 @@ export interface ModelSettings {
   routes: Record<ModelPurpose, ModelRoute>
   apiKeys: Partial<Record<ProviderId, string>>
   compactionPercent: number
+  /** Max subagents running at once per parent session (1-6, default 3). */
+  subagentConcurrency: number
 }
 
 /** The raw stored config shape accepted from old and new native builds. */
@@ -106,12 +108,17 @@ export interface StoredModelSettingsInput {
   /** Legacy global thinking effort, migrated into routes that lack their own effort. */
   reasoningEffort?: unknown
   compactionPercent?: unknown
+  subagentConcurrency?: unknown
 }
 
 /** Identifies Craft to the inference gateways; providers ask for a genuine client identity. */
 export const KAIWU_USER_AGENT = 'KaiwuCraft/0.1'
 /** Default compaction trigger as a percent of the model context window. */
 export const DEFAULT_COMPACTION_PERCENT = 50
+/** Default max subagents running at once per parent session. */
+export const DEFAULT_SUBAGENT_CONCURRENCY = 3
+/** Upper bound of the per-session subagent concurrency setting. */
+export const MAX_SUBAGENT_CONCURRENCY = 6
 export const DEFAULT_PROVIDER_ID: ProviderId = 'deepseek'
 export const MODEL_PURPOSES: readonly ModelPurpose[] = ['chat', 'development', 'tasks', 'subagent']
 
@@ -330,6 +337,13 @@ function normalizeApiKeys(rawKeys: unknown, legacyKey: unknown): Partial<Record<
   return keys
 }
 
+/** Normalizes the per-session subagent limit: missing/invalid falls back to 3, finite numbers
+ *  round to whole subagents and clamp to 1..6. */
+export function normalizeSubagentConcurrency(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SUBAGENT_CONCURRENCY
+  return Math.min(MAX_SUBAGENT_CONCURRENCY, Math.max(1, Math.round(value)))
+}
+
 /** Normalizes stored/legacy settings into the current contract without ever trusting endpoints. */
 export function normalizeModelSettings(input: unknown): ModelSettings {
   const raw = input && typeof input === 'object' && !Array.isArray(input)
@@ -342,6 +356,7 @@ export function normalizeModelSettings(input: unknown): ModelSettings {
     routes,
     apiKeys,
     compactionPercent: rawPercent && rawPercent > 0 && rawPercent <= 100 ? rawPercent : DEFAULT_COMPACTION_PERCENT,
+    subagentConcurrency: normalizeSubagentConcurrency(raw.subagentConcurrency),
   }
 }
 
@@ -404,6 +419,7 @@ export function resolveAgentConfig(settings: ModelSettings, purpose: ModelPurpos
     reasoningEffort: resolved.effort,
     contextWindow: resolved.contextWindow,
     compactionPercent: normalized.compactionPercent,
+    subagentConcurrency: normalized.subagentConcurrency,
   }
 }
 

@@ -167,6 +167,9 @@ final class StateFiles {
             double compaction = payload.optDouble("compactionPercent", 0d);
             if (compaction > 0 && compaction <= 100) config.put("compactionPercent", compaction);
         }
+        Object concurrency = payload.has("subagentConcurrency")
+                ? payload.opt("subagentConcurrency") : config.opt("subagentConcurrency");
+        config.put("subagentConcurrency", ModelProviders.normalizeSubagentConcurrency(concurrency));
         StoreIo.atomicWriteString(agentConfigFile(), config.toString());
     }
 
@@ -190,6 +193,7 @@ final class StateFiles {
         double compaction = config.optDouble("compactionPercent", 0d);
         if (!(compaction > 0 && compaction <= 100)) compaction = 50d;
         out.put("compactionPercent", compaction);
+        out.put("subagentConcurrency", ModelProviders.subagentConcurrency(config));
         return out;
     }
 

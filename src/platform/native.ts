@@ -14,6 +14,7 @@ interface StoredAgentConfig {
   /** Legacy global thinking effort kept for migrating old stored settings. */
   reasoningEffort?: unknown
   compactionPercent?: unknown
+  subagentConcurrency?: unknown
   /** Legacy single-provider fields kept for reading old native installs. */
   provider?: unknown
   apiKey?: unknown
@@ -383,8 +384,8 @@ export const appStore = {
 
   async getAgentConfig(purpose: ModelPurpose = 'chat'): Promise<AgentConfig> {
     const stored = await bridge.store.getAgentConfig()
-    // Only routes, per-provider keys, thinking level and compaction trigger are user choices; the
-    // endpoint, wire model and context window come from the allowlist catalog, never from storage.
+    // Only routes, per-provider keys, thinking level, compaction trigger and subagent concurrency
+    // are user choices; endpoints, wire models and context windows come from the allowlist catalog.
     return resolveAgentConfig(normalizeModelSettings(stored), purpose)
   },
 

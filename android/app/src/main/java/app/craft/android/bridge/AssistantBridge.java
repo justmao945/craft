@@ -2,6 +2,7 @@ package app.craft.android.bridge;
 
 import app.craft.android.agent.AssistantMemory;
 import app.craft.android.agent.EventStore;
+import app.craft.android.core.ModelProviders;
 import app.craft.android.store.CraftStore;
 
 import com.getcapacitor.JSObject;
@@ -28,6 +29,7 @@ public final class AssistantBridge {
             ret.put("routes", config.optJSONObject("routes"));
             ret.put("apiKeys", config.optJSONObject("apiKeys"));
             ret.put("compactionPercent", config.optDouble("compactionPercent", 50d));
+            ret.put("subagentConcurrency", ModelProviders.subagentConcurrency(config));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not read agent config: " + e.getMessage(), e);

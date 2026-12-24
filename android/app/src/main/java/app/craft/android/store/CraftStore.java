@@ -38,7 +38,7 @@ import java.util.List;
  *   files/craft-state/work/{<appId>|new}.json        App work mailbox and latest report
  *   files/craft-state/session.json                   UI session: { drafts }
  *   files/craft-state/todos.json                     shared task plans keyed by conversation or App id
- *   files/craft-state/agent-config.json              { routes{purpose:{provider,model,effort}}, apiKeys{provider: encrypted}, compactionPercent }
+ *   files/craft-state/agent-config.json              { routes{purpose:{provider,model,effort}}, apiKeys{provider: encrypted}, compactionPercent, subagentConcurrency }
  *
  * Layers: release.json + builds/<id> are the installed App; workspace/ and snapshots/ are the
  * development project. Uninstalling removes only the release, deleting the project leaves an

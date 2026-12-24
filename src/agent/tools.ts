@@ -78,7 +78,7 @@ const previewDefinition = {
 
 const todoDefinition = {
   name: 'todo',
-  description: 'Read or replace the shared task plan. write takes the complete ordered items array (empty clears it); content is required, id/status are optional, and at most one item is in_progress. The assistant may read an App plan by app id or exact name; development agents update their own plan after verified steps.',
+  description: 'Read or replace the shared task plan. write takes the complete ordered items array (empty clears it); content is required, id/status are optional, and at most one item is in_progress. The assistant may read an App plan by app id or exact name; the main development agent updates its own plan after verified steps and subagents never edit it.',
   parameters: { type: 'object', properties: {
     action: actions(['read', 'write'], 'Plan operation'), app: appArgument,
     items: { type: 'array', items: { type: 'object', properties: {
@@ -122,7 +122,7 @@ const webDefinition = {
 }
 const delegateDefinition = {
   name: 'delegate',
-  description: 'Delegate one focused implementation or verification subtask on the current App. The subagent shares sources but cannot publish or delegate. Do not delegate the whole request.',
+  description: 'Delegate one focused, self-contained subtask to a subagent with its own context and the configured subagent model route. In an App work session the subagent shares this App\'s sources and may use file, build, preview and web; in the assistant chat it performs general research or analysis with file and web in the assistant workspace. Parallel subtasks must be independent and use non-overlapping files; do not delegate the whole request. The subagent cannot edit the shared plan, publish, create Apps, manage work or delegate further; it returns a concise report.',
   parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
 }
 const deviceDefinition = {
@@ -151,8 +151,18 @@ function toolsNamed(names: readonly string[]): ToolList {
   return tools.filter((tool) => names.includes(tool.function.name))
 }
 
-export const unboundTools = toolsNamed(['app'])
+export const unboundToolNames = ['app'] as const
+export const appToolNames = ['app', 'file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'] as const
+export const generalToolNames = ['app', 'work', 'file', 'todo', 'memory', 'schedule', 'web', 'device', 'delegate'] as const
+export const projectToolNames = ['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'] as const
+export const subagentToolNames = ['file', 'build', 'preview', 'web'] as const
+export const generalSubagentToolNames = ['file', 'web'] as const
+
+export const unboundTools = toolsNamed(unboundToolNames)
 /** The assistant supervises work; it never edits/builds an App directly. */
-export const generalTools: ToolList = toolsNamed(['app', 'work', 'file', 'todo', 'memory', 'schedule', 'web', 'device'])
-export const projectTools = toolsNamed(['file', 'build', 'preview', 'todo', 'delegate', 'publish', 'web'])
-export const subagentTools = toolsNamed(['file', 'build', 'preview', 'todo', 'web'])
+export const generalTools: ToolList = toolsNamed(generalToolNames)
+export const projectTools: ToolList = toolsNamed(projectToolNames)
+/** Shared-source App subagents never own the parent plan or spawn work. */
+export const subagentTools: ToolList = toolsNamed(subagentToolNames)
+/** General-chat subagents stay in the assistant workspace without App or plan ownership. */
+export const generalSubagentTools: ToolList = toolsNamed(generalSubagentToolNames)

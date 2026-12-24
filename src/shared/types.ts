@@ -78,6 +78,8 @@ export interface AgentConfig {
   contextWindow?: number
   /** Compaction trigger as a percent of the context window (default 50). */
   compactionPercent?: number
+  /** Max subagents running at once per parent session (1-6, default 3); extra tasks queue. */
+  subagentConcurrency: number
 }
 
 export interface CompileResult {

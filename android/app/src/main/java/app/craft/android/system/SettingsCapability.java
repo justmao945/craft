@@ -323,6 +323,7 @@ final class SettingsCapability {
         out.put("routes", routes == null ? new JSONObject() : routes);
         out.put("apiKeys", keys == null ? new JSONObject() : keys);
         out.put("compactionPercent", config.optDouble("compactionPercent", 50.0));
+        out.put("subagentConcurrency", ModelProviders.subagentConcurrency(config));
         out.put("wallpaper", WallpaperStore.read(store));
         return out.toString();
     }
