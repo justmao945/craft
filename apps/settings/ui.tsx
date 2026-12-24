@@ -79,42 +79,15 @@ export function StatusPill({ ready, children }: { ready: boolean; children?: Rea
 
 export interface ToastState {
   text: string
-  tone: 'ok' | 'error'
 }
 
 export function Toast({ toast }: { toast: ToastState | null }) {
   if (!toast) return null
-  return <div className={`set-toast${toast.tone === 'error' ? ' error' : ''}`} role="status" data-testid="toast">{toast.text}</div>
+  return <div className="set-toast" role="alert" data-testid="toast">{toast.text}</div>
 }
 
 export function Notice({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'warning' | 'error' }) {
   return <div className={`set-notice ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{children}</div>
-}
-
-export function ConfirmDiscard({
-  title,
-  hint,
-  onSave,
-  onDiscard,
-  onCancel,
-}: {
-  title: string
-  hint: string
-  onSave: () => void
-  onDiscard: () => void
-  onCancel: () => void
-}) {
-  return <div className="set-sheet-backdrop" role="presentation" onClick={onCancel}>
-    <div className="set-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-      <div className="set-sheet-actions">
-        <button type="button" className="set-sheet-btn primary" onClick={onSave}>{LABELS.saveChanges}</button>
-        <button type="button" className="set-sheet-btn danger" onClick={onDiscard}>{LABELS.discard}</button>
-        <button type="button" className="set-sheet-btn ghost" onClick={onCancel}>{LABELS.cancel}</button>
-      </div>
-    </div>
-  </div>
 }
 
 export function providerById(catalog: ModelProvider[], id: ProviderId, fallbackName = id): ModelProvider {

@@ -16,7 +16,6 @@ import {
 } from './data'
 import type { BalanceState, UsageState } from './data'
 import {
-  CheckIcon,
   Chevron,
   ExternalIcon,
   EyeIcon,
@@ -78,7 +77,6 @@ interface ProviderDetailPageProps {
   keyVisible: boolean
   keyDirty: boolean
   keyError: string
-  keySaved: boolean
   balance: BalanceState
   usage: UsageState
   catalogFallback: boolean
@@ -100,7 +98,6 @@ export function ProviderDetailPage({
   keyVisible,
   keyDirty,
   keyError,
-  keySaved,
   balance,
   usage,
   catalogFallback,
@@ -118,9 +115,13 @@ export function ProviderDetailPage({
   const trimmed = keyInput.trim()
   const willClear = keyDirty && trimmed === '' && configured
   const saveDisabled = !keyDirty
-  const saveAction = provider.id === 'kimi-code' ? LABELS.savePlanKey : LABELS.saveKey
-  const saveLabel = !keyDirty ? (configured ? LABELS.saved : saveAction) : willClear ? LABELS.saveKeyClear : saveAction
-  const webNote = provider.capabilities.web === 'deepseek' ? LABELS.webDeepSeek : LABELS.webPublic
+  const showAction = keyDirty || !configured
+  const saveLabel = configured ? (willClear ? LABELS.saveKeyClear : LABELS.save) : LABELS.signIn
+  const webNote = provider.capabilities.web === 'deepseek'
+    ? LABELS.webDeepSeek
+    : provider.capabilities.web === 'kimi'
+      ? LABELS.webKimi
+      : LABELS.webPublic
   const speechNote = provider.capabilities.speech ? LABELS.speechOn : LABELS.speechOff
   const hasAccount = provider.capabilities.balance || provider.capabilities.usage
 
@@ -176,16 +177,13 @@ export function ProviderDetailPage({
           ? <p className="set-key-hint danger" data-testid="clear-hint">{LABELS.clearSavedHint}</p>
           : <p className="set-key-hint">{providerKeyHint(provider)}</p>}
         {keyError && <div className="set-key-error" role="alert" data-testid="provider-key-error">{keyError}</div>}
-        {keySaved && !keyDirty && !keyError && <div className="set-key-feedback" data-testid="provider-key-feedback">
-          <CheckIcon /><span>{configured ? LABELS.keySaved : provider.id === 'kimi-code' ? LABELS.planKeyCleared : LABELS.keyCleared}</span>
-        </div>}
-        <button
+        {showAction && <button
           type="button"
           className={`set-save set-key-save${willClear ? ' danger' : ''}`}
           data-testid="provider-key-save"
           disabled={saveDisabled}
           onClick={onSave}
-        >{saveLabel}</button>
+        >{saveLabel}</button>}
         <p className="set-security-note">
           <LockIcon />
           <span>{LABELS.keySecurity}</span>

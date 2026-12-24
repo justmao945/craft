@@ -3,7 +3,7 @@ import { loadAppDevelopmentGuide } from '../platform/appDevelopment'
 import { uploadImage } from './imageClient'
 import type { AgentConfig, AppInfo, TokenUsage, WorkStep } from '../shared/types'
 import type { AssistantMessage, ContentPart, ModelMessage } from './context'
-import { decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext, stampMessage } from './context'
+import { COMPACTION_STATUS, decodeContextJsonl, encodeContextJsonl, messageText, repairModelContext, stampMessage } from './context'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, UsageState } from './modelClient'
 import type { ToolList } from './providers/types'
@@ -17,10 +17,12 @@ import { buildContextBreakdown } from './contextBreakdown'
 import { capText } from './toolOutput'
 import { addCost, modelCost } from '../shared/pricing'
 import { endStep, startStep } from './steps'
-import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from './contracts'
+import { NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX, agentRoundStatus } from './contracts'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, todoPrompt } from './plan'
 import { OutputRateAccumulator } from '../shared/outputRate'
+import { developmentModelFromConfig } from '../shared/development'
+import { RoundLiveRate } from './liveRate'
 import { assertDelegateAllowed, isSubagentRole } from './toolPolicy'
 import type { AgentRole } from './toolPolicy'
 import { runToolBatch } from './toolBatch'
@@ -52,6 +54,9 @@ export class AgentRuntime {
   private readonly role: AgentRole
   /** Child runtimes spawned by this parent; each child has independent state and abort control. */
   private readonly subagents = new SubagentTracker<AgentRuntime>()
+  /** Unique status owner so parallel parent/subagent runtimes cannot overwrite each other. */
+  private readonly activityOwner = crypto.randomUUID()
+  private retrySequence = 0
 
   /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
   private readonly compacted = (archivedMessages: number): void => {
@@ -68,16 +73,30 @@ export class AgentRuntime {
   /** The status of the running step, kept so that a network retry can put it back afterwards. */
   private readonly setStatus = (text: string): void => {
     this.currentStatus = text
-    this.hooks.onStatus(text)
+    this.hooks.onActivity({ owner: this.activityOwner, subagent: isSubagentRole(this.role), kind: 'status', text })
   }
 
-  /** A dropped connection shows as its own status under the run's prefix; the step's returns once
-   * the request got through or was given up. */
+  /** Live usage snapshot: estimated rate while streams produce tokens, else real-only. */
+  private emitLiveUsage(turn: TurnAccounting): void {
+    const live = turn.outputRate.liveView(performance.now())
+    this.hooks.onUsage?.({ ...turn.usage, ...(live.estimated && live.rate !== undefined ? { liveOutputRate: live.rate } : {}) })
+  }
+
+  /** A retry token keeps sibling endings from clearing it; the step returns once connected or given up. */
   private networkRetry(statusPrefix: string): NetworkRetryHooks {
+    const owner = this.activityOwner
+    const subagent = isSubagentRole(this.role)
+    const retryId = `${owner}:${++this.retrySequence}`
     return {
       signal: this.abortController.signal,
-      onRetry: (attempt, total) => this.hooks.onStatus(`${statusPrefix}${NETWORK_RETRY_STATUS_PREFIX}${attempt}/${total}`),
-      onRetryEnd: () => this.setStatus(this.currentStatus),
+      onRetry: (attempt, total) => this.hooks.onActivity({
+        owner, subagent, kind: 'retry', retryId,
+        text: `${statusPrefix}${NETWORK_RETRY_STATUS_PREFIX}${attempt}/${total}`,
+      }),
+      onRetryEnd: () => {
+        this.hooks.onActivity({ owner, subagent, kind: 'retryEnd', retryId })
+        this.setStatus(this.currentStatus)
+      },
     }
   }
 
@@ -169,6 +188,7 @@ export class AgentRuntime {
       // General chat and scheduled assistant work use the chat route; App work uses development.
       const config = await appStore.getAgentConfig(this.mode === 'general' ? 'chat' : 'development')
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
+      if (this.mode !== 'general') this.hooks.onRunModel?.(developmentModelFromConfig(config), 'development')
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
         this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
@@ -239,6 +259,7 @@ export class AgentRuntime {
       // starts with a fresh one.
       this.abortRequested = false
       this.abortController = new AbortController()
+      this.hooks.onActivity({ owner: this.activityOwner, subagent: isSubagentRole(this.role), kind: 'end' })
     }
     if (failed) throw failure
   }
@@ -258,11 +279,11 @@ export class AgentRuntime {
     const triggerTokens = Math.floor(contextWindow * percent / 100)
     const pendingScreenshots: ContentPart[] = []
     let round = 0
-    // A subagent's partial report is not chat content; only the main conversation streams deltas.
+    // Only the assistant chat streams visible text; App work follows status and usage instead.
     const control: RequestControl = {
       signal: this.abortController.signal,
       aborted: () => this.abortRequested,
-      onDelta: subagent ? undefined : (text) => this.hooks.onDelta?.(text),
+      onDelta: subagent || this.mode !== 'general' ? undefined : (text) => this.hooks.onDelta?.(text),
       onReasoning: (text) => this.hooks.onReasoning?.(text, subagent),
       sessionId: this.sessionId,
     }
@@ -274,17 +295,41 @@ export class AgentRuntime {
       // Reports wait until the previous round's tool results are complete, then join the context.
       this.flushExternalMessages()
       const plan = todoPrompt(await readTodo(this.planKey()))
-      this.setStatus(`${statusPrefix}${AGENT_ROUND_STATUS_PREFIX}${round + 1}: reasoning`)
       round += 1
+      const thinkingStatus = `${statusPrefix}${agentRoundStatus(round, 'reasoning')}`
+      this.setStatus(thinkingStatus)
       const thinking = startStep(record, { kind: 'round', round, subagent })
       const roundTools = toolsForRound()
       let assistant: AssistantMessage
       const roundStartedAt = Date.now()
+      const liveRate = turn && this.mode !== 'general'
+        ? new RoundLiveRate(turn, (snapshot) => this.hooks.onUsage?.(snapshot))
+        : undefined
+      const roundControl: RequestControl = {
+        ...control,
+        onFirstOutput: () => this.setStatus(`${statusPrefix}${agentRoundStatus(round, 'generating')}`),
+        onAttemptStart: () => {
+          if (this.currentStatus === COMPACTION_STATUS) this.setStatus(thinkingStatus)
+          if (!liveRate) return
+          liveRate.reset()
+          this.emitLiveUsage(turn!)
+        },
+        onOutput: liveRate ? (estimatedTokens) => liveRate.add(estimatedTokens) : undefined,
+      }
       try {
-        assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, control, this.networkRetry(statusPrefix), this.role === 'general', this.setStatus, plan, this.compacted)
+        assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, roundControl, this.networkRetry(statusPrefix), this.role === 'general', this.setStatus, plan, this.compacted)
+      } catch (error) {
+        if (liveRate) {
+          liveRate.end()
+          this.emitLiveUsage(turn!)
+        }
+        throw error
       } finally {
+        liveRate?.end()
         endStep(record, thinking)
       }
+      // A round without a reported usage chunk must not leave its estimate visible.
+      if (liveRate && !usage.reported) this.emitLiveUsage(turn!)
       assistant = stampMessage(assistant)
       if (usage.reported && turn) {
         const turnUsage = turn.usage
@@ -314,7 +359,7 @@ export class AgentRuntime {
           const breakdown = buildContextBreakdown(messages, roundTools, plan, usage.promptTokens)
           if (breakdown) turnUsage.breakdown = breakdown
         }
-        this.hooks.onUsage?.({ ...turnUsage })
+        this.emitLiveUsage(turn)
       }
       const newModels: ModelMessage[] = [assistant]
       messages.push(assistant)
@@ -371,6 +416,7 @@ export class AgentRuntime {
     const config = await appStore.getAgentConfig('subagent')
     if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
     if (this.abortRequested) throw new Error(STOP_MESSAGE)
+    if (this.mode !== 'general') this.hooks.onRunModel?.(developmentModelFromConfig(config), 'subagent')
     const child = new AgentRuntime(this.hooks, app, app ? 'app' : 'general', this.sessionId, app ? 'app-subagent' : 'general-subagent')
     const tools = app ? subagentTools : generalSubagentTools
     return await this.subagents.track(child, child.runSubagentTask(config, task, tools, turn))
@@ -384,8 +430,10 @@ export class AgentRuntime {
       stampMessage({ role: 'system', content: system }, at),
       stampMessage({ role: 'user', content: task }, at),
     ]
-    const assistant = await this.runLoop(config, messages, () => tools, SUBAGENT_STATUS_PREFIX, undefined, turn)
-    return { ok: true, report: capText(assistant.content ?? 'Done', 2000) }
+    const report = await this.runLoop(config, messages, () => tools, SUBAGENT_STATUS_PREFIX, undefined, turn)
+      .then((assistant) => ({ ok: true, report: capText(assistant.content ?? 'Done', 2000) }))
+      .finally(() => this.hooks.onActivity({ owner: this.activityOwner, subagent: true, kind: 'end' }))
+    return report
   }
 
   private toolRuntime(): ToolRuntime {

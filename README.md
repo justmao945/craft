@@ -27,7 +27,7 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 
 1. Install `craft-release.apk`.
 2. Allow file access so Kaiwu Craft can save conversations, source code, and builds.
-3. Pick the model for each purpose (chat, development, scheduled agent runs, subagent) in Model, set subagent concurrency (1–6, default 3), and configure each provider's API key under Sign in: DeepSeek, OpenCode Go or Kimi Code.
+3. Pick the model and thinking effort for each purpose (chat, development, scheduled agent runs, subagent), compaction threshold and subagent concurrency (1–6, default 3) in Model; model changes save automatically. Configure each provider's API key under Sign in (DeepSeek, OpenCode Go or Kimi Code); signing in saves the entered key on this device without online verification.
 4. Tell Kaiwu Craft what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
 
 ## Data and Boundaries
@@ -37,11 +37,14 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 - API keys are encrypted with Android Keystore; each provider key is sent only to that provider.
 - Sign in shows each provider's API account info: DeepSeek balance, OpenCode Go's 5-hour, weekly and monthly usage limits, or Kimi Code's 5-hour, 7-day and monthly plan quota.
 - Model inference uses the provider and thinking effort chosen for that purpose. DeepSeek also
-  provides its search/fetch APIs, speech, image uploads and account balance; OpenCode Go and Kimi
-  Code (K3.1 Pro / K3.2 Flash subscription models) use keyless public search (Parallel and Exa MCP
+  provides its search/fetch APIs, speech, image uploads and account balance. Kimi Code (K3.1 Pro /
+  K3.2 Flash subscription models) uses its own Kimi Code web search and fetch services on the
+  allowlisted `/coding/v1/search` and `/coding/v1/fetch` endpoints with the saved Kimi Code key;
+  fetch falls back to Craft's local page reader, which never receives the Kimi Code key, and search
+  never falls back to public engines. OpenCode Go uses keyless public search (Parallel and Exa MCP
   primary; Keenable public endpoint only as a fallback when both return nothing) with a local page
-  reader, and have no speech or balance service. Kimi Code has no published per-token price, so its
-  usage shows cost as unavailable.
+  reader. OpenCode Go and Kimi Code have no speech or balance service. Kimi Code has no published
+  per-token or per-search price, so its usage shows cost as unavailable.
 - Chat, scheduled assistant runs and App development can all call subagents to handle independent
   subtasks in parallel. Each parent session runs at most the configured number of subagents at once
   (1–6, default 3); extra subagent tasks queue. No subagent can delegate again or call `work`;

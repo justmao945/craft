@@ -5,11 +5,9 @@ import type {
   BuiltInChatWallpaper,
   ChatWallpaper,
   ModelPurpose,
-  ModelRoute,
   ModelSettings,
   PermissionItem,
   ProviderId,
-  ReasoningEffort,
   SettingsData,
 } from '@craft/sdk'
 import {
@@ -17,26 +15,17 @@ import {
   errorMessage,
   hasKey,
   loadSettings,
-  parseThreshold,
   readBalance,
   readUsage,
   zh,
 } from './data'
 import type { BalanceState, Page, ProviderReturn, UsageState } from './data'
-import {
-  baselineFromData,
-  cloneRoutes,
-  draftFromData,
-  loadCatalog,
-  normalizeSubagentConcurrency,
-  normalizedEffort,
-  sameRoutes,
-} from './model-config'
-import type { ModelBaseline, ModelDraft } from './model-config'
+import { cloneRoutes, loadCatalog } from './model-config'
+import { useModelAutosave } from './model-autosave'
 import { ModelsPage, PurposePickerPage } from './models'
 import { ProviderDetailPage, ProvidersPage } from './login'
 import { HomePage, PermissionsPage, WallpaperPage } from './pages'
-import { ConfirmDiscard, Toast, providerById } from './ui'
+import { Toast, providerById } from './ui'
 import type { ToastState } from './ui'
 import './styles.css'
 import './model.css'
@@ -59,23 +48,27 @@ function SettingsApp() {
   const [keyInput, setKeyInput] = useState('')
   const [keyVisible, setKeyVisible] = useState(false)
   const [keyError, setKeyError] = useState('')
-  const [keySaved, setKeySaved] = useState(false)
   const [balance, setBalance] = useState<BalanceState>({ status: 'idle' })
   const [usage, setUsage] = useState<UsageState>({ status: 'idle' })
   const balanceSeq = useRef(0)
   const usageSeq = useRef(0)
 
-  const [baseline, setBaseline] = useState<ModelBaseline>(() => baselineFromData(boot.data))
-  const [draft, setDraft] = useState<ModelDraft>(() => draftFromData(boot.data))
-  const [modelError, setModelError] = useState('')
-  const [justSaved, setJustSaved] = useState(false)
-  const [confirmLeave, setConfirmLeave] = useState(false)
-
-  const thresholdState = parseThreshold(draft.threshold)
-  const modelDirty = !sameRoutes(draft.routes, baseline.routes)
-    || thresholdState.error
-    || thresholdState.value !== baseline.compactionPercent
-    || draft.subagentConcurrency !== baseline.subagentConcurrency
+  const dataRef = useRef(data)
+  const updateData = (updater: (current: SettingsData) => SettingsData) => {
+    const next = updater(dataRef.current)
+    dataRef.current = next
+    setData(next)
+  }
+  const {
+    draft,
+    modelSave,
+    selectRoute,
+    changeEffort,
+    changeThreshold,
+    changeSubagentConcurrency,
+    flushModelSave,
+    retryModelSave,
+  } = useModelAutosave(catalog, boot.data, dataRef, updateData)
 
   useEffect(() => {
     if (!toast) return
@@ -86,9 +79,9 @@ function SettingsApp() {
   useEffect(() => {
     const onPicked = (event: Event) => {
       const wallpaper = (event as CustomEvent<ChatWallpaper>).detail
-      if (wallpaper) setData((current) => ({ ...current, wallpaper }))
+      if (wallpaper) updateData((current) => ({ ...current, wallpaper }))
     }
-    const onPickError = () => setToast({ text: LABELS.pickWallpaperError, tone: 'error' })
+    const onPickError = () => setToast({ text: LABELS.pickWallpaperError })
     window.addEventListener('craft:wallpaper-picked', onPicked)
     window.addEventListener('craft:wallpaper-pick-error', onPickError)
     return () => {
@@ -117,32 +110,6 @@ function SettingsApp() {
     }
   }, [page])
 
-  useEffect(() => {
-    window.craftSystemBack = () => {
-      if (page === 'home') return false
-      if (confirmLeave) {
-        setConfirmLeave(false)
-        return true
-      }
-      if (page === 'provider') {
-        setPage(providerReturn)
-        return true
-      }
-      if (page === 'purpose') {
-        setPage('model')
-        return true
-      }
-      if (page === 'model') {
-        if (modelDirty) setConfirmLeave(true)
-        else setPage('home')
-        return true
-      }
-      setPage('home')
-      return true
-    }
-    return () => { delete window.craftSystemBack }
-  }, [page, providerReturn, modelDirty, confirmLeave])
-
   const refreshBalance = async (id: ProviderId, configured: boolean) => {
     const provider = providerById(catalog, id)
     const seq = ++balanceSeq.current
@@ -169,16 +136,16 @@ function SettingsApp() {
 
   const openProvider = (id: ProviderId, from: ProviderReturn) => {
     const provider = providerById(catalog, id)
-    const configured = hasKey(data.apiKeys, id)
+    const current = dataRef.current
+    const configured = hasKey(current.apiKeys, id)
     balanceSeq.current += 1
     usageSeq.current += 1
     setProviderPage(id)
     setProviderReturn(from)
     setPage('provider')
-    setKeyInput(data.apiKeys[id] ?? '')
+    setKeyInput(current.apiKeys[id] ?? '')
     setKeyVisible(false)
     setKeyError('')
-    setKeySaved(false)
     setBalance(configured && provider.capabilities.balance ? { status: 'loading' } : { status: 'empty' })
     setUsage(configured && provider.capabilities.usage ? { status: 'loading' } : { status: 'empty' })
     if (configured && provider.capabilities.balance) void refreshBalance(id, true)
@@ -192,27 +159,26 @@ function SettingsApp() {
     } catch (error) {
       const message = errorMessage(error, LABELS.openLinkError)
       setKeyError(message)
-      setToast({ text: LABELS.openLinkError, tone: 'error' })
+      setToast({ text: LABELS.openLinkError })
     }
   }
 
   const saveKey = () => {
     const provider = providerById(catalog, providerPage)
     const trimmed = keyInput.trim()
-    const nextKeys: SettingsData['apiKeys'] = { ...data.apiKeys, [provider.id]: trimmed }
+    const current = dataRef.current
+    const nextKeys: SettingsData['apiKeys'] = { ...current.apiKeys, [provider.id]: trimmed }
     const payload: ModelSettings = {
-      routes: cloneRoutes(data.routes),
+      routes: cloneRoutes(current.routes),
       apiKeys: nextKeys,
-      compactionPercent: data.compactionPercent,
-      subagentConcurrency: data.subagentConcurrency,
+      compactionPercent: current.compactionPercent,
+      subagentConcurrency: current.subagentConcurrency,
     }
     try {
       settings.saveConfig(payload)
-      setData((current) => ({ ...current, apiKeys: nextKeys }))
+      updateData((latest) => ({ ...latest, apiKeys: nextKeys }))
       setKeyInput(trimmed)
-      setKeySaved(true)
       setKeyError('')
-      setToast({ text: trimmed ? LABELS.keySaved : provider.id === 'kimi-code' ? LABELS.planKeyCleared : LABELS.keyCleared, tone: 'ok' })
       balanceSeq.current += 1
       usageSeq.current += 1
       if (trimmed) {
@@ -225,98 +191,15 @@ function SettingsApp() {
         setUsage({ status: 'empty' })
       }
     } catch (error) {
-      setKeySaved(false)
       setKeyError(errorMessage(error, LABELS.saveFailed))
-      setToast({ text: LABELS.saveFailed, tone: 'error' })
+      setToast({ text: LABELS.saveFailed })
     }
   }
 
   const openPurpose = (purpose: ModelPurpose) => {
+    if (!flushModelSave()) return
     setPurposePage(purpose)
     setPage('purpose')
-  }
-
-  const selectRoute = (route: ModelRoute) => {
-    setDraft((current) => ({
-      ...current,
-      routes: {
-        ...current.routes,
-        [purposePage]: { ...route, effort: normalizedEffort(catalog, route, route.effort) },
-      },
-    }))
-    setJustSaved(false)
-    setModelError('')
-  }
-
-  const changeEffort = (effort: ReasoningEffort) => {
-    setDraft((current) => {
-      const route = current.routes[purposePage]
-      return {
-        ...current,
-        routes: {
-          ...current.routes,
-          [purposePage]: { ...route, effort: normalizedEffort(catalog, route, effort) },
-        },
-      }
-    })
-    setJustSaved(false)
-    setModelError('')
-  }
-
-  const changeThreshold = (threshold: string) => {
-    setDraft((current) => ({ ...current, threshold }))
-    setJustSaved(false)
-    setModelError('')
-  }
-
-  const changeSubagentConcurrency = (value: number) => {
-    setDraft((current) => ({ ...current, subagentConcurrency: normalizeSubagentConcurrency(value) }))
-    setJustSaved(false)
-    setModelError('')
-  }
-
-  const saveModels = (): boolean => {
-    const parsed = parseThreshold(draft.threshold)
-    if (parsed.value === null) {
-      setModelError(LABELS.compactionInvalid)
-      setToast({ text: LABELS.compactionInvalid, tone: 'error' })
-      return false
-    }
-    const routes = cloneRoutes(draft.routes)
-    const compactionPercent = parsed.value
-    const subagentConcurrency = normalizeSubagentConcurrency(draft.subagentConcurrency)
-    const payload: ModelSettings = {
-      routes: cloneRoutes(routes),
-      apiKeys: { ...data.apiKeys },
-      compactionPercent,
-      subagentConcurrency,
-    }
-    try {
-      settings.saveConfig(payload)
-      setData((current) => ({ ...current, routes: cloneRoutes(routes), compactionPercent, subagentConcurrency }))
-      setBaseline({ routes: cloneRoutes(routes), compactionPercent, subagentConcurrency })
-      setDraft({ routes: cloneRoutes(routes), threshold: String(compactionPercent), subagentConcurrency })
-      setModelError('')
-      setJustSaved(true)
-      setToast({ text: LABELS.savedToast, tone: 'ok' })
-      return true
-    } catch (error) {
-      setJustSaved(false)
-      setModelError(errorMessage(error, LABELS.saveFailed))
-      setToast({ text: LABELS.saveFailed, tone: 'error' })
-      return false
-    }
-  }
-
-  const discardDraft = () => {
-    setDraft({
-      routes: cloneRoutes(baseline.routes),
-      threshold: String(baseline.compactionPercent),
-      subagentConcurrency: baseline.subagentConcurrency,
-    })
-    setJustSaved(false)
-    setModelError('')
-    setConfirmLeave(false)
   }
 
   const goBack = () => {
@@ -325,23 +208,31 @@ function SettingsApp() {
       return
     }
     if (page === 'purpose') {
-      setPage('model')
+      if (flushModelSave()) setPage('model')
       return
     }
     if (page === 'model') {
-      if (modelDirty) setConfirmLeave(true)
-      else setPage('home')
+      if (flushModelSave()) setPage('home')
       return
     }
     setPage('home')
   }
 
+  useEffect(() => {
+    window.craftSystemBack = () => {
+      if (page === 'home') return false
+      goBack()
+      return true
+    }
+    return () => { delete window.craftSystemBack }
+  }, [page, providerReturn])
+
   const commitWallpaper = (wallpaper: BuiltInChatWallpaper) => {
     try {
       settings.setWallpaper(wallpaper)
-      setData((current) => ({ ...current, wallpaper }))
+      updateData((current) => ({ ...current, wallpaper }))
     } catch (error) {
-      setToast({ text: errorMessage(error, LABELS.saveFailed), tone: 'error' })
+      setToast({ text: errorMessage(error, LABELS.saveFailed) })
     }
   }
 
@@ -349,7 +240,7 @@ function SettingsApp() {
     try {
       settings.pickWallpaper()
     } catch (error) {
-      setToast({ text: errorMessage(error, LABELS.pickWallpaperError), tone: 'error' })
+      setToast({ text: errorMessage(error, LABELS.pickWallpaperError) })
     }
   }
 
@@ -359,26 +250,17 @@ function SettingsApp() {
         catalog={catalog}
         data={data}
         draft={draft}
-        dirty={modelDirty}
-        justSaved={justSaved}
-        error={modelError}
+        save={modelSave}
         catalogFallback={catalogFallback}
         settingsFallback={settingsFallback}
         onBack={goBack}
         onOpenPurpose={openPurpose}
-        onOpenLogin={(id) => openProvider(id, 'model')}
+        onOpenLogin={(id) => { if (flushModelSave()) openProvider(id, 'model') }}
         onThreshold={changeThreshold}
+        onThresholdBlur={() => { flushModelSave() }}
         onSubagentConcurrency={changeSubagentConcurrency}
-        onSave={saveModels}
+        onRetry={retryModelSave}
       />
-      {confirmLeave && <ConfirmDiscard
-        title={LABELS.discardTitle}
-        hint={LABELS.discardHint}
-        onSave={() => { if (saveModels()) { setConfirmLeave(false); setPage('home') } }}
-        onDiscard={() => { discardDraft(); setPage('home') }}
-        onCancel={() => setConfirmLeave(false)}
-      />}
-      <Toast toast={toast} />
     </>
   }
 
@@ -389,13 +271,14 @@ function SettingsApp() {
         apiKeys={data.apiKeys}
         purpose={purposePage}
         current={draft.routes[purposePage]}
+        save={modelSave}
         catalogFallback={catalogFallback}
         onBack={goBack}
-        onSelect={selectRoute}
-        onEffort={changeEffort}
-        onLogin={(id) => openProvider(id, 'purpose')}
+        onSelect={(route) => selectRoute(purposePage, route)}
+        onEffort={(effort) => changeEffort(purposePage, effort)}
+        onLogin={(id) => { if (flushModelSave()) openProvider(id, 'purpose') }}
+        onRetry={retryModelSave}
       />
-      <Toast toast={toast} />
     </>
   }
 
@@ -425,15 +308,14 @@ function SettingsApp() {
         keyVisible={keyVisible}
         keyDirty={keyDirty}
         keyError={keyError}
-        keySaved={keySaved}
         balance={balance}
         usage={usage}
         catalogFallback={catalogFallback}
         settingsFallback={settingsFallback}
         onBack={goBack}
-        onKeyChange={(value) => { setKeyInput(value); setKeySaved(false); setKeyError('') }}
+        onKeyChange={(value) => { setKeyInput(value); setKeyError('') }}
         onToggleVisible={() => setKeyVisible((value) => !value)}
-        onClear={() => { setKeyInput(''); setKeySaved(false); setKeyError('') }}
+        onClear={() => { setKeyInput(''); setKeyError('') }}
         onSave={saveKey}
         onOpenKeyPage={() => openKeyPage(provider.id)}
         onRefreshBalance={() => void refreshBalance(provider.id, configured)}
@@ -452,7 +334,7 @@ function SettingsApp() {
           try {
             settings.openPermission(id)
           } catch (error) {
-            setToast({ text: errorMessage(error, zh ? '无法打开系统设置' : 'Could not open system settings'), tone: 'error' })
+            setToast({ text: errorMessage(error, zh ? '无法打开系统设置' : 'Could not open system settings') })
           }
         }}
       />

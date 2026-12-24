@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { estimateOutputTokens } from '../shared/outputRate.ts'
 import type { AssistantMessage } from './context.ts'
 
 /** The provider's usage block; DeepSeek reports cached prompt tokens in its own field, OpenAI-style
@@ -44,6 +45,10 @@ export interface CompletionStreamHandlers {
   onContent?(text: string): void
   onReasoning?(text: string): void
   onUsage?(usage: StreamUsage): void
+  /** First actual output fragment of this attempt; role-only metadata does not fire it. */
+  onFirstOutput?(): void
+  /** Estimated tokens contributed by one output fragment, for live rate display only. */
+  onOutput?(estimatedTokens: number): void
 }
 
 interface StreamCall {
@@ -81,11 +86,13 @@ export class CompletionStream {
         this.markOutput()
         this.content += delta.content
         this.handlers.onContent?.(this.content)
+        this.emitOutput(delta.content)
       }
       if (delta.reasoning_content) {
         this.markOutput()
         this.reasoning += delta.reasoning_content
         this.handlers.onReasoning?.(this.reasoning)
+        this.emitOutput(delta.reasoning_content)
       }
       for (const fragment of delta.tool_calls ?? []) {
         if (fragment.id || fragment.function?.name || fragment.function?.arguments) this.markOutput()
@@ -94,9 +101,20 @@ export class CompletionStream {
           call = { id: '', name: '', arguments: '' }
           this.calls.set(fragment.index, call)
         }
-        if (fragment.id) call.id = fragment.id
-        if (fragment.function?.name) call.name += fragment.function.name
-        if (fragment.function?.arguments) call.arguments += fragment.function.arguments
+        let output = ''
+        if (fragment.id) {
+          if (!call.id) output += fragment.id
+          call.id = fragment.id
+        }
+        if (fragment.function?.name) {
+          call.name += fragment.function.name
+          output += fragment.function.name
+        }
+        if (fragment.function?.arguments) {
+          call.arguments += fragment.function.arguments
+          output += fragment.function.arguments
+        }
+        if (output) this.emitOutput(output)
       }
     }
   }
@@ -115,7 +133,15 @@ export class CompletionStream {
   }
 
   private markOutput(): void {
-    if (this.firstOutputAt === undefined) this.firstOutputAt = this.now()
+    if (this.firstOutputAt !== undefined) return
+    this.firstOutputAt = this.now()
+    this.handlers.onFirstOutput?.()
+  }
+
+  private emitOutput(text: string): void {
+    if (!this.handlers.onOutput) return
+    const tokens = estimateOutputTokens(text)
+    if (tokens > 0) this.handlers.onOutput(tokens)
   }
 
   /** The completed assistant turn, including any replayed reasoning and assembled tool calls. */

@@ -352,6 +352,7 @@ export const appStore = {
           ...(currency ? { currency } : {}),
           ...(currencies.length ? { costs } : {}),
           ...(costUnavailable ? { costUnavailable } : {}),
+          ...(typeof raw.context === 'number' && Number.isFinite(raw.context) && raw.context > 0 ? { context: raw.context } : {}),
           outputRate: sanitizeOutputRate(raw.outputRate),
           failed: raw.failed === true ? true : undefined,
   }]

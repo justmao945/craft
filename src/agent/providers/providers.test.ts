@@ -79,7 +79,7 @@ describe('provider catalog', () => {
     assert.equal(kimi.name, 'Kimi Code')
     assert.equal(kimi.baseUrl, 'https://api.kimi.com/coding/v1/chat/completions')
     assert.equal(kimi.keyUrl, 'https://www.kimi.com/code/console')
-    assert.equal(kimi.capabilities.web, 'public')
+    assert.equal(kimi.capabilities.web, 'kimi')
     assert.equal(kimi.capabilities.speech, false)
     assert.equal(kimi.capabilities.balance, false)
     assert.equal(kimi.capabilities.usage, true)

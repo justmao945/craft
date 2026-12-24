@@ -5,7 +5,7 @@ import type { AppInfo } from '../shared/types'
 import { ConfirmationQueue } from './confirmations'
 import type { Confirmation } from './confirmations'
 import { Conversation, GENERAL_KEY, NEW_APP_KEY } from './conversation'
-import type { ConversationOwner } from './conversation'
+import type { ConversationOwner } from './conversationOwner'
 
 export { Conversation, GENERAL_KEY, NEW_APP_KEY }
 export type { Confirmation }

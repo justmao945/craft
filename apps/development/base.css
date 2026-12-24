@@ -238,6 +238,4 @@ svg { display: block; }
 
 @media (prefers-reduced-motion: reduce) {
   .dev-summary, .dev-group, .dev-detail, .dev-empty { animation: none; }
-  .dev-status.running i { animation: none; }
-  .dev-bar i, .dev-ring-fill, .dev-task, .dev-chevron, .dev-pager-button, .dev-back { transition: none; }
 }

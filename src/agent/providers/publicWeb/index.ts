@@ -115,7 +115,7 @@ function isPrivateHost(hostname: string): boolean {
     || (a === 192 && b === 168)
 }
 
-function readableUrl(raw: string): string {
+export function readableUrl(raw: string): string {
   let url: URL
   try {
     url = new URL(raw)

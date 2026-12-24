@@ -13,8 +13,8 @@ export type ProviderId = 'deepseek' | 'opencode-go' | 'kimi-code'
 export type ModelPurpose = 'chat' | 'development' | 'tasks' | 'subagent'
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max'
 export type CostCurrency = 'CNY' | 'USD'
-/** How the `web` tool reaches the network: the provider's own service, or the keyless public stack. */
-export type WebBackend = 'deepseek' | 'public'
+/** How the `web` tool reaches the network: the provider's own service, Kimi Code's, or the keyless public stack. */
+export type WebBackend = 'deepseek' | 'kimi' | 'public'
 
 /** A purpose selects one allowlisted model and reasoning effort from the catalog. */
 export interface ModelRoute {
@@ -194,7 +194,7 @@ const PROVIDERS: Record<ProviderId, ProviderCatalogEntry> = {
     baseUrl: 'https://api.kimi.com/coding/v1/chat/completions',
     keyUrl: 'https://www.kimi.com/code/console',
     defaultModel: 'k3.2-flash',
-    capabilities: { web: 'public', speech: false, balance: false, usage: true },
+    capabilities: { web: 'kimi', speech: false, balance: false, usage: true },
     usageUrl: 'https://api.kimi.com/coding/v1/usages',
     usageTransport: 'native',
     models: [

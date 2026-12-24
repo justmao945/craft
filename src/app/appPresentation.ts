@@ -1,11 +1,11 @@
 import { DevelopmentGlyph, SchedulesGlyph, SettingsGlyph } from '../components/AppGlyph'
 import type { AppGlyphComponent } from '../components/AppGlyph'
-import { AGENT_ROUND_STATUS_PREFIX, NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX } from '../agent/contracts'
-import { COMPACTION_STATUS } from '../agent/context'
 import type { Conversation } from './conversations'
-import { isMessageKey } from '../shared/i18n'
 import type { Translator } from '../shared/i18n'
 import type { AppInfo, TodoItem } from '../shared/types'
+import { statusText } from './statusText'
+
+export { statusText }
 
 /** Avatar colours of Apps without a built-in identity, in list order. */
 const tones = ['mint', 'blue', 'orange', 'lavender'] as const
@@ -48,19 +48,6 @@ export function appStatus(app: AppInfo, t: Translator, locale: string): { state:
     text: t(`app.${state}`),
     detail: state === 'developing' ? t('app.createdOn', { date }) : date,
   }
-}
-
-/** A live agent status as text the user reads, including subagent, compaction and network retry states. */
-export function statusText(status: string, t: Translator): string {
-  const subagent = status.startsWith(SUBAGENT_STATUS_PREFIX)
-  const base = subagent ? status.slice(SUBAGENT_STATUS_PREFIX.length) : status
-  const [attempt, total] = base.startsWith(NETWORK_RETRY_STATUS_PREFIX) ? base.slice(NETWORK_RETRY_STATUS_PREFIX.length).split('/') : []
-  const key = `status.${base}`
-  return (subagent ? t('status.subagent') : '') + (
-    base.startsWith(AGENT_ROUND_STATUS_PREFIX) ? t('status.working')
-      : attempt !== undefined ? t('status.retrying', { attempt, total })
-        : base === COMPACTION_STATUS ? t('status.compacting')
-          : isMessageKey(key) ? t(key) : base)
 }
 
 /** The plan item being worked on: the one in progress, else the next pending one. */

@@ -16,7 +16,14 @@ export type TaskUsageSource = {
   currency?: CostCurrency
   costs?: Partial<Record<CostCurrency, number>>
   costUnavailable?: boolean
+  context?: number
   outputRate?: number
+  liveOutputRate?: number
+}
+
+/** Positive finite context size; absent when no real parent prompt usage exists yet. */
+function sanitizeContext(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
 /** Cleans a task usage record for the Development App feed; missing or invalid rates stay absent. */
@@ -24,6 +31,8 @@ export function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
   const input = Math.max(0, source.input || 0)
   const cache = Math.min(input, Math.max(0, source.cache || 0))
   const outputRate = sanitizeOutputRate(source.outputRate)
+  const liveOutputRate = sanitizeOutputRate(source.liveOutputRate)
+  const context = sanitizeContext(source.context)
   const costs: Partial<Record<CostCurrency, number>> = {}
   if (source.costs) {
     for (const currency of ['CNY', 'USD'] as const) {
@@ -52,7 +61,33 @@ export function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
     ...(currency ? { currency } : {}),
     ...(currencies.length ? { costs } : {}),
     ...(source.costUnavailable ? { costUnavailable: true } : {}),
+    ...(context !== undefined ? { context } : {}),
     ...(outputRate !== undefined ? { outputRate } : {}),
+    ...(liveOutputRate !== undefined ? { liveOutputRate } : {}),
+  }
+}
+
+/** Builds the durable history record from the live task usage. Only real provider output rate and
+ *  context survive; an in-flight streaming estimate is never persisted as the task's final value. */
+export function taskUsageRecord(usage: TokenUsage, startedAt: number, finishedAt: number, failed: boolean): TaskUsageRecord {
+  const outputRate = sanitizeOutputRate(usage.outputRate)
+  const context = sanitizeContext(usage.context)
+  return {
+    id: crypto.randomUUID(),
+    startedAt,
+    finishedAt,
+    input: usage.input,
+    output: usage.output,
+    cache: usage.cache,
+    requests: usage.requests ?? 0,
+    webRequests: usage.webRequests ?? 0,
+    ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
+    ...(usage.currency ? { currency: usage.currency } : {}),
+    ...(usage.costs ? { costs: { ...usage.costs } } : {}),
+    ...(usage.costUnavailable ? { costUnavailable: true } : {}),
+    ...(context !== undefined ? { context } : {}),
+    ...(outputRate !== undefined ? { outputRate } : {}),
+    failed: failed || undefined,
   }
 }
 

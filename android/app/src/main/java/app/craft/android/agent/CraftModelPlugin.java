@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -30,8 +31,47 @@ public final class CraftModelPlugin extends Plugin {
     private static final String EVENT = "modelStream";
     private static final String TAG = "CraftModel";
     private final ExecutorService executor = Executors.newCachedThreadPool();
-    private final Map<String, HttpURLConnection> connections = new ConcurrentHashMap<>();
+    /** Live requests by id; removal is how cancel and completion stop further events. */
+    private final Map<String, Stream> streams = new ConcurrentHashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final ConnectionOpener opener;
+    private final Dispatcher dispatcher;
+    private final EventSink eventSink;
+
+    /** Test seams; production uses URL.openConnection, the main looper and Capacitor events. */
+    interface ConnectionOpener {
+        HttpURLConnection open(String endpoint) throws Exception;
+    }
+
+    interface Dispatcher {
+        void dispatch(Runnable task);
+    }
+
+    interface EventSink {
+        void emit(JSObject event);
+    }
+
+    private static final class Stream {
+        final String id;
+        final AtomicBoolean cancelled = new AtomicBoolean();
+        volatile HttpURLConnection connection;
+
+        Stream(String id) {
+            this.id = id;
+        }
+    }
+
+    public CraftModelPlugin() {
+        this.opener = endpoint -> (HttpURLConnection) new URL(endpoint).openConnection();
+        this.dispatcher = task -> main.post(task);
+        this.eventSink = event -> notifyListeners(EVENT, event);
+    }
+
+    CraftModelPlugin(ConnectionOpener opener, Dispatcher dispatcher, EventSink eventSink) {
+        this.opener = opener;
+        this.dispatcher = dispatcher;
+        this.eventSink = eventSink;
+    }
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -51,27 +91,58 @@ public final class CraftModelPlugin extends Plugin {
         int connectTimeout = call.getInt("connectTimeout", 30_000);
         int readTimeout = call.getInt("readTimeout", 120_000);
         try {
-            executor.execute(() -> run(id, endpoint, authorization, body, headers, connectTimeout, readTimeout));
+            startStream(id, endpoint, authorization, body, headers, connectTimeout, readTimeout);
             call.resolve();
         } catch (RuntimeException error) {
             call.reject("Could not start model stream: " + error.getMessage(), error);
         }
     }
 
+    /** Registers the stream before dispatching so a failed open can still settle the page. */
+    void startStream(String id, String endpoint, String authorization, String body, JSObject headers,
+                     int connectTimeout, int readTimeout) {
+        Stream stream = new Stream(id);
+        if (streams.putIfAbsent(id, stream) != null) {
+            throw new IllegalStateException("Model stream id is already active");
+        }
+        try {
+            executor.execute(() -> run(stream, endpoint, authorization, body, headers, connectTimeout, readTimeout));
+        } catch (RuntimeException error) {
+            streams.remove(id, stream);
+            throw error;
+        }
+    }
+
     @PluginMethod
     public void cancel(PluginCall call) {
-        String id = call.getString("id");
-        HttpURLConnection connection = id == null ? null : connections.remove(id);
-        if (connection != null) connection.disconnect();
+        cancelStream(call.getString("id"));
         call.resolve();
     }
 
-    private void run(String id, String endpoint, String authorization, String body, JSObject headers,
+    void cancelStream(String id) {
+        if (id == null || id.isEmpty()) return;
+        Stream stream = streams.get(id);
+        if (stream == null) return;
+        stream.cancelled.set(true);
+        if (!streams.remove(id, stream)) return;
+        HttpURLConnection connection = stream.connection;
+        if (connection != null) connection.disconnect();
+        Log.i(TAG, "model stream phase=cancel id=" + id);
+    }
+
+    private void run(Stream stream, String endpoint, String authorization, String body, JSObject headers,
                      int connectTimeout, int readTimeout) {
+        String id = stream.id;
         HttpURLConnection connection = null;
+        String phase = "connect";
         try {
-            connection = (HttpURLConnection) new URL(endpoint).openConnection();
-            if (connections.putIfAbsent(id, connection) != null) return;
+            if (!isActive(stream)) return;
+            Log.i(TAG, "model stream phase=connect id=" + id);
+            connection = opener.open(endpoint);
+            stream.connection = connection;
+            if (!isActive(stream)) return;
+            phase = "write-request";
+            Log.i(TAG, "model stream phase=write-request id=" + id);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(connectTimeout);
             connection.setReadTimeout(readTimeout);
@@ -93,38 +164,48 @@ public final class CraftModelPlugin extends Plugin {
                 output.write(payload);
             }
 
+            phase = "response-headers";
             int status = connection.getResponseCode();
+            Log.i(TAG, "model stream phase=response-headers id=" + id + " status=" + status);
+            phase = "read-stream";
+            Log.i(TAG, "model stream phase=read-stream id=" + id + " status=" + status);
             if (status < 200 || status >= 300) {
-                emit(new JSObject().put("id", id).put("kind", "open")
+                emit(stream, new JSObject().put("id", id).put("kind", "open")
                         .put("status", status).put("body", read(connection.getErrorStream())));
             } else {
-                emit(new JSObject().put("id", id).put("kind", "open").put("status", status));
+                emit(stream, new JSObject().put("id", id).put("kind", "open").put("status", status));
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                         connection.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
-                        emit(new JSObject().put("id", id).put("kind", "data")
+                        emit(stream, new JSObject().put("id", id).put("kind", "data")
                                 .put("data", line + "\n"));
                     }
                 }
             }
-            emit(new JSObject().put("id", id).put("kind", "done"));
+            phase = "done";
+            emit(stream, new JSObject().put("id", id).put("kind", "done"));
+            Log.i(TAG, "model stream phase=done id=" + id + " status=" + status);
         } catch (Exception error) {
             String message = error.getMessage();
-            // Keep the transport cause observable: only the message reaches the page and is
-            // shown transiently, while the retry loop retries it as a NetworkError.
-            if (connections.containsKey(id)) {
+            if (isActive(stream)) {
+                Log.i(TAG, "model stream phase=error id=" + id + " stage=" + phase
+                        + " error=" + error.getClass().getSimpleName());
+                // Keep the transport cause observable: only the message reaches the page and is
+                // shown transiently, while the retry loop retries it as a NetworkError.
                 Log.w(TAG, "model stream failed: " + error.getClass().getSimpleName()
                         + (message == null ? "" : ": " + message));
+                emit(stream, new JSObject().put("id", id).put("kind", "error")
+                        .put("message", message == null ? error.getClass().getSimpleName() : message));
             }
-            emit(new JSObject().put("id", id).put("kind", "error")
-                    .put("message", message == null ? error.getClass().getSimpleName() : message));
         } finally {
-            if (connection != null) {
-                connections.remove(id, connection);
-                connection.disconnect();
-            }
+            if (connection != null) connection.disconnect();
+            streams.remove(id, stream);
         }
+    }
+
+    private boolean isActive(Stream stream) {
+        return !stream.cancelled.get() && streams.get(stream.id) == stream;
     }
 
     private static String read(InputStream input) throws IOException {
@@ -137,16 +218,23 @@ public final class CraftModelPlugin extends Plugin {
         return out.toString();
     }
 
-    private void emit(JSObject event) {
-        String id = event.getString("id");
-        if (id == null || !connections.containsKey(id)) return;
-        main.post(() -> notifyListeners(EVENT, event));
+    /** A terminal event still reaches the page after the worker removes the stream; cancel suppresses it. */
+    private void emit(Stream stream, JSObject event) {
+        if (!isActive(stream)) return;
+        dispatcher.dispatch(() -> {
+            if (stream.cancelled.get()) return;
+            eventSink.emit(event);
+        });
     }
 
     @Override
     protected void handleOnDestroy() {
-        for (HttpURLConnection connection : connections.values()) connection.disconnect();
-        connections.clear();
+        for (Stream stream : streams.values()) {
+            stream.cancelled.set(true);
+            HttpURLConnection connection = stream.connection;
+            if (connection != null) connection.disconnect();
+        }
+        streams.clear();
         executor.shutdownNow();
         main.removeCallbacksAndMessages(null);
         super.handleOnDestroy();

@@ -49,6 +49,12 @@ export interface RequestControl {
   onDelta?: (text: string) => void
   /** Reasoning text accumulated so far in this round; nothing arrives when the model sends none. */
   onReasoning?: (text: string) => void
+  /** A new transport attempt starts (first try or retry); resets live estimation for this round. */
+  onAttemptStart?: () => void
+  /** First actual output fragment from the model stream; not fired for role-only metadata. */
+  onFirstOutput?: () => void
+  /** Estimated tokens from one streamed fragment, for live rate display only. */
+  onOutput?: (estimatedTokens: number) => void
   /** Stable id of this conversation, sent to gateways that route or cache by session header. */
   sessionId?: string
 }
@@ -77,6 +83,7 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
   checkEndpoint(config)
   resetUsage(usage)
   if (control.aborted()) throw new Error(STOP_MESSAGE)
+  control.onAttemptStart?.()
   const provider = providerFor(config)
   let response
   try {
@@ -114,6 +121,8 @@ export async function requestAssistant(config: AgentConfig, messages: ModelMessa
       onContent: control.onDelta,
       onReasoning: control.onReasoning,
       onUsage: (reported) => recordUsage(usage, reported),
+      onFirstOutput: control.onFirstOutput,
+      onOutput: control.onOutput,
     })
     for (;;) {
       const { done, value } = await reader.read()

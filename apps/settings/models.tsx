@@ -11,41 +11,52 @@ import {
   zh,
 } from './data'
 import { MAX_SUBAGENT_CONCURRENCY, MIN_SUBAGENT_CONCURRENCY, MODEL_PURPOSES, effortsForRoute, findModel } from './model-config'
-import type { ModelDraft } from './model-config'
+import type { ModelDraft, ModelSaveState } from './model-config'
 import { CheckIcon, Chevron, Notice, ProviderMark, PurposeIcon, SettingsNav, StatusPill, providerById } from './ui'
+
+function AutoSaveStatus({ save, onRetry }: { save: ModelSaveState; onRetry: () => void }) {
+  if (save.status === 'error') {
+    return <div className="set-autosave error" role="alert" data-testid="model-error">
+      <span>{save.error}</span>
+      <button type="button" className="set-autosave-retry" data-testid="model-retry" onClick={onRetry}>{LABELS.retry}</button>
+    </div>
+  }
+  return <div className="set-autosave" role="status" aria-live="polite" data-testid="model-autosave">
+    {save.status === 'saved' && <CheckIcon />}
+    <span>{save.status === 'pending' ? LABELS.saving : save.status === 'saved' ? LABELS.saved : LABELS.autoSave}</span>
+  </div>
+}
 
 interface ModelsPageProps {
   catalog: ModelProvider[]
   data: SettingsData
   draft: ModelDraft
-  dirty: boolean
-  justSaved: boolean
-  error: string
+  save: ModelSaveState
   catalogFallback: boolean
   settingsFallback: boolean
   onBack: () => void
   onOpenPurpose: (purpose: ModelPurpose) => void
   onOpenLogin: (provider: ProviderId) => void
   onThreshold: (text: string) => void
+  onThresholdBlur: () => void
   onSubagentConcurrency: (value: number) => void
-  onSave: () => void
+  onRetry: () => void
 }
 
 export function ModelsPage({
   catalog,
   data,
   draft,
-  dirty,
-  justSaved,
-  error,
+  save,
   catalogFallback,
   settingsFallback,
   onBack,
   onOpenPurpose,
   onOpenLogin,
   onThreshold,
+  onThresholdBlur,
   onSubagentConcurrency,
-  onSave,
+  onRetry,
 }: ModelsPageProps) {
   const chatFound = findModel(catalog, draft.routes.chat)
   const threshold = parseThreshold(draft.threshold)
@@ -59,6 +70,7 @@ export function ModelsPage({
     <div className="set-scroll" key="model">
       {catalogFallback && <Notice tone="warning">{LABELS.catalogFallback}</Notice>}
       {settingsFallback && <Notice tone="warning">{LABELS.settingsFallback}</Notice>}
+      <AutoSaveStatus save={save} onRetry={onRetry} />
       <section className="set-group">
         <p className="set-group-title">{LABELS.purposes}</p>
         <div className="set-purpose-list">
@@ -127,6 +139,7 @@ export function ModelsPage({
                 data-testid="compaction-input"
                 value={draft.threshold}
                 onChange={(event) => onThreshold(event.target.value)}
+                onBlur={onThresholdBlur}
               />
               <span>%</span>
             </label>
@@ -167,25 +180,6 @@ export function ModelsPage({
         </div>
       </section>
     </div>
-    <div className="set-savebar">
-      <div className="set-savebar-copy" aria-live="polite">
-        {error
-          ? <span className="set-savebar-status error" role="alert" data-testid="model-error"><span>{error}</span></span>
-          : threshold.error
-            ? <span className="set-savebar-status error" role="alert"><span>{LABELS.compactionInvalid}</span></span>
-            : <span className={`set-savebar-status${dirty ? ' dirty' : ''}`} data-testid="model-dirty">
-                {!dirty && <CheckIcon />}
-                <span>{dirty ? LABELS.unsaved : justSaved ? LABELS.saved : LABELS.savedState}</span>
-              </span>}
-      </div>
-      <button
-        type="button"
-        className="set-save set-save-inline"
-        data-testid="model-save"
-        disabled={!dirty || threshold.error}
-        onClick={onSave}
-      >{dirty ? LABELS.saveChanges : LABELS.saved}</button>
-    </div>
   </div>
 }
 
@@ -194,11 +188,13 @@ interface PurposePickerPageProps {
   apiKeys: SettingsData['apiKeys']
   purpose: ModelPurpose
   current: ModelRoute
+  save: ModelSaveState
   catalogFallback: boolean
   onBack: () => void
   onSelect: (route: ModelRoute) => void
   onEffort: (effort: ReasoningEffort) => void
   onLogin: (provider: ProviderId) => void
+  onRetry: () => void
 }
 
 export function PurposePickerPage({
@@ -206,11 +202,13 @@ export function PurposePickerPage({
   apiKeys,
   purpose,
   current,
+  save,
   catalogFallback,
   onBack,
   onSelect,
   onEffort,
   onLogin,
+  onRetry,
 }: PurposePickerPageProps) {
   const currentFound = findModel(catalog, current)
   const efforts = currentFound ? effortsForRoute(catalog, current) : []
@@ -222,6 +220,7 @@ export function PurposePickerPage({
     <div className="set-scroll" key={`purpose-${purpose}`}>
       {catalogFallback && <Notice tone="warning">{LABELS.catalogFallback}</Notice>}
       <p className="set-page-hint">{purposeHint(purpose)}</p>
+      <AutoSaveStatus save={save} onRetry={onRetry} />
       {currentFound && <section className="set-card set-effort-panel" data-testid="effort-panel">
         <div className="set-effort-panel-head">
           <strong>{LABELS.effort}</strong>

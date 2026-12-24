@@ -1,17 +1,19 @@
 import { AgentRuntime } from '../agent/AgentRuntime'
-import type { AgentEvent, AgentHooks, ConfirmationKind, AppLayer, WorkAction, WorkSessionResult } from '../agent/contracts'
-import { COMPACTION_DIVIDER_TEXT, stampMessage } from '../agent/context'
-import type { ModelMessage } from '../agent/context'
+import type { AgentEvent, AgentHooks, WorkSessionResult } from '../agent/contracts'
+import { COMPACTION_DIVIDER_TEXT, stampMessage, type ModelMessage } from '../agent/context'
 import { memoryForModels } from '../agent/memory'
 import { assistantContextStore, appContextStore } from '../agent/contextStore'
 import type { ModelContextStore } from '../agent/contextStore'
 import { appStore, generalStore } from '../platform/native'
 import type { ChatMessage, AppInfo, AppWorkState, TaskUsageRecord, TokenUsage, TodoItem, WorkStep } from '../shared/types'
+import type { DevelopmentModel } from '../shared/development'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, writeTodo } from '../agent/plan'
 import { beginTodoItems, settleTodoItems } from '../agent/planState'
 import type { Confirmation } from './confirmations'
 import { StreamPacer } from './streamPacer'
-import { sanitizeOutputRate } from '../shared/outputRate'
+import { ActivityStatus } from './activityStatus'
+import type { ConversationOwner } from './conversationOwner'
+import { taskUsageRecord } from './taskUsage'
 
 export const GENERAL_KEY = GENERAL_PLAN_KEY
 export const NEW_APP_KEY = NEW_APP_PLAN_KEY
@@ -21,28 +23,8 @@ const STEP_LIMIT = 400
 /** Usage records retained per App work session (newest last). */
 const TASK_RECORD_LIMIT = 30
 
-/** What a conversation needs from the registry that owns it. */
-export interface ConversationOwner {
-  changed(): void
-  lastReplyReady: boolean
-  general(): Conversation
-  bound(conversation: Conversation, app: AppInfo): void
-  appsChanged(): Promise<void>
-  work(action: WorkAction, brief: string | undefined, app: AppInfo | undefined): Promise<WorkSessionResult>
-  manageApp(app: AppInfo, layer: AppLayer): Promise<void>
-  workFinished(app: AppInfo): void
-  assertAppIdle(app: AppInfo): void
-  requestConfirmation(source: Conversation, action: string, kind: ConfirmationKind): Promise<boolean>
-  resolveCurrentConfirmation(approved: boolean): void
-  cancelConfirmations(source: Conversation): void
-  isWaitingForConfirmation(source: Conversation): boolean
-}
-
-/**
- * One conversation with its agent: the general chat, an App not created yet, or an App.
- * State lives here rather than in the app component, so an agent keeps working and
- * recording into its own conversation while the user is elsewhere in the app.
- */
+/** One conversation with its agent (general chat, unbound App, or App); state lives here so an
+ *  agent keeps working and recording while the user is elsewhere in the app. */
 export class Conversation {
   /** Changes with every update; the value React subscribes to. */
   revision = 0
@@ -50,7 +32,8 @@ export class Conversation {
   messages: ChatMessage[] = []
   hasOlder = false
   loadingOlder = false
-  status = ''
+  private readonly activity = new ActivityStatus()
+  private explicitStatus = ''
   /** The persistent shared task plan; never appended to model context or memory. */
   todos: TodoItem[] = []
   /** The assistant reply streaming in right now; shown live, persisted only once it is complete. */
@@ -65,8 +48,11 @@ export class Conversation {
   lastReport = ''
   /** Completed App task usage records, oldest first, durable across restarts. */
   taskRecords: TaskUsageRecord[] = []
-  /** Live usage of the running App task, updated after each model round/tool fee. */
+  /** Live usage of the running App task, updated as rounds report and streams produce tokens. */
   liveTaskUsage: TokenUsage | undefined
+  /** Actual run/subagent models started in this run; sanitized catalog metadata, never keys. */
+  runModel: DevelopmentModel | undefined
+  runSubagentModel: DevelopmentModel | undefined
   busy = false
   /** The assistant chat's visible confirmation card; owned by the confirmation queue. */
   confirmation: Confirmation | undefined
@@ -87,24 +73,30 @@ export class Conversation {
   private discarded = false
   private replyStartedAt: number | undefined
   private readonly hooks: AgentHooks = {
-    onStatus: (text) => {
-      this.status = text
+    onActivity: (event) => {
+      this.activity.apply(event)
+      this.emit()
+    },
+    onRunModel: (model, role) => {
+      if (this.isGeneral) return
+      if (role === 'subagent') this.runSubagentModel = model
+      else this.runModel = model
       this.emit()
     },
     onDelta: (text) => this.stream(() => { this.liveText = text }),
-    onReasoning: (text) => {
-      if (!this.isGeneral) this.stream(() => { this.liveReasoning = text })
+    onReasoning: (text, subagent) => {
+      if (!this.isGeneral && !subagent) this.liveReasoning = text
     },
-  onUsage: (usage) => {
-    if (this.isGeneral) return
-    this.liveTaskUsage = usage
-    this.emit()
-  },
+    onUsage: (usage) => {
+      if (this.isGeneral) return
+      this.liveTaskUsage = usage
+      this.emit()
+    },
     onStep: (step) => {
       if (this.isGeneral) return
-      // A round takes the reasoning streamed while it ran; a remark takes over from the text
-      // streamed before it, so the page shows it once.
-      const entry = step.kind === 'round' && step.doneAt ? { ...step, reasoning: this.liveReasoning } : step
+      // A round takes the reasoning it streamed; a remark replaces the live text once written.
+      if (step.kind === 'round' && !step.doneAt && !step.subagent) this.liveReasoning = ''
+      const entry = step.kind === 'round' && step.doneAt && !step.subagent ? { ...step, reasoning: this.liveReasoning } : step
       if (entry.kind === 'note') {
         this.liveText = ''
         this.liveReasoning = ''
@@ -162,6 +154,11 @@ export class Conversation {
   ) {
     this.app = app
     this.contextStore = app ? appContextStore(app.id) : unboundKey === GENERAL_KEY ? assistantContextStore : undefined
+  }
+
+  /** Current activity: owner-scoped status/retry when a run is active, else an explicit host status. */
+  get status(): string {
+    return this.activity.text || this.explicitStatus
   }
 
   get key(): string {
@@ -271,6 +268,10 @@ export class Conversation {
     this.stopRequested = false
     this.startedAt = Date.now()
     this.liveTaskUsage = undefined
+    this.runModel = undefined
+    this.runSubagentModel = undefined
+    this.activity.clear()
+    this.explicitStatus = ''
     this.emit()
     try {
       // The history is read before anything is appended, so a message sent the moment the
@@ -300,7 +301,10 @@ export class Conversation {
       this.visibleStream.reset()
       this.liveText = ''
       this.liveReasoning = ''
-      this.status = ''
+      this.runModel = undefined
+      this.runSubagentModel = undefined
+      this.activity.clear()
+      this.explicitStatus = ''
       const settled = settleTodoItems(this.todos)
       if (settled !== this.todos) {
         this.todos = settled
@@ -317,24 +321,7 @@ export class Conversation {
         }
         const usage = this.liveTaskUsage
         if (usage && ((usage.input ?? 0) > 0 || (usage.output ?? 0) > 0 || (usage.requests ?? 0) > 0 || (usage.webRequests ?? 0) > 0)) {
-          const outputRate = sanitizeOutputRate(usage.outputRate)
-          const record: TaskUsageRecord = {
-            id: crypto.randomUUID(),
-            startedAt: this.startedAt,
-            finishedAt: Date.now(),
-            input: usage.input,
-            output: usage.output,
-            cache: usage.cache,
-            requests: usage.requests ?? 0,
-            webRequests: usage.webRequests ?? 0,
-            ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
-            ...(usage.currency ? { currency: usage.currency } : {}),
-            ...(usage.costs ? { costs: { ...usage.costs } } : {}),
-            ...(usage.costUnavailable ? { costUnavailable: true } : {}),
-            ...(outputRate !== undefined ? { outputRate } : {}),
-            failed: failed || undefined,
-          }
-          this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), record]
+          this.taskRecords = [...this.taskRecords.slice(-(TASK_RECORD_LIMIT - 1)), taskUsageRecord(usage, this.startedAt, Date.now(), failed)]
         }
         this.liveTaskUsage = undefined
       }
@@ -369,7 +356,7 @@ export class Conversation {
 
   /** A status shown while this conversation is the assistant's, or relayed from a work session. */
   showStatus(text: string): void {
-    this.status = text
+    this.explicitStatus = text
     this.emit()
   }
 

@@ -83,7 +83,7 @@ function makeSpies(): SpyState {
 
 function makeHooks(spies: SpyState): AgentHooks {
   return {
-    onStatus: () => {},
+    onActivity: () => {},
     onEvent: async () => 0,
     onAppsChanged: async () => {},
     onAppSelected: () => {},

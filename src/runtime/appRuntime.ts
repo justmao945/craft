@@ -5,7 +5,7 @@ import type { DevelopmentSnapshot } from '../shared/development'
 import { fetchModelBalance, type ModelBalance } from '../shared/modelBalance'
 import { fetchModelUsage, parseModelUsage, type ModelUsage } from '../shared/modelUsage'
 import { providerInfo, providerList } from '../shared/providers'
-import type { ModelDefinition, ModelPurpose, ModelRoute, ProviderId } from '../shared/providers'
+import type { ModelDefinition, ModelPurpose, ModelRoute, ProviderId, WebBackend } from '../shared/providers'
 import type { ScheduleTask } from '../shared/schedules'
 import type { BuiltInChatWallpaper, ChatWallpaper } from '../shared/wallpapers'
 
@@ -13,7 +13,7 @@ interface ModelProvider {
   id: ProviderId
   name: string
   models: ModelDefinition[]
-  capabilities: { web: 'deepseek' | 'public'; speech: boolean; balance: boolean; usage: boolean }
+  capabilities: { web: WebBackend; speech: boolean; balance: boolean; usage: boolean }
 }
 
 interface ModelSettings {

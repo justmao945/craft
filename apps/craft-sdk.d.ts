@@ -90,8 +90,8 @@ declare module '@craft/sdk' {
     name: string
     models: ModelDefinition[]
     capabilities: {
-      /** `deepseek`: provider search/fetch APIs; `public`: keyless public search and local reader. */
-      web: 'deepseek' | 'public'
+      /** `deepseek`: DeepSeek search/fetch; `kimi`: Kimi Code search/fetch; `public`: keyless public search and local reader. */
+      web: 'deepseek' | 'kimi' | 'public'
       speech: boolean
       balance: boolean
       /** Account usage limits: OpenCode Go meters or Kimi Code plan quota. */
@@ -147,6 +147,14 @@ declare module '@craft/sdk' {
     svg: string
     background: string
   }
+  /** Catalog-resolved model identity; never contains API keys or stored endpoints. */
+  export interface DevelopmentModel {
+    provider: ProviderId
+    providerName: string
+    model: string
+    modelName: string
+    contextWindow: number
+  }
   export interface DevelopmentTaskUsage {
     id?: string
     startedAt: number
@@ -166,10 +174,15 @@ declare module '@craft/sdk' {
     costs?: Partial<Record<CostCurrency, number>>
     /** Some rounds had no official per-token price (subscription plans). */
     costUnavailable?: boolean
+    /** Real prompt tokens of the latest parent development round: the live context size. */
+    context?: number
     /** Model output speed in tokens/second: provider completion tokens divided by cumulative time
      *  from each round's first output fragment (content/reasoning/tool-call) to its stream end.
      *  Tool, build and confirmation waits are excluded; absent when not measurable. */
     outputRate?: number
+    /** Live approximate streaming speed while tokens arrive; absent once real usage calibrates it.
+     *  Never present on finished task history records. */
+    liveOutputRate?: number
   }
   export interface DevelopmentProject {
     id: string
@@ -182,6 +195,10 @@ declare module '@craft/sdk' {
     /** When the current run was requested, in epoch milliseconds. */
     startedAt: number
     latestAction: string
+    /** Actual run model while running; currently saved development route while idle. */
+    developmentModel?: DevelopmentModel
+    /** Actual subagent config used in this run; saved subagent route when none started or idle. */
+    subagentModel?: DevelopmentModel
     todos: DevelopmentTodo[]
     /** Running task's usage (zeroed until its first round reports), or the latest finished task's usage when idle. */
     taskUsage?: DevelopmentTaskUsage

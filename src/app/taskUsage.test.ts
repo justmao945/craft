@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { taskUsageOf, taskUsageView } from './taskUsage.ts'
+import { taskUsageOf, taskUsageRecord, taskUsageView } from './taskUsage.ts'
 
 const done = {
   id: 'done',
@@ -122,7 +122,40 @@ describe('development task usage', () => {
     assert.equal(usage.taskUsage?.costUnavailable, true)
   })
 
-  it('returns nothing without a live conversation', () => {
-    assert.deepEqual(taskUsageOf(undefined), {})
+  it('shows live estimates and real context only on the running task, never on history', () => {
+    const usage = taskUsageOf({
+      startedAt: 10,
+      busy: true,
+      liveTaskUsage: {
+        input: 50, output: 10, cache: 25, requests: 1, cost: 0.02,
+        context: 12_345, outputRate: 80, liveOutputRate: 42.5,
+      },
+      taskRecords: [{ ...done, context: 9_000 }],
+    })
+    assert.equal(usage.taskUsage?.context, 12_345)
+    assert.equal(usage.taskUsage?.outputRate, 80)
+    assert.equal(usage.taskUsage?.liveOutputRate, 42.5)
+    assert.equal(usage.taskHistory?.[0].context, 9_000)
+    assert.equal('liveOutputRate' in (usage.taskHistory?.[0] ?? {}), false)
+  })
+
+  it('drops invalid context and live estimates and keeps only real values in finished records', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -3]) {
+      const view = taskUsageView({ startedAt: 1, input: 1, output: 1, cache: 0, context: bad, liveOutputRate: bad })
+      assert.equal('context' in view, false)
+      assert.equal('liveOutputRate' in view, false)
+    }
+    const record = taskUsageRecord({
+      input: 100, output: 20, cache: 50, requests: 2, context: 12_345,
+      outputRate: 80, liveOutputRate: 42.5, cost: 0.1,
+    }, 1000, 5000, false)
+    assert.equal(record.context, 12_345)
+    assert.equal(record.outputRate, 80)
+    assert.equal('liveOutputRate' in record, false)
+    assert.equal(record.failed, undefined)
+    const failed = taskUsageRecord({ input: 10, output: 5, cache: 0, requests: 1 }, 1, 2, true)
+    assert.equal(failed.failed, true)
+    assert.equal('outputRate' in failed, false)
+    assert.equal('context' in failed, false)
   })
 })

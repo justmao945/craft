@@ -1,10 +1,25 @@
 import type { ChatMessage, AppInfo, TodoItem, TokenUsage, WorkStep } from '../shared/types'
+import type { DevelopmentModel } from '../shared/development'
 import type { ModelMessage } from './context'
 
 /** Status-literal contract shared by the runtime and the chat presentation. */
 export const AGENT_ROUND_STATUS_PREFIX = 'Agent round '
+export const AGENT_GENERATING_STATUS_SUFFIX = ': generating'
 export const SUBAGENT_STATUS_PREFIX = 'Subagent: '
 export const NETWORK_RETRY_STATUS_PREFIX = 'Network retry '
+
+/** The runtime's truthful phase string for one model round. */
+export function agentRoundStatus(round: number, phase: 'reasoning' | 'generating'): string {
+  return `${AGENT_ROUND_STATUS_PREFIX}${round}: ${phase}`
+}
+
+/** Owner-scoped activity so parent and parallel subagent runtimes cannot overwrite each other's
+ *  status; a retry stays visible until its own token ends or its owner ends. */
+export type AgentActivity =
+  | { owner: string; subagent: boolean; kind: 'status'; text: string }
+  | { owner: string; subagent: boolean; kind: 'retry'; retryId: string; text: string }
+  | { owner: string; subagent: boolean; kind: 'retryEnd'; retryId: string }
+  | { owner: string; subagent: boolean; kind: 'end' }
 
 export interface AgentEvent {
   id: string
@@ -34,7 +49,9 @@ export interface WorkSessionResult {
 }
 
 export interface AgentHooks {
-  onStatus: (text: string) => void
+  onActivity: (activity: AgentActivity) => void
+  /** Actual catalog-resolved model a run or subagent started with; never includes credentials. */
+  onRunModel?: (model: DevelopmentModel, role: 'development' | 'subagent') => void
   /** A compaction archived this many earlier model messages; the chat shows a divider for it. */
   onCompacted?: (archivedMessages: number) => void
   /** Assistant text accumulated so far while the response streams in; not persisted. */

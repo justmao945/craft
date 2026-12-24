@@ -128,6 +128,7 @@ const zh = {
   'confirm.ok.project': '确认删除',
   'confirm.cancel': '取消',
   'status.working': '正在思考…',
+  'status.generating': '正在生成…',
   'chat.stop': '停止',
   'chat.latest': '回到底部',
   'chat.replyDuration': '{seconds} 秒',
@@ -151,7 +152,7 @@ const zh = {
   'status.device': '正在读取设备信息…',
   'status.todo': '正在更新任务计划…',
   'status.awaitingConfirm': '等待确认发布',
-  'status.retrying': '网络中断，正在重试（{attempt}/{total}）…',
+  'status.retrying': '连接中断，正在重连（{attempt}/{total}）…',
 }
 
 export type MessageKey = keyof typeof zh
@@ -269,6 +270,7 @@ const en: Record<MessageKey, string> = {
   'confirm.ok.project': 'Delete',
   'confirm.cancel': 'Cancel',
   'status.working': 'Thinking…',
+  'status.generating': 'Generating…',
   'chat.stop': 'Stop',
   'chat.latest': 'Jump to latest',
   'chat.replyDuration': '{seconds}s',
@@ -292,7 +294,7 @@ const en: Record<MessageKey, string> = {
   'status.device': 'Checking the device…',
   'status.todo': 'Updating the plan…',
   'status.awaitingConfirm': 'Waiting for you to confirm',
-  'status.retrying': 'Connection lost, retrying ({attempt}/{total})…',
+  'status.retrying': 'Connection lost, reconnecting ({attempt}/{total})…',
 }
 
 const dictionaries: Record<Language, Record<MessageKey, string>> = { zh, en }

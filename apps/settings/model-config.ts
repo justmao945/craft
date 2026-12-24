@@ -30,11 +30,9 @@ export interface ModelDraft {
   subagentConcurrency: number
 }
 
-export interface ModelBaseline {
-  routes: Record<ModelPurpose, ModelRoute>
-  compactionPercent: number
-  subagentConcurrency: number
-}
+export type ModelSaveState =
+  | { status: 'idle' | 'pending' | 'saved' }
+  | { status: 'error'; error: string }
 
 const deepseekFallback: ModelDefinition = {
   id: 'deepseek-flash',
@@ -84,7 +82,7 @@ export const FALLBACK_CATALOG: ModelProvider[] = [
         defaultEffort: 'high',
       },
     ],
-    capabilities: { web: 'public', speech: false, balance: false, usage: true },
+    capabilities: { web: 'kimi', speech: false, balance: false, usage: true },
   },
 ]
 
@@ -188,7 +186,7 @@ export function normalizeCatalog(input: unknown): ModelProvider[] | null {
       name: raw.name,
       models,
       capabilities: {
-        web: caps.web === 'deepseek' ? 'deepseek' : 'public',
+        web: caps.web === 'deepseek' || caps.web === 'kimi' ? caps.web : 'public',
         speech: caps.speech === true,
         balance: caps.balance === true,
         usage: caps.usage === true,
@@ -212,14 +210,6 @@ export function draftFromData(data: SettingsData): ModelDraft {
   return {
     routes: cloneRoutes(data.routes),
     threshold: String(data.compactionPercent),
-    subagentConcurrency: normalizeSubagentConcurrency(data.subagentConcurrency),
-  }
-}
-
-export function baselineFromData(data: SettingsData): ModelBaseline {
-  return {
-    routes: cloneRoutes(data.routes),
-    compactionPercent: data.compactionPercent,
     subagentConcurrency: normalizeSubagentConcurrency(data.subagentConcurrency),
   }
 }

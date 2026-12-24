@@ -419,7 +419,6 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.set-key-feedback { display: flex; align-items: center; gap: 6px; color: var(--set-blue); font-size: 12px; font-weight: 600; }
 .set-key-save { margin-top: 2px; height: 48px; }
 .set-security-note {
   display: flex;

@@ -2,137 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { development } from '@craft/sdk'
 import type { DevelopmentProject, DevelopmentSnapshot } from '@craft/sdk'
+import { LABELS, ZH } from './labels'
+import {
+  contextView, formatTaskTime, formatTokens, formatUsageCost,
+  modelLabel, progressOf, speedView, stateClass, stateLabel, stripEllipsis, toneOf, workingTime,
+} from './metrics'
 import './base.css'
 import './styles.css'
 
-const ZH = navigator.language.toLowerCase().startsWith('zh')
 const PAGE_SIZE = 5
-
-const LABELS = {
-  title: ZH ? '开发' : 'Development',
-  overview: ZH ? '开发总览' : 'Overview',
-  active: ZH ? '进行中' : 'Active',
-  completed: ZH ? '已完成' : 'Completed',
-  queued: ZH ? '排队中' : 'Queued',
-  idle: ZH ? '已暂停' : 'Paused',
-  running: ZH ? '进行中' : 'Running',
-  allDone: ZH ? '全部已完成' : 'All caught up',
-  todo: 'Todo',
-  noTodos: ZH ? '等待任务计划' : 'Waiting for a task plan',
-  noTodosDone: ZH ? '没有任务计划记录' : 'No task plan recorded',
-  empty: ZH ? '还没有开发任务' : 'No development tasks yet',
-  emptyHint: ZH ? '让开物创建一个应用，Todo 和最新进度会显示在这里。' : 'Ask Kaiwu Craft to build an App; its todos and latest progress will appear here.',
-  unavailable: ZH ? '暂时无法读取开发状态' : 'Development status is temporarily unavailable',
-  thinking: ZH ? '正在思考…' : 'Thinking…',
-  taskRecords: ZH ? '任务记录' : 'Task history',
-  metrics: ZH ? '任务指标' : 'Task metrics',
-  workingTime: ZH ? '工作时间' : 'Working time',
-  speed: ZH ? '速度' : 'Speed',
-  cacheShort: ZH ? '缓存' : 'Cache',
-  cacheHit: ZH ? '缓存命中' : 'Cache hit',
-  requests: ZH ? '请求' : 'Requests',
-  tokens: 'Tokens',
-  cost: ZH ? '花费' : 'Cost',
-  costNote: ZH ? '按模型官方标价估算；订阅或未公布价格标记为不可用' : 'Estimated with official model list prices; subscription or unlisted prices are marked unavailable',
-  pagination: ZH ? '任务记录分页' : 'Task history pages',
-  prevPage: ZH ? '上一页' : 'Previous',
-  nextPage: ZH ? '下一页' : 'Next',
-  pageOf: (page: number, count: number) => ZH ? `第 ${page} / ${count} 页` : `Page ${page} of ${count}`,
-}
-
-function stateLabel(project: DevelopmentProject): string {
-  if (project.completed) return LABELS.completed
-  if (project.state === 'running') return LABELS.running
-  if (project.state === 'queued') return project.queued ? `${LABELS.queued} · ${project.queued}` : LABELS.queued
-  return LABELS.idle
-}
-
-function stateClass(project: DevelopmentProject): string {
-  return project.completed ? 'completed' : project.state
-}
-
-function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  const hours = Math.floor(seconds / 3600)
-  const minutes = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')
-  const rest = String(seconds % 60).padStart(2, '0')
-  return hours > 0 ? `${hours}:${minutes}:${rest}` : `${minutes}:${rest}`
-}
-
-function formatMoney(cost: number, currency?: 'CNY' | 'USD'): string {
-  const symbol = currency === 'USD' ? '$' : '¥'
-  if (!Number.isFinite(cost) || cost <= 0) return `${symbol}0`
-  if (cost >= 1) return `${symbol}${(Math.round(cost * 100) / 100).toFixed(2)}`
-  if (cost >= 0.01) return `${symbol}${(Math.round(cost * 1000) / 1000).toFixed(3)}`
-  return `${symbol}${(Math.round(cost * 10000) / 10000).toFixed(4)}`
-}
-
-type CostView = {
-  cost?: number
-  currency?: 'CNY' | 'USD'
-  costs?: Partial<Record<'CNY' | 'USD', number>>
-  costUnavailable?: boolean
-}
-
-/** Renders per-currency totals without ever adding CNY and USD; unpriced usage is marked. */
-function formatUsageCost(usage: CostView | undefined): string {
-  if (!usage) return '—'
-  const parts: string[] = []
-  const costs = usage.costs
-  if (costs) {
-    for (const currency of ['CNY', 'USD'] as const) {
-      const amount = costs[currency]
-      if (typeof amount === 'number' && Number.isFinite(amount)) parts.push(formatMoney(amount, currency))
-    }
-  }
-  if (!parts.length && usage.cost !== undefined) parts.push(formatMoney(usage.cost, usage.currency))
-  if (usage.costUnavailable) parts.push(ZH ? '不可用（订阅/未公布价格）' : 'unavailable (subscription/unlisted)')
-  return parts.length ? parts.join(' · ') : '—'
-}
-
-function formatTokens(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}M`
-  if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1)}k`
-  return String(Math.round(count))
-}
-
-function formatRate(rate: number | undefined): string {
-  if (rate === undefined || !Number.isFinite(rate) || rate < 0) return '—'
-  const value = rate >= 1000
-    ? `${(rate / 1000).toFixed(1)}k`
-    : rate >= 100
-      ? String(Math.round(rate))
-      : rate.toFixed(1)
-  return `${value} tok/s`
-}
-
-function workingTime(project: DevelopmentProject, now: number): string {
-  const usage = project.taskUsage
-  if (!project.completed && project.state === 'running') {
-    const startedAt = project.startedAt || usage?.startedAt || 0
-    return startedAt > 0 ? formatElapsed(now - startedAt) : '—'
-  }
-  if (usage?.finishedAt !== undefined && usage.startedAt > 0) {
-    return formatElapsed(usage.finishedAt - usage.startedAt)
-  }
-  return '—'
-}
-
-function formatTaskTime(time: number): string {
-  return new Date(time).toLocaleString(ZH ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-function progressOf(todos: DevelopmentProject['todos']): { total: number; done: number; percent: number } {
-  const total = todos.length
-  const done = todos.filter((item) => item.status === 'completed').length
-  return { total, done, percent: total > 0 ? Math.round(done / total * 100) : 0 }
-}
-
-function toneOf(id: string): number {
-  let hash = 0
-  for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) | 0
-  return Math.abs(hash) % 5
-}
 
 function BackIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
@@ -230,9 +108,10 @@ function TaskRow({ project, onOpen }: { project: DevelopmentProject; onOpen: () 
 function ProjectDetail({ project, now }: { project: DevelopmentProject; now: number }) {
   const [page, setPage] = useState(1)
   const { total, done, percent } = progressOf(project.todos)
+  const running = !project.completed && project.state === 'running'
   const action = project.completed
     ? ''
-    : project.latestAction || (project.state === 'running' ? LABELS.thinking : '')
+    : project.latestAction || (running ? LABELS.thinking : '')
   const history = (project.taskHistory ?? []).filter((record) => record.finishedAt !== undefined)
   const pageCount = Math.max(1, Math.ceil(history.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -241,13 +120,15 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
     if (page !== currentPage) setPage(currentPage)
   }, [page, currentPage])
   const usage = project.taskUsage
+  const speed = speedView(project)
+  const context = contextView(project)
   const metrics = [
-    { label: LABELS.workingTime, value: workingTime(project, now) },
-    { label: LABELS.speed, value: formatRate(usage?.outputRate) },
+    { label: LABELS.workingTime, value: workingTime(project, now), testid: 'development-working-time' },
+    { label: speed.label, value: speed.value, testid: 'development-speed', estimated: speed.estimated },
     { label: LABELS.cacheHit, value: usage ? `${Math.round(usage.cacheRate)}%` : '—' },
     { label: LABELS.requests, value: usage ? String(usage.requests) : '—' },
     { label: LABELS.tokens, value: usage ? `${formatTokens(usage.input)} / ${formatTokens(usage.output)}` : '—' },
-    { label: LABELS.cost, value: usage ? formatUsageCost(usage as unknown as CostView) : '—' },
+    { label: LABELS.cost, value: usage ? formatUsageCost(usage) : '—' },
   ]
   const cls = stateClass(project)
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
@@ -261,17 +142,37 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
           </div>
         </div>
       </div>
+      <div className="dev-hero-models" data-testid="development-models">
+        <div className="dev-model-row">
+          <span>{LABELS.developmentModel}</span>
+          <strong data-testid="development-model">{modelLabel(project.developmentModel)}</strong>
+        </div>
+        <div className="dev-model-row">
+          <span>{LABELS.subagentModel}</span>
+          <strong data-testid="development-subagent-model">{modelLabel(project.subagentModel)}</strong>
+        </div>
+      </div>
+      <div className={`dev-context${context.waiting ? ' waiting' : ''}`} data-testid="development-context">
+        <div className="dev-context-head">
+          <span>{LABELS.context}</span>
+          <b data-testid="development-context-value">{context.value}</b>
+        </div>
+        {context.percent !== undefined && <div className="dev-context-bar" aria-hidden="true">
+          <i style={{ width: `${Math.min(100, Math.max(0, context.percent))}%` }} />
+        </div>}
+      </div>
       {total > 0 && <div className="dev-hero-progress">
         <div className="dev-hero-progress-head"><span>{LABELS.todo}</span><b>{done}/{total}</b></div>
         <div className="dev-bar" aria-hidden="true"><i className={done === total ? 'complete' : ''} style={{ width: `${percent}%` }} /></div>
       </div>}
-      {action && <div className="dev-hero-activity">
-        <span className={`dev-action-text${project.state === 'running' ? ' running' : ''}`}>{action}</span>
+      {action && <div className={`dev-hero-activity${running ? ' active' : ''}`} data-testid="development-activity">
+        <span className={`dev-action-text${running ? ' running' : ''}`}>{running ? stripEllipsis(action) : action}</span>
+        {running && <span className="dev-action-dots" aria-hidden="true"><i /><i /><i /></span>}
       </div>}
       <dl className="dev-hero-stats" aria-label={LABELS.metrics}>
         {metrics.map((metric) => <div className="dev-hero-metric" key={metric.label}>
           <dt>{metric.label}</dt>
-          <dd>{metric.value}</dd>
+          <dd data-testid={metric.testid}>{metric.value}</dd>
         </div>)}
       </dl>
     </section>
@@ -302,7 +203,7 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         {visible.map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
           <div className="dev-record-head">
             <span className="dev-record-time"><time>{formatTaskTime(record.startedAt)}</time></span>
-            <strong>{formatUsageCost(record as unknown as CostView)}</strong>
+            <strong>{formatUsageCost(record)}</strong>
           </div>
           <div className="dev-record-grid">
             <span><em>{LABELS.cacheShort}</em><b>{Math.round(record.cacheRate)}%</b></span>
@@ -342,9 +243,11 @@ function DevelopmentApp() {
   const [selectedId, setSelectedId] = useState<string | undefined>(() => development.initialTaskId)
   const scrollRef = useRef<HTMLDivElement>(null)
   const listScroll = useRef(0)
+  const lastSnapshot = useRef<string | undefined>(undefined)
   const selected = selectedId ? snapshot.projects.find((project) => project.id === selectedId) : undefined
   const activeProjects = snapshot.projects.filter((project) => !project.completed)
   const completedProjects = snapshot.projects.filter((project) => project.completed)
+  const running = !!selected && !selected.completed && selected.state === 'running'
 
   useEffect(() => {
     let active = true
@@ -353,9 +256,12 @@ function DevelopmentApp() {
       try {
         const next = development.snapshot()
         if (!active) return
+        setFailed(false)
+        const key = JSON.stringify(next)
+        if (key === lastSnapshot.current) return
+        lastSnapshot.current = key
         setSnapshot(next)
         setNow(Date.now())
-        setFailed(false)
       } catch {
         if (active) setFailed(true)
       }
@@ -370,6 +276,15 @@ function DevelopmentApp() {
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
+
+  // The clock ticks locally once per second only while a running detail is visible; snapshots
+  // still refresh the rate as streamed usage arrives, without re-rendering on every frame.
+  useEffect(() => {
+    if (!running) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [selectedId, running])
 
   useEffect(() => {
     window.craftSystemBack = () => {

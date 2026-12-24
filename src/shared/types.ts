@@ -128,6 +128,8 @@ export interface TokenUsage {
   /** Model output speed in tokens/second: provider completion tokens over measured generation
    *  time accumulated across the turn's rounds (first output fragment to stream end). */
   outputRate?: number
+  /** Live approximate streaming rate for an in-progress round; cleared once real usage arrives. */
+  liveOutputRate?: number
 }
 
 export interface ChatMessage {
@@ -202,6 +204,8 @@ export interface TaskUsageRecord {
   costs?: Partial<Record<CostCurrency, number>>
   /** Some rounds had no official per-token price (subscription plans). */
   costUnavailable?: boolean
+  /** Latest real prompt tokens of the parent development round (live context size). */
+  context?: number
   /** Last valid model output speed in tokens/second measured for this task. */
   outputRate?: number
   failed?: boolean

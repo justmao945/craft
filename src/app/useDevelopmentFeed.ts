@@ -1,11 +1,17 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { appState, byDate, statusText } from './appPresentation'
-import { developmentFeed } from '../platform/native'
+import { appStore, developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
 import type { AppInfo } from '../shared/types'
-import type { DevelopmentProject } from '../shared/development'
+import type { DevelopmentModel, DevelopmentProject } from '../shared/development'
+import { developmentModelFromConfig } from '../shared/development'
 import type { Translator } from '../shared/i18n'
 import { taskUsageOf } from './taskUsage'
+
+interface SavedModels {
+  development?: DevelopmentModel
+  subagent?: DevelopmentModel
+}
 
 const active = (live: Conversation | undefined) => !!(live?.busy || live?.queued || live?.waitingForConfirmation)
 const openPlan = (live: Conversation | undefined) => !!live?.todos.some((item) => item.status !== 'completed')
@@ -30,12 +36,17 @@ function developmentProjects(apps: AppInfo[], conversations: Conversations): App
   })
 }
 
-function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) {
+function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator, models: SavedModels) {
   return {
     generatedAt: Date.now(),
     projects: developmentProjects(apps, conversations).map((app): DevelopmentProject => {
       const live = conversations.peek(app.id)
       const latestStep = live?.steps.at(-1)
+      // An active run keeps the config it actually started with even if settings change; idle
+      // projects show the currently saved routes. Neither ever comes from stored endpoints/keys.
+      const running = !!live?.busy
+      const developmentModel = running ? live?.runModel ?? models.development : models.development
+      const subagentModel = running ? live?.runSubagentModel ?? models.subagent : models.subagent
       return {
         id: app.id,
         name: app.name,
@@ -45,6 +56,8 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator) 
         queued: live?.queued ?? 0,
         startedAt: live?.startedAt ?? 0,
         latestAction: live ? statusText(live.status || latestStep?.name || '', t) : '',
+        ...(developmentModel ? { developmentModel } : {}),
+        ...(subagentModel ? { subagentModel } : {}),
         todos: live?.todos ?? [],
         ...taskUsageOf(live),
       }
@@ -60,15 +73,27 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
   enabled: boolean
   showError: (error: unknown) => void
 }) {
+  const savedModels = useRef<SavedModels>({})
+  const publishNow = useRef<(() => void) | undefined>(undefined)
+  const readModels = useCallback(async (): Promise<SavedModels> => {
+    const [development, subagent] = await Promise.all([
+      appStore.getAgentConfig('development').then(developmentModelFromConfig),
+      appStore.getAgentConfig('subagent').then(developmentModelFromConfig),
+    ])
+    return { development, subagent }
+  }, [])
+
   useEffect(() => {
     if (!enabled) return
     let timer: number | undefined
     let active = true
+    let modelRead = 0
     const publish = () => {
       timer = undefined
       if (!active) return
-      void developmentFeed.publish(snapshot(apps, conversations, t)).catch(showError)
+      void developmentFeed.publish(snapshot(apps, conversations, t, savedModels.current)).catch(showError)
     }
+    publishNow.current = publish
     const schedule = () => {
       if (!active) return
       if (document.visibilityState === 'hidden') {
@@ -82,16 +107,36 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
       }
       if (timer === undefined) timer = window.setTimeout(publish, 120)
     }
+    const refreshModels = () => {
+      const read = ++modelRead
+      void readModels().then((models) => {
+        if (!active || read !== modelRead) return
+        savedModels.current = models
+        schedule()
+      }).catch((error) => console.error('Could not read Development model settings', error))
+    }
+    const onSystemAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ action?: string }>).detail
+      if (detail?.action === 'settings:config') refreshModels()
+    }
+    window.addEventListener('craft:system-action', onSystemAction)
     const unsubscribe = conversations.subscribe(schedule)
     schedule()
+    refreshModels()
     return () => {
       active = false
+      publishNow.current = undefined
       unsubscribe()
+      window.removeEventListener('craft:system-action', onSystemAction)
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [apps, conversations, t, enabled, showError])
+  }, [apps, conversations, t, enabled, showError, readModels])
 
   return useCallback(async () => {
-    await Promise.all(developmentProjects(apps, conversations).map((app) => conversations.forApp(app).load()))
-  }, [apps, conversations])
+    await Promise.all([
+      ...developmentProjects(apps, conversations).map((app) => conversations.forApp(app).load()),
+      readModels().then((models) => { savedModels.current = models }),
+    ])
+    publishNow.current?.()
+  }, [apps, conversations, readModels])
 }

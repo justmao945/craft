@@ -115,4 +115,35 @@ describe('completion stream parsing', () => {
     instant.complete()
     assert.equal(instant.generationMs, undefined)
   })
+
+  it('reports first output and estimated deltas for live rate without counting role metadata', () => {
+    let now = 0
+    const firstOutputs: string[] = []
+    const estimates: number[] = []
+    const stream = new CompletionStream({
+      onFirstOutput: () => firstOutputs.push(now === 100 ? 'at-100' : String(now)),
+      onOutput: (tokens) => estimates.push(tokens),
+    }, () => now)
+    // Role-only metadata is not generation output.
+    stream.push(JSON.stringify({ choices: [{ delta: { role: 'assistant' } }] }))
+    assert.deepEqual(firstOutputs, [])
+    now = 100
+    stream.push(JSON.stringify({ choices: [{ delta: { reasoning_content: 'think' } }] }))
+    stream.push(JSON.stringify({ choices: [{ delta: { content: '你好' } }] }))
+    stream.push(JSON.stringify({
+      choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'work', arguments: '{"a":1}' } }] } }],
+    }))
+    // Repeated ids are not counted twice as fresh output text.
+    stream.push(JSON.stringify({
+      choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: null, arguments: '}' } }] } }],
+    }))
+    assert.deepEqual(firstOutputs, ['at-100'])
+    assert.equal(estimates.length, 4)
+    assert.ok(estimates.every((tokens) => tokens > 0))
+    assert.equal(stream.generationMs, undefined)
+    now = 500
+    stream.complete()
+    assert.equal(stream.generationMs, 400)
+    assert.equal(firstOutputs.length, 1)
+  })
 })
