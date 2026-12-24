@@ -83,6 +83,45 @@ describe('development task usage', () => {
     assert.equal(usage.taskHistory, undefined)
   })
 
+  it('keeps mixed currencies separate and marks unpriced subscription usage unavailable', () => {
+    const mixed = taskUsageView({
+      startedAt: 1,
+      finishedAt: 2,
+      input: 100,
+      output: 20,
+      cache: 10,
+      requests: 2,
+      costs: { CNY: 0.12, USD: 0.03 },
+    })
+    assert.equal(mixed.cost, undefined)
+    assert.equal(mixed.currency, undefined)
+    assert.deepEqual(mixed.costs, { CNY: 0.12, USD: 0.03 })
+
+    const unpriced = taskUsageView({
+      ...done,
+      cost: undefined,
+      costUnavailable: true,
+    })
+    assert.equal(unpriced.cost, undefined)
+    assert.equal(unpriced.costUnavailable, true)
+    const usage = taskUsageOf({
+      startedAt: 1,
+      busy: false,
+      taskRecords: [{
+        id: 'kimi',
+        startedAt: 1,
+        finishedAt: 2,
+        input: 100,
+        output: 20,
+        cache: 0,
+        requests: 1,
+        costUnavailable: true,
+      }],
+    })
+    assert.equal(usage.taskUsage?.cost, undefined)
+    assert.equal(usage.taskUsage?.costUnavailable, true)
+  })
+
   it('returns nothing without a live conversation', () => {
     assert.deepEqual(taskUsageOf(undefined), {})
   })

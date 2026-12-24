@@ -3,25 +3,22 @@ import { createRoot } from 'react-dom/client'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import type { DevelopmentSnapshot } from '../shared/development'
 import { fetchModelBalance, type ModelBalance } from '../shared/modelBalance'
-import { fetchModelUsage, type ModelUsage } from '../shared/modelUsage'
-import { providerList, type ProviderId, type ReasoningEffort } from '../shared/providers'
+import { fetchModelUsage, parseModelUsage, type ModelUsage } from '../shared/modelUsage'
+import { providerInfo, providerList } from '../shared/providers'
+import type { ModelDefinition, ModelPurpose, ModelRoute, ProviderId } from '../shared/providers'
 import type { ScheduleTask } from '../shared/schedules'
 import type { BuiltInChatWallpaper, ChatWallpaper } from '../shared/wallpapers'
 
 interface ModelProvider {
   id: ProviderId
   name: string
-  model: string
-  contextWindow: number
-  efforts: ReasoningEffort[]
-  defaultEffort: ReasoningEffort
+  models: ModelDefinition[]
   capabilities: { web: 'deepseek' | 'public'; speech: boolean; balance: boolean; usage: boolean }
 }
 
 interface ModelSettings {
-  provider: ProviderId
+  routes: Record<ModelPurpose, ModelRoute>
   apiKeys: Partial<Record<ProviderId, string>>
-  reasoningEffort: ReasoningEffort
   compactionPercent: number
 }
 
@@ -59,6 +56,60 @@ const systemInvoke = (action: string, payload = ''): string => {
   return bridge.invoke(action, payload)
 }
 
+const USAGE_RESULT_EVENT = 'craft:usage-result'
+let usageRequestCounter = 0
+
+/** Native Settings requests run outside the WebView so providers without CORS still work. */
+function nativeModelUsage(provider: ProviderId): Promise<unknown> {
+  const { promise, resolve, reject } = Promise.withResolvers<unknown>()
+  if (!window.CraftSystem) {
+    reject(new Error('This system API is not available here'))
+    return promise
+  }
+  usageRequestCounter += 1
+  const requestId = `usage-${Date.now().toString(36)}-${usageRequestCounter.toString(36)}`
+  let settled = false
+  let timeout = 0
+  const finish = (): boolean => {
+    if (settled) return false
+    settled = true
+    window.clearTimeout(timeout)
+    window.removeEventListener(USAGE_RESULT_EVENT, onResult)
+    return true
+  }
+  const onResult = (event: Event) => {
+    const detail = (event as CustomEvent<{
+      requestId?: unknown
+      ok?: unknown
+      payload?: unknown
+      message?: unknown
+      status?: unknown
+    }>).detail
+    if (!detail || detail.requestId !== requestId) return
+    if (!finish()) return
+    if (detail.ok === true) {
+      resolve(detail.payload)
+      return
+    }
+    const message = typeof detail.message === 'string' && detail.message.trim() !== ''
+      ? detail.message.trim()
+      : typeof detail.status === 'number'
+        ? `Usage request failed (${detail.status})`
+        : 'Usage request failed'
+    reject(new Error(message))
+  }
+  timeout = window.setTimeout(() => {
+    if (finish()) reject(new Error('Usage request timed out'))
+  }, 30000)
+  window.addEventListener(USAGE_RESULT_EVENT, onResult)
+  try {
+    systemInvoke('settings:usage', JSON.stringify({ provider, requestId }))
+  } catch (error) {
+    if (finish()) reject(error)
+  }
+  return promise
+}
+
 const settings = {
   get() {
     return JSON.parse(systemInvoke('settings:data')) as ModelSettings & { wallpaper: ChatWallpaper }
@@ -68,10 +119,14 @@ const settings = {
     return providerList().map((provider) => ({
       id: provider.id,
       name: provider.name,
-      model: provider.model,
-      contextWindow: provider.contextWindow,
-      efforts: [...provider.efforts],
-      defaultEffort: provider.defaultEffort,
+      models: provider.models.map((model) => ({
+        id: model.id,
+        name: model.name,
+        ...(model.description ? { description: model.description } : {}),
+        contextWindow: model.contextWindow,
+        efforts: [...model.efforts],
+        defaultEffort: model.defaultEffort,
+      })),
       capabilities: { ...provider.capabilities },
     }))
   },
@@ -102,13 +157,21 @@ const settings = {
   /** Reads the saved key's account balance for a provider that reports one. */
   async balance(provider?: ProviderId): Promise<ModelBalance> {
     const data = settings.get()
-    const id = provider ?? data.provider
+    const id = provider ?? data.routes.chat.provider
     return fetchModelBalance(id, data.apiKeys?.[id] ?? '')
   },
   /** Reads the saved key's account usage limits for a provider that reports them. */
   async usage(provider?: ProviderId): Promise<ModelUsage> {
     const data = settings.get()
-    const id = provider ?? data.provider
+    const id = provider ?? data.routes.chat.provider
+    const info = providerInfo(id)
+    if (info.usageTransport === 'native') {
+      if (!info.capabilities.usage || !info.usageUrl) {
+        throw new Error(`${info.name} does not report usage limits`)
+      }
+      const payload = await nativeModelUsage(info.id)
+      return parseModelUsage(info.id, payload)
+    }
     return fetchModelUsage(id, data.apiKeys?.[id] ?? '')
   },
 }

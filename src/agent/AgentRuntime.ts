@@ -11,7 +11,7 @@ import { runFileTool, runMemoryTool, runPreviewTool } from './toolRunners'
 import { latestReminder, STOP_MESSAGE } from './modelClient'
 import type { RequestControl, UsageState } from './modelClient'
 import type { ToolList } from './providers/types'
-import { DEFAULT_COMPACTION_PERCENT, providerInfo } from '../shared/providers'
+import { DEFAULT_COMPACTION_PERCENT, modelInfo } from '../shared/providers'
 import { readUrl, webSearch } from './webTools'
 import type { NetworkRetryHooks } from './network'
 import { executeScheduleTool } from './scheduleTools'
@@ -23,7 +23,7 @@ import { generalTools, optionalNumber, projectTools, stringArgument, subagentToo
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
 import { capText, clampWebCount } from './toolOutput'
-import { modelCost, webRequestCost } from '../shared/pricing'
+import { addCost, modelCost, webRequestCost } from '../shared/pricing'
 import { endStep, startStep } from './steps'
 import { workspaceHash } from './workspaceHash'
 import type { ToolArguments } from './tools'
@@ -165,15 +165,15 @@ export class AgentRuntime {
     let failed = false
     let failure: unknown
     // Billed usage of this reply, summed over every model round and subagent request it took.
-    const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0, requests: 0, webRequests: 0, cost: 0 }
+    const turnUsage: TokenUsage = { input: 0, output: 0, cache: 0, requests: 0, webRequests: 0 }
     this.activeTurnUsage = turnUsage
     this.activeOutputRate = new OutputRateAccumulator()
     try {
       // Keep the visible request durable even when configuration or upload fails.
       this.lastSeq = Math.max(this.lastSeq, await this.hooks.onEvent({ id: crypto.randomUUID(), ui: { role: 'user', text: prompt, image } }))
-      const config = await appStore.getAgentConfig()
+      // General chat and scheduled assistant work use the chat route; App work uses development.
+      const config = await appStore.getAgentConfig(this.mode === 'general' ? 'chat' : 'development')
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
-      turnUsage.currency = providerInfo(config.provider).pricing.currency
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
         this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
@@ -255,7 +255,7 @@ export class AgentRuntime {
   private async runLoop(config: AgentConfig, messages: ModelMessage[], toolsForRound: () => ToolList, statusPrefix = '', afterRound?: (newModels: ModelMessage[]) => Promise<void>, turnUsage?: TokenUsage): Promise<AssistantMessage> {
     const subagent = this.subagentRunning
     const usage: UsageState = { promptTokens: subagent ? 0 : this.lastContextTokens, completionTokens: 0, cacheHitTokens: 0, reported: false }
-    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : providerInfo(config.provider).contextWindow
+    const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : modelInfo(config.provider, config.model).contextWindow
     const percent = config.compactionPercent && config.compactionPercent > 0 && config.compactionPercent <= 100
       ? config.compactionPercent
       : DEFAULT_COMPACTION_PERCENT
@@ -292,7 +292,7 @@ export class AgentRuntime {
       assistant = stampMessage(assistant)
       if (usage.reported && turnUsage) {
         if (!subagent) this.lastContextTokens = usage.promptTokens
-        const roundCost = modelCost(config.provider, {
+        const roundCost = modelCost(config.provider, config.model, {
           promptTokens: usage.promptTokens,
           cacheHitTokens: usage.cacheHitTokens,
           completionTokens: usage.completionTokens,
@@ -302,15 +302,13 @@ export class AgentRuntime {
           output: usage.completionTokens,
           cache: usage.cacheHitTokens,
           cacheRate: usage.promptTokens > 0 ? usage.cacheHitTokens / usage.promptTokens * 100 : 0,
-          cost: roundCost.amount,
-          currency: roundCost.currency,
+          ...(roundCost ? { cost: roundCost.amount, currency: roundCost.currency } : { costUnavailable: true }),
         }
         turnUsage.input += usage.promptTokens
         turnUsage.output += usage.completionTokens
         turnUsage.cache += usage.cacheHitTokens
         turnUsage.requests = (turnUsage.requests ?? 0) + 1
-        turnUsage.cost = (turnUsage.cost ?? 0) + roundCost.amount
-        turnUsage.currency = roundCost.currency
+        addCost(turnUsage, roundCost)
         const outputRate = this.activeOutputRate?.add(usage.completionTokens, usage.generationMs)
         if (outputRate !== undefined) turnUsage.outputRate = outputRate
         if (!subagent) {
@@ -338,10 +336,9 @@ export class AgentRuntime {
           output = await this.executeTool(call.function.name, toolArgs, config)
           if (call.function.name === 'web' && (toolArgs.action === 'search' || toolArgs.action === 'read')) {
             if (turnUsage) {
-              const fee = webRequestCost(config.provider)
+              const fee = webRequestCost(config.provider, config.model)
               turnUsage.webRequests = (turnUsage.webRequests ?? 0) + 1
-              turnUsage.cost = (turnUsage.cost ?? 0) + fee.amount
-              turnUsage.currency = fee.currency
+              if (fee !== undefined) addCost(turnUsage, fee)
               this.hooks.onUsage?.({ ...turnUsage })
             }
           }
@@ -394,7 +391,10 @@ export class AgentRuntime {
     }
   }
 
-  private async runSubagent(task: string, config: AgentConfig, app: AppInfo): Promise<unknown> {
+  private async runSubagent(task: string, app: AppInfo): Promise<unknown> {
+    // Each subagent reads the latest subagent route/key; it never inherits its parent's config.
+    const config = await appStore.getAgentConfig('subagent')
+    if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
     const at = new Date().toISOString()
     const messages: ModelMessage[] = [
       stampMessage({ role: 'system', content: `${subagentPrompt}\nCurrent App: "${app.name}" (id: ${app.id}).` }, at),
@@ -470,7 +470,7 @@ export class AgentRuntime {
         if (this.mode !== 'general') throw new Error('The phone belongs only to the assistant')
         return executeDeviceTool(args)
       case 'delegate':
-        return this.runSubagent(stringArgument(args, 'task'), config, await this.projectApp())
+        return this.runSubagent(stringArgument(args, 'task'), await this.projectApp())
       case 'publish': {
         const app = await this.projectApp()
         const build = this.lastBuild

@@ -67,7 +67,7 @@ export function useBootstrap({ input, conversations, setActive, setInput, setApp
     let alive = true
     void (async () => {
       const [initialApps, initialConfig, saved] = await Promise.all([
-        appStore.listApps(), appStore.getAgentConfig(), appStore.getSession(),
+        appStore.listApps(), appStore.getAgentConfig('chat'), appStore.getSession(),
       ])
       if (!alive) return
       const drafts = saved.drafts

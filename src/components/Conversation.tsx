@@ -5,9 +5,9 @@ import type { RefObject } from 'react'
 import type { Conversation } from '../app/conversations'
 import { COMPACTION_DIVIDER_TEXT } from '../agent/context'
 import { appearanceOf, appStatus, appTargets, statusText, workingLabel } from '../app/appPresentation'
-import type { AppInfo } from '../shared/types'
+import type { AppInfo, TokenUsage } from '../shared/types'
 import type { MessageKey, Translator } from '../shared/i18n'
-import { formatMoney } from '../shared/pricing'
+import { costParts, formatMoney } from '../shared/pricing'
 import { Markdown } from './Markdown'
 import { CraftMark, PlanCard, WorkCard } from './workViews'
 
@@ -21,6 +21,13 @@ const generalSuggestions: readonly Suggestion[] = [
 ] as const
 
 const MESSAGE_TIME_GAP_MS = 5 * 60 * 1000
+
+/** Known per-currency totals plus an explicit marker when some usage has no official price. */
+function usageCostText(usage: TokenUsage, t: Translator): string | undefined {
+  const parts = costParts(usage).map((money) => formatMoney(money.amount, money.currency))
+  if (usage.costUnavailable) parts.push(t('chat.costUnavailable'))
+  return parts.length ? parts.join(' · ') : undefined
+}
 
 /** How close to the top of the loaded history an upward scroll asks for the next older page. */
 const OLDER_PAGE_DISTANCE = 200
@@ -238,6 +245,7 @@ export function ConversationView({ active, apps, locale, speechSupported, speaki
             return <Fragment key={message.id}>{timestamp}<WorkCard icon={Icon} tone={tone} name={app.name} status={appStatus(app, t, locale)} working={live && workingLabel(live, t)}
               onOpen={target === 'progress' ? () => onAppProgress(app) : target === 'run' ? () => onRunApp(app) : undefined} /></Fragment>
           }
+          const costText = message.usage ? usageCostText(message.usage, t) : undefined
           return <Fragment key={message.id}>{timestamp}<article className={`message ${message.role}`}>
             {message.role === 'assistant' && <div className="assistant-label"><CraftMark size="small" /><strong>{t('brand')}</strong></div>}
             {message.role === 'user'
@@ -249,7 +257,7 @@ export function ConversationView({ active, apps, locale, speechSupported, speaki
                   {message.usage && <span className="message-usage">{t('chat.cacheRate', {
                     percent: message.usage.input > 0 ? Math.min(100, Math.round(message.usage.cache / message.usage.input * 100)) : 0,
                   })}</span>}
-                  {message.usage?.cost !== undefined && <span className="message-usage">{t('chat.cost', { cost: formatMoney(message.usage.cost, message.usage.currency) })}</span>}
+                  {costText !== undefined && <span className="message-usage">{t('chat.cost', { cost: costText })}</span>}
                   {speechSupported && <button className={`speak-button ${speakingId === message.id ? 'active' : ''}`} aria-label={t(speakingId === message.id ? 'tts.stop' : 'tts.read')}
                     onClick={() => onToggleSpeech(message.id, message.text)}>
                     {speechBusyId === message.id ? <LoaderCircle className="spin" size={14} /> : speakingId === message.id ? <Square size={13} /> : <Volume2 size={15} />}

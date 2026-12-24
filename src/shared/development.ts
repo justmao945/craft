@@ -18,10 +18,14 @@ export interface DevelopmentTaskUsage {
   cacheRate: number
   requests: number
   webRequests?: number
-  /** Estimated cost at the provider's list prices, in `currency`. */
-  cost: number
+  /** Estimated cost when all rounds share one currency, at the model's list prices. */
+  cost?: number
   /** Absent on older records, where it is CNY. */
   currency?: CostCurrency
+  /** Per-currency totals when providers/models with different currencies were mixed. */
+  costs?: Partial<Record<CostCurrency, number>>
+  /** Some rounds had no official per-token price (subscription plans). */
+  costUnavailable?: boolean
   /** Model output speed in tokens/second: provider completion tokens divided by cumulative time
    *  from each round's first output fragment (content/reasoning/tool-call) to its stream end.
    *  Tool, build and confirmation waits are excluded; absent when not measurable. */

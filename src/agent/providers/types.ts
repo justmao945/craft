@@ -1,4 +1,4 @@
-import type { ModelProviderInfo } from '../../shared/providers'
+import type { ProviderCatalogEntry } from '../../shared/providers'
 import type { AgentConfig } from '../../shared/types'
 import type { ContentPart, ModelMessage } from '../context'
 import type { NetworkRetryHooks } from '../network'
@@ -20,7 +20,7 @@ export interface SpeechAccess {
 
 /** One provider's wire behavior and optional services. */
 export interface ProviderAdapter {
-  readonly info: ModelProviderInfo
+  readonly info: ProviderCatalogEntry
   readonly web: WebAccess
   readonly speech?: SpeechAccess
   /** Extra chat-stream headers (identity, session routing); Authorization is sent separately. */

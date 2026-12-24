@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeEffort, providerInfo, providerList } from '../../shared/providers.ts'
+import { modelInfo, normalizeEffort, normalizeModelSettings, providerInfo, providerList, resolveAgentConfig } from '../../shared/providers.ts'
 import type { AgentConfig } from '../../shared/types.ts'
 import type { ModelMessage } from '../context.ts'
 import { deepseekProvider } from './deepseek.ts'
+import { kimiCodeProvider } from './kimi.ts'
 import { opencodeGoProvider } from './opencode.ts'
 import { normalizeImageDataUrl, parseImageDataUrl } from './image.ts'
 import { readPublicUrl } from './publicWeb/index.ts'
@@ -17,47 +18,87 @@ const tools: ToolList = [
   { type: 'function', function: { name: 'web', description: 'Search the web and read URLs.', parameters: { type: 'object', properties: {} } } },
 ]
 
-const deepseekConfig: AgentConfig = {
-  provider: 'deepseek',
-  apiKey: 'ds-key',
-  baseUrl: providerInfo('deepseek').baseUrl,
-  model: providerInfo('deepseek').wireModel,
-  reasoningEffort: 'high',
-  contextWindow: 1_000_000,
-  compactionPercent: 50,
-}
+const deepseekConfig: AgentConfig = resolveAgentConfig(normalizeModelSettings({
+  routes: {
+    chat: { provider: 'deepseek', model: 'deepseek-flash', effort: 'high' },
+    development: { provider: 'deepseek', model: 'deepseek-flash', effort: 'high' },
+    tasks: { provider: 'deepseek', model: 'deepseek-flash', effort: 'high' },
+    subagent: { provider: 'deepseek', model: 'deepseek-flash', effort: 'high' },
+  },
+  apiKeys: { deepseek: 'ds-key' },
+}), 'chat')
 
-const opencodeConfig: AgentConfig = {
-  provider: 'opencode-go',
-  apiKey: 'oc-key',
-  baseUrl: providerInfo('opencode-go').baseUrl,
-  model: providerInfo('opencode-go').wireModel,
-  reasoningEffort: 'max',
-  contextWindow: 1_000_000,
-  compactionPercent: 50,
-}
+const opencodeConfig: AgentConfig = resolveAgentConfig(normalizeModelSettings({
+  routes: {
+    chat: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' },
+    development: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' },
+    tasks: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' },
+    subagent: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'max' },
+  },
+  apiKeys: { 'opencode-go': 'oc-key' },
+}), 'chat')
+
+const kimiConfig: AgentConfig = resolveAgentConfig(normalizeModelSettings({
+  routes: {
+    chat: { provider: 'kimi-code', model: 'k3.1-pro', effort: 'max' },
+    development: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'max' },
+    tasks: { provider: 'kimi-code', model: 'k3.1-pro', effort: 'high' },
+    subagent: { provider: 'kimi-code', model: 'k3.1-pro', effort: 'max' },
+  },
+  apiKeys: { 'kimi-code': 'kimi-key' },
+}), 'chat')
 
 describe('provider catalog', () => {
-  it('exposes DeepSeek and OpenCode Go with their fixed models and capabilities', () => {
-    assert.deepEqual(providerList().map((provider) => provider.id), ['deepseek', 'opencode-go'])
-    assert.equal(providerInfo('deepseek').model, 'deepseek-flash')
-    assert.equal(providerInfo('deepseek').capabilities.web, 'deepseek')
-    assert.equal(providerInfo('deepseek').capabilities.speech, true)
-    assert.equal(providerInfo('deepseek').capabilities.balance, true)
-    assert.equal(providerInfo('deepseek').capabilities.usage, false)
+  it('exposes providers with their model catalogs and capabilities', () => {
+    assert.deepEqual(providerList().map((provider) => provider.id), ['deepseek', 'opencode-go', 'kimi-code'])
+    const deepseek = providerInfo('deepseek')
+    assert.deepEqual(deepseek.models.map((model) => model.id), ['deepseek-flash'])
+    assert.equal(deepseek.models[0].defaultEffort, 'high')
+    assert.deepEqual([...deepseek.models[0].efforts], ['none', 'low', 'high', 'max'])
+    assert.equal(deepseek.capabilities.web, 'deepseek')
+    assert.equal(deepseek.capabilities.speech, true)
+    assert.equal(deepseek.capabilities.balance, true)
+    assert.equal(deepseek.capabilities.usage, false)
     const opencode = providerInfo('opencode-go')
-    assert.equal(opencode.model, 'opencode-go/deepseek-v4.1-flash')
-    assert.equal(opencode.wireModel, 'deepseek-v4.1-flash')
+    assert.deepEqual(opencode.models.map((model) => model.id), ['deepseek-v4.1-flash'])
     assert.equal(opencode.baseUrl, 'https://opencode.ai/inference/go/openai/v1/chat/completions')
     assert.equal(opencode.capabilities.web, 'public')
     assert.equal(opencode.capabilities.speech, false)
     assert.equal(opencode.capabilities.balance, false)
     assert.equal(opencode.capabilities.usage, true)
     assert.equal(opencode.usageUrl, 'https://opencode.ai/inference/go/v1/usage')
-    assert.equal(normalizeEffort('opencode-go', 'none'), 'high')
-    assert.equal(normalizeEffort('opencode-go', 'low'), 'low')
-    assert.equal(normalizeEffort('deepseek', 'none'), 'none')
+    assert.equal(opencode.usageTransport, undefined)
+    assert.equal(normalizeEffort('opencode-go', 'deepseek-v4.1-flash', 'none'), 'high')
+    assert.equal(normalizeEffort('opencode-go', 'deepseek-v4.1-flash', 'low'), 'low')
+    assert.equal(normalizeEffort('deepseek', 'deepseek-flash', 'none'), 'none')
     assert.equal(providerInfo('unknown').id, 'deepseek')
+  })
+
+  it('exposes Kimi Code K3.1 Pro and K3.2 Flash from the official catalog', () => {
+    const kimi = providerInfo('kimi-code')
+    assert.equal(kimi.name, 'Kimi Code')
+    assert.equal(kimi.baseUrl, 'https://api.kimi.com/coding/v1/chat/completions')
+    assert.equal(kimi.keyUrl, 'https://www.kimi.com/code/console')
+    assert.equal(kimi.capabilities.web, 'public')
+    assert.equal(kimi.capabilities.speech, false)
+    assert.equal(kimi.capabilities.balance, false)
+    assert.equal(kimi.capabilities.usage, true)
+    assert.equal(kimi.usageUrl, 'https://api.kimi.com/coding/v1/usages')
+    assert.equal(kimi.usageTransport, 'native')
+    for (const id of ['k3.1-pro', 'k3.2-flash']) {
+      const model = modelInfo('kimi-code', id)
+      assert.equal(model.id, id)
+      assert.equal(model.wireModel, id)
+      assert.equal(model.contextWindow, 1_048_576)
+      assert.deepEqual([...model.efforts], ['low', 'high', 'max'])
+      assert.equal(model.defaultEffort, 'high')
+      assert.equal(model.vision, true)
+      assert.equal(model.tools, true)
+      assert.equal(model.pricing, undefined)
+    }
+    assert.equal(normalizeEffort('kimi-code', 'k3.1-pro', 'none'), 'high')
+    assert.equal(normalizeEffort('kimi-code', 'k3.1-pro', 'low'), 'low')
+    assert.equal(normalizeEffort('kimi-code', 'k3.2-flash', 'max'), 'max')
   })
 })
 
@@ -124,6 +165,74 @@ describe('provider chat wire compatibility', () => {
     assert.match(parts[0].text ?? '', /unavailable through OpenCode Go/)
     assert.equal(parts[1].type, 'image_url')
     assert.equal(parts[1].image_url?.url, 'data:image/png;base64,AAAA')
+  })
+
+  it('sends Kimi Code headers, resolved model, tools, reasoning and image wire shape', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'system', content: 'You are Craft.' },
+      { role: 'latest_reminder', content: '2026-12-23,Wednesday,,App,English' },
+      { role: 'user', content: 'Inspect this image' },
+      {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'I should inspect the screenshot.',
+        tool_calls: [{ id: 'call-1', function: { name: 'web', arguments: '{"action":"read","url":"https://example.com"}' } }],
+      },
+      { role: 'tool', tool_call_id: 'call-1', content: '{"ok":true}' },
+      {
+        role: 'user',
+        content: [
+          { type: 'file', file_id: 'file-api-old' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+    ]
+    const body = kimiCodeProvider.chatBody(kimiConfig, messages, tools, '- [ ] Verify image') as {
+      model: string
+      messages: Array<Record<string, unknown>>
+      tools?: unknown[]
+      tool_choice?: unknown
+      reasoning_effort?: string
+    }
+    assert.equal(body.model, 'k3.1-pro')
+    assert.equal(body.reasoning_effort, 'max')
+    assert.equal(body.tools?.length, 1)
+    assert.equal(body.tool_choice, 'auto')
+    assert.equal(body.messages[0].role, 'system')
+    assert.equal(body.messages[1].role, 'user')
+    assert.match(String(body.messages[1].content), /2026-12-23/)
+    const assistant = body.messages.find((message) => message.role === 'assistant')
+    assert.ok(assistant)
+    assert.equal(assistant.content, null)
+    assert.equal(assistant.reasoning_content, 'I should inspect the screenshot.')
+    const imageMessage = body.messages.find((message) => Array.isArray(message.content))
+    assert.ok(imageMessage)
+    const parts = imageMessage.content as Array<{ type: string; text?: string; image_url?: { url: string } }>
+    assert.equal(parts[0].type, 'text')
+    assert.match(parts[0].text ?? '', /unavailable through Kimi Code/)
+    assert.equal(parts[1].type, 'image_url')
+    assert.equal(parts[1].image_url?.url, 'data:image/png;base64,AAAA')
+    assert.deepEqual(kimiCodeProvider.chatHeaders('general'), { 'User-Agent': 'KaiwuCraft/0.1' })
+    assert.equal(kimiCodeProvider.speech, undefined)
+    const uploaded = await kimiCodeProvider.uploadImage(kimiConfig, 'data:image/png;base64,AAAA')
+    assert.deepEqual(uploaded, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } })
+  })
+
+  it('uses a different resolved wire model for Kimi K3.2 Flash', () => {
+    const body = kimiCodeProvider.chatBody(
+      resolveAgentConfig(normalizeModelSettings({
+        routes: {
+          chat: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' },
+          development: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' },
+          tasks: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' },
+          subagent: { provider: 'kimi-code', model: 'k3.2-flash', effort: 'high' },
+        },
+      }), 'chat'),
+      [{ role: 'user', content: 'Hello' }],
+      [],
+    ) as { model: string; reasoning_effort: string }
+    assert.equal(body.model, 'k3.2-flash')
+    assert.equal(body.reasoning_effort, 'high')
   })
 
   it('sends OpenCode identity/session headers and keeps DeepSeek headers empty', () => {

@@ -16,7 +16,7 @@ import { appearanceOf, byDate, runnable } from './appPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from '../shared/i18n'
 import type { Language, MessageKey } from '../shared/i18n'
 import { appManifest, foreground, appStore, launch, preview } from '../platform/native'
-import { DEFAULT_COMPACTION_PERCENT, providerInfo } from '../shared/providers'
+import { DEFAULT_COMPACTION_PERCENT, modelInfo, normalizeModelSettings, providerInfo, resolveAgentConfig } from '../shared/providers'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
 import { useRecentApps } from './useRecentApps'
@@ -29,16 +29,7 @@ import type { DevelopmentInput } from './developmentProgress'
 import type { AgentConfig, AppInfo } from '../shared/types'
 import './styles.css'
 
-const DEFAULT_PROVIDER = providerInfo('deepseek')
-const INITIAL_CONFIG: AgentConfig = {
-  provider: DEFAULT_PROVIDER.id,
-  apiKey: '',
-  baseUrl: DEFAULT_PROVIDER.baseUrl,
-  model: DEFAULT_PROVIDER.wireModel,
-  reasoningEffort: DEFAULT_PROVIDER.defaultEffort,
-  contextWindow: DEFAULT_PROVIDER.contextWindow,
-  compactionPercent: DEFAULT_COMPACTION_PERCENT,
-}
+const INITIAL_CONFIG: AgentConfig = resolveAgentConfig(normalizeModelSettings({}), 'chat')
 
 /** Real-time development plans for every user App plus a newly starting App that has no id yet. */
 function collectDevelopment(apps: AppInfo[], conversations: Conversations, newAppName: string, newAppInitial: string): DevelopmentInput[] {
@@ -327,7 +318,7 @@ export default function App() {
     ? [...active.messages].reverse().find((message) => message.role === 'assistant' && message.usage?.context)?.usage
     : undefined
   const lastContextTokens = latestUsage?.context
-  const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : provider.contextWindow
+  const contextWindow = config.contextWindow && config.contextWindow > 0 ? config.contextWindow : modelInfo(config.provider, config.model).contextWindow
   const triggerTokens = contextWindow
     * (config.compactionPercent && config.compactionPercent > 0 ? config.compactionPercent : DEFAULT_COMPACTION_PERCENT) / 100
   const contextPercent = lastContextTokens && triggerTokens > 0

@@ -272,6 +272,15 @@ public final class PreviewRenderer implements SystemAppBridge.Host {
         return appId;
     }
 
+    @Override
+    public void notifyPage(String script) {
+        if (script == null || script.isEmpty()) return;
+        mainHandler.post(() -> {
+            if (destroyed || rendererGone) return;
+            webView.evaluateJavascript(script, null);
+        });
+    }
+
     public List<String> getLogsSnapshot() {
         synchronized (logLock) {
             return new ArrayList<>(logs);

@@ -1,29 +1,113 @@
 import { settings } from '@craft/sdk'
-import type { BuiltInChatWallpaper, ChatWallpaper, ModelBalance, ModelProvider, ModelUsage, PermissionId, ProviderId, SettingsData } from '@craft/sdk'
+import type {
+  BuiltInChatWallpaper,
+  ChatWallpaper,
+  ModelBalance,
+  ModelDefinition,
+  ModelProvider,
+  ModelPurpose,
+  ModelRoute,
+  ModelSettings,
+  ModelUsage,
+  ModelUsageLimit,
+  PermissionId,
+  ProviderId,
+  ReasoningEffort,
+  SettingsData,
+} from '@craft/sdk'
+import {
+  MODEL_PURPOSES,
+  PROVIDER_IDS,
+  asRecord,
+  defaultRoutes,
+  isEffort,
+  isProviderId,
+} from './model-config'
 
 export const zh = navigator.language.toLowerCase().startsWith('zh')
+
 export const LABELS = {
   title: zh ? '设置' : 'Settings',
   back: zh ? '返回' : 'Back',
-  model: zh ? '模型' : 'Model',
+  cancel: zh ? '取消' : 'Cancel',
+  model: zh ? '模型' : 'Models',
+  purposes: zh ? '用途' : 'Purposes',
+  modelsHint: zh ? '为聊天、开发、定时任务和子代理分别选择模型' : 'Choose models for chat, development, scheduled runs and subagent work',
   providers: zh ? '登录' : 'Sign in',
+  providerHint: zh
+    ? '登录表示本机已保存 API Key；密钥仅加密保存在本机'
+    : 'Signed in means an API key is saved; keys stay encrypted on this device',
   service: zh ? '模型服务' : 'Model service',
-  providerHint: zh ? '选择服务并配置对应的 API Key' : 'Choose a service and configure its API key',
   apiKey: 'API Key',
-  applyKey: zh ? '申请 API Key' : 'Get API Key',
+  planKey: zh ? '套餐 API Key' : 'Plan API key',
+  applyKey: zh ? '申请 API Key' : 'Get API key',
+  applyPlanKey: zh ? '获取套餐 API Key' : 'Get plan API key',
+  keyPlaceholder: zh ? '粘贴 API Key' : 'Paste API key',
+  keyHint: zh
+    ? '从服务商控制台复制 API Key，粘贴后保存即可在此设备使用。'
+    : 'Copy an API key from the provider console, paste it and save it for this device.',
+  planKeyHint: zh
+    ? '使用 Kimi Code 套餐 API Key 登录。请先在 Kimi Code 控制台创建或复制套餐 API Key，再粘贴保存。'
+    : 'Sign in with a Kimi Code plan API key. Create or copy one in the Kimi Code console, then paste and save it.',
+  keySecurity: zh
+    ? '密钥加密保存在本机。保存仅表示已存储，未联网验证。'
+    : 'Encrypted on this device. Saving stores the key; it is not verified online.',
+  showKey: zh ? '显示 API Key' : 'Show API key',
+  hideKey: zh ? '隐藏 API Key' : 'Hide API key',
+  clearInput: zh ? '清空' : 'Clear',
+  clearSavedHint: zh
+    ? '保存后将清除已保存的 API Key，相关用途将无法运行。'
+    : 'Saving removes the saved API key; purposes using this service cannot run.',
+  saveKey: zh ? '保存 API Key' : 'Save API key',
+  savePlanKey: zh ? '保存套餐 API Key' : 'Save plan API key',
+  saveKeyClear: zh ? '保存并清除' : 'Save and remove',
+  keySaved: zh ? '已保存到本机' : 'Saved on this device',
+  keyCleared: zh ? 'API Key 已清除' : 'API key removed',
+  planKeyCleared: zh ? '套餐 API Key 已清除' : 'Plan API key removed',
+  saveFailed: zh ? '保存失败，请重试' : 'Could not save. Try again',
+  openLinkError: zh ? '无法打开浏览器' : 'Could not open the browser',
+  account: zh ? '账户信息' : 'Account',
+  accountHint: zh ? '来自服务商，仅供参考' : 'From the provider, for reference',
+  planAccountHint: zh ? '套餐额度来自服务商，仅供参考' : 'Plan quota from the provider, for reference',
+  configured: zh ? '已登录' : 'Signed in',
+  notConfigured: zh ? '未登录' : 'Not signed in',
+  usedFor: zh ? '用于：' : 'Used for: ',
+  notUsed: zh ? '未用于任何用途' : 'Not used by any purpose',
   generation: zh ? '生成偏好' : 'Generation',
   effort: zh ? '思考强度' : 'Thinking effort',
-  effortHint: zh ? '更高强度通常更慢，也会消耗更多 Token' : 'Higher effort is slower and uses more tokens',
-  compaction: zh ? '压缩阈值' : 'Compaction threshold',
+  effortHint: zh ? '仅作用于当前用途，可选档位由所选模型决定' : 'Applies to this purpose only; available levels depend on the selected model',
+  effortMeta: (value: string) => zh ? `思考强度：${value}` : `Thinking: ${value}`,
   save: zh ? '保存配置' : 'Save settings',
+  saveChanges: zh ? '保存更改' : 'Save changes',
   saved: zh ? '已保存' : 'Saved',
+  savedToast: zh ? '模型配置已保存' : 'Model settings saved',
+  unsaved: zh ? '有未保存的更改' : 'Unsaved changes',
+  savedState: zh ? '所有更改已保存' : 'All changes saved',
+  discardTitle: zh ? '放弃未保存的更改？' : 'Discard unsaved changes?',
+  discardHint: zh ? '模型路由和压缩阈值尚未保存。' : 'Model routes and compaction threshold have not been saved.',
+  discard: zh ? '放弃' : 'Discard',
+  compaction: zh ? '压缩阈值' : 'Compaction threshold',
+  compactionTrigger: (tokens: string) => zh ? `上下文约 ${tokens} 时压缩` : `Compacts at about ${tokens} of context`,
+  compactionInvalid: zh ? '请输入 1–100 的整数' : 'Enter a whole number from 1 to 100',
   effortNone: zh ? '关闭' : 'Off',
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
   effortMax: zh ? '最高' : 'Max',
-  configured: zh ? '已登录' : 'Signed in',
-  notConfigured: zh ? '未登录' : 'Not signed in',
-  modelKeyMissing: zh ? '当前模型还没有 API Key，请到「登录」里配置' : 'No API key for this model yet. Configure one in Sign in.',
+  purposeChat: zh ? '聊天' : 'Chat',
+  purposeDevelopment: zh ? '开发' : 'Development',
+  purposeTasks: zh ? '定时助手任务' : 'Scheduled agent runs',
+  purposeSubagent: zh ? '子代理' : 'Subagent',
+  purposeChatHint: zh ? '日常对话与问答' : 'Everyday conversation',
+  purposeDevelopmentHint: zh ? '编写与修改应用' : 'Build and edit apps',
+  purposeTasksHint: zh ? '按计划自动运行的助手任务' : 'Agent tasks that run on a schedule',
+  purposeSubagentHint: zh ? '并行与后台任务' : 'Parallel and background work',
+  pickModel: zh ? '选择模型' : 'Choose model',
+  currentModel: zh ? '当前使用' : 'Current',
+  routeLogin: zh ? '去登录' : 'Sign in',
+  routeNoKey: zh ? '未登录，此用途无法运行' : 'Not signed in — this purpose cannot run',
+  noModels: zh ? '暂无可用模型' : 'No models available',
+  catalogFallback: zh ? '模型目录暂不可用，当前显示内置基础列表' : 'Model catalog unavailable; showing built-in basics',
+  settingsFallback: zh ? '无法读取已保存的配置，当前显示默认设置' : 'Could not read saved settings; showing defaults',
   webDeepSeek: zh ? '联网：DeepSeek 搜索与网页读取' : 'Web: DeepSeek search and reader',
   webPublic: zh ? '联网：公共搜索 + 本地网页读取' : 'Web: public search + local reader',
   speechOn: zh ? '语音：朗读与语音输入' : 'Speech: read aloud and voice input',
@@ -52,14 +136,19 @@ export const LABELS = {
   balanceAvailable: zh ? '可使用' : 'Available',
   refreshBalance: zh ? '刷新余额' : 'Refresh balance',
   usage: zh ? '用量限额' : 'Usage limits',
+  planUsage: zh ? '套餐额度' : 'Plan quota',
   usageLoading: zh ? '读取中…' : 'Loading…',
   usageEmpty: zh ? '保存 API Key 后显示' : 'Save an API key to see it',
+  planUsageEmpty: zh ? '保存套餐 API Key 后显示' : 'Save a plan API key to see it',
   usageError: zh ? '获取失败，点击重试' : 'Could not load. Tap to retry',
   refreshUsage: zh ? '刷新用量' : 'Refresh usage',
-  usageRolling: zh ? '5 小时' : '5-hour',
-  usageWeekly: zh ? '每周' : 'Weekly',
+  usageRolling: zh ? '5小时' : '5 hours',
+  usageWeekly: zh ? '7天' : '7 days',
   usageMonthly: zh ? '每月' : 'Monthly',
   usageLimited: zh ? '已达上限' : 'Limit reached',
+  usageRateLimited: zh ? '已限流' : 'Rate limited',
+  usageResetUnavailable: zh ? '未提供重置时间' : 'Reset time unavailable',
+  usageNoLimits: zh ? '服务商未返回用量信息' : 'The provider reported no usage limits',
 }
 
 export const PERMISSION_ROWS: Array<{ id: PermissionId; title: string; hint: string }> = [
@@ -73,31 +162,199 @@ export const PERMISSION_ROWS: Array<{ id: PermissionId; title: string; hint: str
   { id: 'contacts', title: zh ? '联系人' : 'Contacts', hint: zh ? '按姓名或号码查找联系人' : 'Find contacts by name or number' },
   { id: 'location', title: zh ? '位置信息' : 'Location', hint: zh ? '获取当前所在位置' : 'Current device location' },
 ]
+
 export const WALLPAPERS: BuiltInChatWallpaper[] = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift']
-export const FALLBACK_PROVIDER: ModelProvider = {
-  id: 'deepseek',
-  name: 'DeepSeek',
-  model: 'deepseek-flash',
-  contextWindow: 1_000_000,
-  efforts: ['none', 'low', 'high', 'max'],
-  defaultEffort: 'high',
-  capabilities: { web: 'deepseek', speech: true, balance: true, usage: false },
+
+export type Page = 'home' | 'model' | 'purpose' | 'providers' | 'provider' | 'wallpaper' | 'permissions'
+export type ProviderReturn = 'providers' | 'purpose' | 'model'
+
+export const hasKey = (apiKeys: Partial<Record<ProviderId, string>> | undefined, provider: ProviderId) =>
+  !!apiKeys?.[provider]?.trim()
+
+export const effortLabel = (effort: ReasoningEffort) => {
+  if (effort === 'none') return LABELS.effortNone
+  if (effort === 'low') return LABELS.effortLow
+  if (effort === 'max') return LABELS.effortMax
+  return LABELS.effortHigh
 }
-export const tokenLabel = (value: number) => value >= 1_000_000 ? `${Number((value / 1_000_000).toFixed(1))}M` : `${Math.round(value / 1000)}k`
+
+export const purposeLabel = (purpose: ModelPurpose) =>
+  purpose === 'chat'
+    ? LABELS.purposeChat
+    : purpose === 'development'
+      ? LABELS.purposeDevelopment
+      : purpose === 'tasks'
+        ? LABELS.purposeTasks
+        : LABELS.purposeSubagent
+
+export const purposeHint = (purpose: ModelPurpose) =>
+  purpose === 'chat'
+    ? LABELS.purposeChatHint
+    : purpose === 'development'
+      ? LABELS.purposeDevelopmentHint
+      : purpose === 'tasks'
+        ? LABELS.purposeTasksHint
+        : LABELS.purposeSubagentHint
+
+export const tokenLabel = (value: number) => {
+  if (!Number.isFinite(value) || value <= 0) return '—'
+  return value >= 1_000_000 ? `${Number((value / 1_000_000).toFixed(1))}M` : `${Math.round(value / 1000)}k`
+}
+
+export const contextLabel = (providerId: ProviderId, model: ModelDefinition) => {
+  const size = tokenLabel(model.contextWindow)
+  if (providerId === 'kimi-code') {
+    return zh ? `最高 ${size} 上下文` : `Up to ${size} context`
+  }
+  return zh ? `${size} 上下文` : `${size} context`
+}
+
 export const formatResetTime = (value: string) => {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return value
-  return date.toLocaleString(zh ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleString(zh ? 'zh-CN' : 'en-US', { month: 'numeric', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
-export const wallpaperName = (wallpaper: ChatWallpaper) => typeof wallpaper === 'string'
-  ? LABELS[`wallpaper${wallpaper[0].toUpperCase()}${wallpaper.slice(1)}` as keyof typeof LABELS]
+
+export const wallpaperName = (wallpaper: ChatWallpaper): string => typeof wallpaper === 'string'
+  ? LABELS[`wallpaper${wallpaper[0].toUpperCase()}${wallpaper.slice(1)}` as keyof typeof LABELS] as string
   : LABELS.wallpaperImage
+
+export const providerKeyLabel = (provider: ModelProvider) =>
+  provider.id === 'kimi-code' ? LABELS.planKey : LABELS.apiKey
+
+export const providerKeyPlaceholder = (provider: ModelProvider) => {
+  if (provider.id === 'kimi-code') return zh ? '粘贴套餐 API Key' : 'Paste plan API key'
+  if (provider.id === 'deepseek') return 'sk-…'
+  return LABELS.keyPlaceholder
+}
+
+export const providerKeyHint = (provider: ModelProvider) =>
+  provider.id === 'kimi-code' ? LABELS.planKeyHint : LABELS.keyHint
+
+export const providerApplyLabel = (provider: ModelProvider) =>
+  provider.id === 'kimi-code' ? LABELS.applyPlanKey : LABELS.applyKey
+
+export const providerAccountHint = (provider: ModelProvider) => provider.id === 'kimi-code' ? LABELS.planAccountHint : LABELS.accountHint
+export const providerUsageTitle = (provider: ModelProvider) => provider.id === 'kimi-code' ? LABELS.planUsage : LABELS.usage
+export const providerUsageEmpty = (provider: ModelProvider) => provider.id === 'kimi-code' ? LABELS.planUsageEmpty : LABELS.usageEmpty
+export const usageLimitLabel = (id: ModelUsageLimit['id']) => id === 'rolling' ? LABELS.usageRolling : id === 'weekly' ? LABELS.usageWeekly : LABELS.usageMonthly
+
+export const providerUsageLabel = (providerId: ProviderId, routes: Record<ModelPurpose, ModelRoute>) => {
+  const used = MODEL_PURPOSES.filter((purpose) => routes[purpose]?.provider === providerId)
+  if (used.length === 0) return LABELS.notUsed
+  return LABELS.usedFor + used.map(purposeLabel).join(zh ? '、' : ', ')
+}
+
+const normalizeWallpaper = (value: unknown): ChatWallpaper => {
+  if (typeof value === 'string' && (WALLPAPERS as string[]).includes(value)) return value as BuiltInChatWallpaper
+  if (asRecord(value) && value.source === 'image') return { source: 'image', uri: 'https://craft.local/__wallpaper__' }
+  return 'default'
+}
+
+const normalizeApiKeys = (value: unknown): Partial<Record<ProviderId, string>> => {
+  const keys: Partial<Record<ProviderId, string>> = {}
+  if (!asRecord(value)) return keys
+  for (const id of PROVIDER_IDS) {
+    if (typeof value[id] === 'string') keys[id] = value[id] as string
+  }
+  return keys
+}
+
+const lookupRouteModel = (value: unknown, catalog: ModelProvider[]) => {
+  if (!asRecord(value) || !isProviderId(value.provider) || typeof value.model !== 'string' || !value.model) return null
+  const provider = catalog.find((item) => item.id === value.provider)
+  const model = provider?.models.find((item) => item.id === value.model)
+  return provider && model ? { provider, model } : null
+}
+
+/** New routes carry their own effort; legacy routes inherit raw.reasoningEffort only when
+ *  their model accepts it, otherwise they start at the model's default. */
+const migrateRoute = (value: unknown, catalog: ModelProvider[], fallback: ModelRoute, legacyEffort: unknown): ModelRoute => {
+  const found = lookupRouteModel(value, catalog)
+  if (!found) return { ...fallback }
+  const raw = value as Record<string, unknown>
+  const rawEffort = raw.effort
+  const effort = isEffort(rawEffort) && found.model.efforts.includes(rawEffort)
+    ? rawEffort
+    : rawEffort === undefined || rawEffort === null
+      ? isEffort(legacyEffort) && found.model.efforts.includes(legacyEffort)
+        ? legacyEffort
+        : found.model.defaultEffort
+      : found.model.defaultEffort
+  return { provider: found.provider.id, model: found.model.id, effort }
+}
+
+export function loadSettings(catalog: ModelProvider[]): { data: SettingsData; settingsFallback: boolean } {
+  const base: SettingsData = {
+    routes: defaultRoutes(catalog),
+    apiKeys: {},
+    compactionPercent: 50,
+    wallpaper: 'default',
+  }
+  try {
+    const raw: unknown = settings.get()
+    if (!asRecord(raw)) return { data: base, settingsFallback: true }
+    const rawRoutes = asRecord(raw.routes) ? raw.routes : null
+    const legacyEffort = raw.reasoningEffort
+    let complete = !!rawRoutes
+    const nextRoutes = defaultRoutes(catalog)
+    if (rawRoutes) {
+      for (const purpose of MODEL_PURPOSES) {
+        if (purpose === 'tasks') continue
+        const rawRoute = rawRoutes[purpose]
+        if (lookupRouteModel(rawRoute, catalog)) {
+          nextRoutes[purpose] = migrateRoute(rawRoute, catalog, nextRoutes[purpose], legacyEffort)
+        } else {
+          complete = false
+        }
+      }
+      const rawTasks = rawRoutes.tasks
+      if (rawTasks === undefined || rawTasks === null) {
+        // Old settings had no scheduled-run route: keep the old chat route for it.
+        nextRoutes.tasks = { ...nextRoutes.chat }
+      } else if (lookupRouteModel(rawTasks, catalog)) {
+        nextRoutes.tasks = migrateRoute(rawTasks, catalog, nextRoutes.tasks, legacyEffort)
+      } else {
+        complete = false
+      }
+    }
+    const rawCompaction = typeof raw.compactionPercent === 'number' && Number.isFinite(raw.compactionPercent)
+      ? Math.round(raw.compactionPercent)
+      : 50
+    const compactionPercent = Math.min(100, Math.max(1, rawCompaction))
+    return {
+      data: {
+        routes: nextRoutes,
+        apiKeys: normalizeApiKeys(raw.apiKeys),
+        compactionPercent,
+        wallpaper: normalizeWallpaper(raw.wallpaper),
+      },
+      settingsFallback: !complete,
+    }
+  } catch {
+    return { data: base, settingsFallback: true }
+  }
+}
+
+export function parseThreshold(text: string): { value: number | null; error: boolean } {
+  const trimmed = text.trim()
+  if (!/^\d+$/.test(trimmed)) return { value: null, error: true }
+  const value = Number(trimmed)
+  if (!Number.isInteger(value) || value < 1 || value > 100) return { value: null, error: true }
+  return { value, error: false }
+}
+
+export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return `${fallback}：${error.message.trim()}`.replace('：', zh ? '：' : ': ')
+  if (typeof error === 'string' && error.trim()) return `${fallback}${zh ? '：' : ': '}${error.trim()}`
+  return fallback
+}
 
 export type BalanceState = { status: 'idle' | 'loading' | 'empty' | 'error' } | { status: 'ready'; value: ModelBalance }
 export type UsageState = { status: 'idle' | 'loading' | 'empty' | 'error' } | { status: 'ready'; value: ModelUsage }
 
-export async function readBalance(provider: ProviderId): Promise<BalanceState> {
-  if (!settings.get().apiKeys?.[provider]) return { status: 'empty' }
+export async function readBalance(provider: ProviderId, configured: boolean): Promise<BalanceState> {
+  if (!configured) return { status: 'empty' }
   try {
     return { status: 'ready', value: await settings.balance(provider) }
   } catch {
@@ -105,8 +362,8 @@ export async function readBalance(provider: ProviderId): Promise<BalanceState> {
   }
 }
 
-export async function readUsage(provider: ProviderId): Promise<UsageState> {
-  if (!settings.get().apiKeys?.[provider]) return { status: 'empty' }
+export async function readUsage(provider: ProviderId, configured: boolean): Promise<UsageState> {
+  if (!configured) return { status: 'empty' }
   try {
     return { status: 'ready', value: await settings.usage(provider) }
   } catch {
@@ -114,12 +371,4 @@ export async function readUsage(provider: ProviderId): Promise<UsageState> {
   }
 }
 
-export function loadSettings(): SettingsData {
-  try {
-    const data = settings.get()
-    return { ...data, apiKeys: data.apiKeys ?? {} }
-  } catch {
-    return { provider: 'deepseek', apiKeys: {}, reasoningEffort: 'high', compactionPercent: 50, wallpaper: 'default' }
-  }
-}
-
+export type { ModelProvider, ModelPurpose, ModelRoute, ModelSettings, ProviderId, SettingsData }

@@ -33,7 +33,7 @@ const LABELS = {
   requests: ZH ? '请求' : 'Requests',
   tokens: 'Tokens',
   cost: ZH ? '花费' : 'Cost',
-  costNote: ZH ? '按供应商官方标价估算' : 'Estimated with provider list prices',
+  costNote: ZH ? '按模型官方标价估算；订阅或未公布价格标记为不可用' : 'Estimated with official model list prices; subscription or unlisted prices are marked unavailable',
   pagination: ZH ? '任务记录分页' : 'Task history pages',
   prevPage: ZH ? '上一页' : 'Previous',
   nextPage: ZH ? '下一页' : 'Next',
@@ -65,6 +65,29 @@ function formatMoney(cost: number, currency?: 'CNY' | 'USD'): string {
   if (cost >= 1) return `${symbol}${(Math.round(cost * 100) / 100).toFixed(2)}`
   if (cost >= 0.01) return `${symbol}${(Math.round(cost * 1000) / 1000).toFixed(3)}`
   return `${symbol}${(Math.round(cost * 10000) / 10000).toFixed(4)}`
+}
+
+type CostView = {
+  cost?: number
+  currency?: 'CNY' | 'USD'
+  costs?: Partial<Record<'CNY' | 'USD', number>>
+  costUnavailable?: boolean
+}
+
+/** Renders per-currency totals without ever adding CNY and USD; unpriced usage is marked. */
+function formatUsageCost(usage: CostView | undefined): string {
+  if (!usage) return '—'
+  const parts: string[] = []
+  const costs = usage.costs
+  if (costs) {
+    for (const currency of ['CNY', 'USD'] as const) {
+      const amount = costs[currency]
+      if (typeof amount === 'number' && Number.isFinite(amount)) parts.push(formatMoney(amount, currency))
+    }
+  }
+  if (!parts.length && usage.cost !== undefined) parts.push(formatMoney(usage.cost, usage.currency))
+  if (usage.costUnavailable) parts.push(ZH ? '不可用（订阅/未公布价格）' : 'unavailable (subscription/unlisted)')
+  return parts.length ? parts.join(' · ') : '—'
 }
 
 function formatTokens(count: number): string {
@@ -224,7 +247,7 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
     { label: LABELS.cacheHit, value: usage ? `${Math.round(usage.cacheRate)}%` : '—' },
     { label: LABELS.requests, value: usage ? String(usage.requests) : '—' },
     { label: LABELS.tokens, value: usage ? `${formatTokens(usage.input)} / ${formatTokens(usage.output)}` : '—' },
-    { label: LABELS.cost, value: usage ? formatMoney(usage.cost, usage.currency) : '—' },
+    { label: LABELS.cost, value: usage ? formatUsageCost(usage as unknown as CostView) : '—' },
   ]
   const cls = stateClass(project)
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
@@ -279,7 +302,7 @@ function ProjectDetail({ project, now }: { project: DevelopmentProject; now: num
         {visible.map((record, index) => <li key={record.id ?? `${record.startedAt}-${index}`}>
           <div className="dev-record-head">
             <span className="dev-record-time"><time>{formatTaskTime(record.startedAt)}</time></span>
-            <strong>{formatMoney(record.cost, record.currency)}</strong>
+            <strong>{formatUsageCost(record as unknown as CostView)}</strong>
           </div>
           <div className="dev-record-grid">
             <span><em>{LABELS.cacheShort}</em><b>{Math.round(record.cacheRate)}%</b></span>

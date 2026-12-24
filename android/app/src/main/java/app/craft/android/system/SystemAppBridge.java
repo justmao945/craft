@@ -13,6 +13,8 @@ public final class SystemAppBridge {
     public interface Host {
         Context previewContext();
         String previewAppId();
+        /** Runs a script in the App page; safe from any thread and a no-op once destroyed. */
+        void notifyPage(String script);
     }
 
     private final Host host;
@@ -51,5 +53,9 @@ public final class SystemAppBridge {
         Context context = host.previewContext();
         if (!(context instanceof MainActivity)) return;
         ((MainActivity) context).emitSystemAction(action, payloadJson);
+    }
+
+    void notifyPage(String script) {
+        host.notifyPage(script);
     }
 }

@@ -327,8 +327,10 @@ export class Conversation {
             cache: usage.cache,
             requests: usage.requests ?? 0,
             webRequests: usage.webRequests ?? 0,
-            cost: usage.cost ?? 0,
+            ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
             ...(usage.currency ? { currency: usage.currency } : {}),
+            ...(usage.costs ? { costs: { ...usage.costs } } : {}),
+            ...(usage.costUnavailable ? { costUnavailable: true } : {}),
             ...(outputRate !== undefined ? { outputRate } : {}),
             failed: failed || undefined,
           }

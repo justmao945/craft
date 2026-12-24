@@ -54,40 +54,55 @@ declare module '@craft/sdk' {
     total: string
   }
   export interface ModelUsageLimit {
+    /** `rolling` is the 5-hour window, `weekly` is 7 days, `monthly` is the monthly window. */
     id: 'rolling' | 'weekly' | 'monthly'
+    /** `rate-limited` means the window is blocking requests until it resets. */
     status: 'ok' | 'rate-limited'
     /** Used share of the limit, 0-100. */
     percent: number
-    /** ISO-8601 timestamp when this window resets. */
-    resetsAt: string
+    /** ISO-8601 timestamp when this window resets; absent when the provider omits it. */
+    resetsAt?: string
   }
   export interface ModelUsage {
     limits: ModelUsageLimit[]
   }
-  export type ProviderId = 'deepseek' | 'opencode-go'
+  export type ProviderId = 'deepseek' | 'opencode-go' | 'kimi-code'
+  export type ModelPurpose = 'chat' | 'development' | 'tasks' | 'subagent'
   export type ReasoningEffort = 'none' | 'low' | 'high' | 'max'
   export type CostCurrency = 'CNY' | 'USD'
-  export interface ModelProvider {
-    id: ProviderId
-    name: string
-    /** Model id shown to the user; OpenCode Go uses the `opencode-go/<model>` form. */
+  export interface ModelRoute {
+    provider: ProviderId
+    /** Stable model id from the provider's catalog; shown and stored as-is. */
     model: string
+    /** Thinking effort selected for this purpose; must be one of the model's `efforts`. */
+    effort: ReasoningEffort
+  }
+  export interface ModelDefinition {
+    id: string
+    name: string
+    description?: string
     contextWindow: number
     efforts: ReasoningEffort[]
     defaultEffort: ReasoningEffort
+  }
+  export interface ModelProvider {
+    id: ProviderId
+    name: string
+    models: ModelDefinition[]
     capabilities: {
       /** `deepseek`: provider search/fetch APIs; `public`: keyless public search and local reader. */
       web: 'deepseek' | 'public'
       speech: boolean
       balance: boolean
+      /** Account usage limits: OpenCode Go meters or Kimi Code plan quota. */
       usage: boolean
     }
   }
   export interface ModelSettings {
-    provider: ProviderId
+    /** One independently routed model and thinking effort per purpose. */
+    routes: Record<ModelPurpose, ModelRoute>
     /** Per-provider API keys; an empty string clears that provider's saved key. */
     apiKeys: Partial<Record<ProviderId, string>>
-    reasoningEffort: ReasoningEffort
     compactionPercent: number
   }
   export type PermissionId = 'storage' | 'notifications' | 'battery' | 'background' | 'exactAlarm' | 'microphone' | 'calendar' | 'contacts' | 'location'
@@ -103,7 +118,7 @@ declare module '@craft/sdk' {
   /** Manifest-gated Settings API. No App handles native action names or bridge objects. */
   export const settings: {
     get(): SettingsData
-    /** The model providers the host supports, with model and capability metadata. */
+    /** The model providers the host supports, with their model catalogs and capability metadata. */
     providers(): ModelProvider[]
     saveConfig(config: ModelSettings): void
     setWallpaper(wallpaper: BuiltInChatWallpaper): void
@@ -136,17 +151,23 @@ declare module '@craft/sdk' {
     finishedAt?: number
     input: number
     output: number
-    /** Model output tokens per second, excluding tool execution and other non-model wait. */
-    outputRate?: number
     cache: number
     /** Cached prompt share as a 0-100 percentage. */
     cacheRate: number
     requests: number
     webRequests?: number
-    /** Estimated cost at the provider's list prices, in `currency`. */
-    cost: number
+    /** Estimated cost when all rounds share one currency, at the model's list prices. */
+    cost?: number
     /** Absent on older records, where it is CNY. */
     currency?: CostCurrency
+    /** Per-currency totals when providers/models with different currencies were mixed. */
+    costs?: Partial<Record<CostCurrency, number>>
+    /** Some rounds had no official per-token price (subscription plans). */
+    costUnavailable?: boolean
+    /** Model output speed in tokens/second: provider completion tokens divided by cumulative time
+     *  from each round's first output fragment (content/reasoning/tool-call) to its stream end.
+     *  Tool, build and confirmation waits are excluded; absent when not measurable. */
+    outputRate?: number
   }
   export interface DevelopmentProject {
     id: string

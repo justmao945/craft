@@ -115,10 +115,14 @@ export interface TokenUsage {
   requests?: number
   /** Direct Search/Fetch API requests billed separately from model tokens. */
   webRequests?: number
-  /** Estimated cost at the provider's list prices, in `currency`. */
+  /** Estimated cost when all billed usage shares one currency, in `currency`. */
   cost?: number
   /** Currency of `cost`; absent on older records, where it is CNY. */
   currency?: CostCurrency
+  /** Per-currency totals when providers/models with different currencies were mixed. */
+  costs?: Partial<Record<CostCurrency, number>>
+  /** True when some billed usage has no official per-token price (subscription plans). */
+  costUnavailable?: boolean
   /** Model output speed in tokens/second: provider completion tokens over measured generation
    *  time accumulated across the turn's rounds (first output fragment to stream end). */
   outputRate?: number
@@ -189,8 +193,13 @@ export interface TaskUsageRecord {
   cache: number
   requests: number
   webRequests?: number
-  cost: number
+  /** Single-currency total when all rounds shared one currency. */
+  cost?: number
   currency?: CostCurrency
+  /** Per-currency totals for mixed providers/models. */
+  costs?: Partial<Record<CostCurrency, number>>
+  /** Some rounds had no official per-token price (subscription plans). */
+  costUnavailable?: boolean
   /** Last valid model output speed in tokens/second measured for this task. */
   outputRate?: number
   failed?: boolean

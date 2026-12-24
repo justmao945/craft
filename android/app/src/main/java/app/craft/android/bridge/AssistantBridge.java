@@ -2,7 +2,6 @@ package app.craft.android.bridge;
 
 import app.craft.android.agent.AssistantMemory;
 import app.craft.android.agent.EventStore;
-import app.craft.android.core.ModelProviders;
 import app.craft.android.store.CraftStore;
 
 import com.getcapacitor.JSObject;
@@ -22,15 +21,13 @@ public final class AssistantBridge {
 
     static void getAgentConfig(CraftStore store, PluginCall call) {
         try {
+            // The JS host resolves each purpose's endpoint/model/context from the allowlist catalog;
+            // native returns only the stored routes, decrypted keys and preference values.
             JSONObject config = store.getAgentConfig();
             JSObject ret = new JSObject();
-            ret.put("provider", config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
-            ret.put("apiKey", config.optString("apiKey", ""));
-            ret.put("baseUrl", config.optString("baseUrl"));
-            ret.put("model", config.optString("model"));
-            ret.put("reasoningEffort", config.optString("reasoningEffort", "high"));
-            ret.put("contextWindow", config.optLong("contextWindow", 0L));
-            ret.put("compactionPercent", config.optDouble("compactionPercent", 0d));
+            ret.put("routes", config.optJSONObject("routes"));
+            ret.put("apiKeys", config.optJSONObject("apiKeys"));
+            ret.put("compactionPercent", config.optDouble("compactionPercent", 50d));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not read agent config: " + e.getMessage(), e);

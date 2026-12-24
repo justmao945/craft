@@ -1,5 +1,5 @@
-import { providerInfo } from './providers.ts'
-import type { CostCurrency, ProviderId } from './providers.ts'
+import { modelPricing } from './providers.ts'
+import type { CostCurrency } from './providers.ts'
 
 export interface ModelCharge {
   promptTokens: number
@@ -12,6 +12,18 @@ export interface Money {
   currency: CostCurrency
 }
 
+/** Cost fields shared by turn usage, task records and the direct UI consumers. */
+export interface CostSummary {
+  /** Single-currency total, kept while all billed usage shares one currency. */
+  cost?: number
+  /** Currency of `cost`; absent on older records, where it is CNY. */
+  currency?: CostCurrency
+  /** Per-currency totals when a turn mixes providers/models with different currencies. */
+  costs?: Partial<Record<CostCurrency, number>>
+  /** True when some billed usage has no official token price (e.g. a subscription plan). */
+  costUnavailable?: boolean
+}
+
 /** True inside either provider's peak billing window: Beijing Mon-Fri 09:00-12:00 and
  *  14:00-18:00 (UTC 01:00-04:00 and 06:00-10:00). Public holidays are not tracked. */
 export function isPeakWindow(at = Date.now()): boolean {
@@ -22,9 +34,11 @@ export function isPeakWindow(at = Date.now()): boolean {
   return (minutes >= 9 * 60 && minutes < 12 * 60) || (minutes >= 14 * 60 && minutes < 18 * 60)
 }
 
-/** Model token cost for one request at the provider's list prices and applicable peak rate. */
-export function modelCost(providerId: ProviderId, charge: ModelCharge, at = Date.now()): Money {
-  const pricing = providerInfo(providerId).pricing
+/** Token cost for one request at the model's list prices and applicable peak rate.
+ *  Returns undefined when the model has no published per-token price (subscription plans). */
+export function modelCost(providerId: string, modelId: string, charge: ModelCharge, at = Date.now()): Money | undefined {
+  const pricing = modelPricing(providerId, modelId)
+  if (!pricing) return undefined
   const multiplier = isPeakWindow(at) ? pricing.peakMultiplier : 1
   const prompt = Math.max(0, charge.promptTokens)
   const hit = Math.max(0, Math.min(charge.cacheHitTokens, prompt))
@@ -34,10 +48,48 @@ export function modelCost(providerId: ProviderId, charge: ModelCharge, at = Date
   return { amount, currency: pricing.currency }
 }
 
-/** Fee for `count` direct provider web API requests; the public fallback has no direct fee. */
-export function webRequestCost(providerId: ProviderId, count = 1): Money {
-  const pricing = providerInfo(providerId).pricing
+/** Fee for `count` direct provider web API requests; undefined when the model has no list price. */
+export function webRequestCost(providerId: string, modelId: string, count = 1): Money | undefined {
+  const pricing = modelPricing(providerId, modelId)
+  if (!pricing) return undefined
   return { amount: Math.max(0, count) * pricing.webRequestFee, currency: pricing.currency }
+}
+
+/** Adds one known cost to a summary without ever summing different currencies together. */
+export function addCost(target: CostSummary, money: Money | undefined): void {
+  if (!money) {
+    target.costUnavailable = true
+    return
+  }
+  const costs: Partial<Record<CostCurrency, number>> = { ...(target.costs ?? {}) }
+  if (!target.costs && target.cost !== undefined && Number.isFinite(target.cost)) {
+    costs[target.currency ?? 'CNY'] = Math.max(0, target.cost)
+  }
+  costs[money.currency] = (costs[money.currency] ?? 0) + Math.max(0, money.amount)
+  target.costs = costs
+  const currencies = (['CNY', 'USD'] as const).filter((currency) => typeof costs[currency] === 'number')
+  if (currencies.length === 1) {
+    target.cost = costs[currencies[0]] ?? 0
+    target.currency = currencies[0]
+  } else {
+    delete target.cost
+    delete target.currency
+  }
+}
+
+/** Known monetary totals by currency, independent from whether some usage is unpriced. */
+export function costParts(summary: CostSummary): Money[] {
+  if (summary.costs) {
+    const entries = (['CNY', 'USD'] as const).flatMap((currency): Money[] => {
+      const amount = summary.costs?.[currency]
+      return typeof amount === 'number' && Number.isFinite(amount) ? [{ amount: Math.max(0, amount), currency }] : []
+    })
+    if (entries.length) return entries
+  }
+  if (typeof summary.cost === 'number' && Number.isFinite(summary.cost)) {
+    return [{ amount: Math.max(0, summary.cost), currency: summary.currency ?? 'CNY' }]
+  }
+  return []
 }
 
 /** Cached share of prompt tokens as a 0-100 percentage. */

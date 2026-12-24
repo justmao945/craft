@@ -17,8 +17,8 @@ function toWireMessage(message: ModelMessage, compat: ChatCompat): ModelMessage 
   const wire = stripMessageMetadata(message)
   if (wire.role === 'assistant') {
     const toolCalls = wire.tool_calls?.map((call) => ({ ...call, type: call.type ?? 'function' }))
-    // DeepSeek V4 requires reasoning_content on every assistant turn once thinking was used, and
-    // non-empty content on tool-call turns. omp sends "." there because some endpoints reject "".
+    // Thinking providers require reasoning_content on replayed assistant turns; DeepSeek also
+    // requires non-empty content on tool-call turns (omp sends "." there).
     const content = wire.content && wire.content.length > 0
       ? wire.content
       : toolCalls?.length ? compat.emptyToolCallContent : (wire.content ?? null)
@@ -78,7 +78,7 @@ export function buildChatBody(options: ChatBodyOptions): Record<string, unknown>
   }
   const messages = wireMessagesWithPlan(wire, options.plan)
   return {
-    model: options.compat.model,
+    model: options.config.model,
     messages,
     reasoning_effort: options.config.reasoningEffort,
     stream: true,

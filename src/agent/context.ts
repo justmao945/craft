@@ -44,10 +44,12 @@ export interface ContextUsage {
   cache: number
   /** Cached share of input prompt tokens, 0-100. */
   cacheRate: number
-  /** Estimated cost of this round at the provider's list prices, in `currency`. */
-  cost: number
+  /** Estimated cost of this round at the model's official list prices, in `currency`. */
+  cost?: number
   /** Currency of `cost`; absent on older saved rounds, where it is CNY. */
   currency?: CostCurrency
+  /** The model has no official per-token list price (subscription plan). */
+  costUnavailable?: boolean
 }
 
 export type AssistantMessage = TimestampedMessage & {

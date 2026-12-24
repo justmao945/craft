@@ -1,55 +1,92 @@
-import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { settings } from '@craft/sdk'
-import type { BuiltInChatWallpaper, ChatWallpaper, ModelProvider, PermissionItem, ProviderId, SettingsData } from '@craft/sdk'
-import { FALLBACK_PROVIDER, LABELS, PERMISSION_ROWS, WALLPAPERS, formatResetTime, loadSettings, readBalance, readUsage, tokenLabel, wallpaperName, zh } from './data'
-import type { BalanceState, UsageState } from './data'
+import type {
+  BuiltInChatWallpaper,
+  ChatWallpaper,
+  ModelPurpose,
+  ModelRoute,
+  ModelSettings,
+  PermissionItem,
+  ProviderId,
+  ReasoningEffort,
+  SettingsData,
+} from '@craft/sdk'
+import {
+  LABELS,
+  errorMessage,
+  hasKey,
+  loadSettings,
+  parseThreshold,
+  readBalance,
+  readUsage,
+  zh,
+} from './data'
+import type { BalanceState, Page, ProviderReturn, UsageState } from './data'
+import {
+  baselineFromData,
+  cloneRoutes,
+  draftFromData,
+  loadCatalog,
+  normalizedEffort,
+  sameRoutes,
+} from './model-config'
+import type { ModelBaseline, ModelDraft } from './model-config'
+import { ModelsPage, PurposePickerPage } from './models'
+import { ProviderDetailPage, ProvidersPage } from './login'
+import { HomePage, PermissionsPage, WallpaperPage } from './pages'
+import { ConfirmDiscard, Toast, providerById } from './ui'
+import type { ToastState } from './ui'
 import './styles.css'
-
-type Page = 'home' | 'model' | 'providers' | 'provider' | 'wallpaper' | 'permissions'
-
-function Glyph({ children }: { children: ReactNode }) {
-  return <span className="set-icon">{children}</span>
-}
-
-function Chevron() {
-  return <svg className="set-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-}
-
-function SettingsNav({ title, onBack }: { title: string; onBack?: () => void }) {
-  return <header className="set-nav">
-    {onBack && <button className="set-nav-back" aria-label={LABELS.back} onClick={onBack}>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 5-7 7 7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    </button>}
-    <h1 className="set-nav-title">{title}</h1>
-  </header>
-}
+import './model.css'
 
 function SettingsApp() {
-  const [data, setData] = useState<SettingsData>(loadSettings)
-  const [providers] = useState<ModelProvider[]>(() => {
-    try {
-      return settings.providers()
-    } catch {
-      return [FALLBACK_PROVIDER]
-    }
+  const [boot] = useState(() => {
+    const { catalog, catalogFallback } = loadCatalog()
+    const { data, settingsFallback } = loadSettings(catalog)
+    return { catalog, catalogFallback, data, settingsFallback }
   })
-  const providerOf = (id: ProviderId): ModelProvider => providers.find((item) => item.id === id) ?? FALLBACK_PROVIDER
+  const { catalog, catalogFallback, settingsFallback } = boot
+  const [data, setData] = useState<SettingsData>(boot.data)
   const [page, setPage] = useState<Page>('home')
+  const [purposePage, setPurposePage] = useState<ModelPurpose>('chat')
   const [providerPage, setProviderPage] = useState<ProviderId>('deepseek')
-  const [saved, setSaved] = useState('')
-  const [threshold, setThreshold] = useState(String(data.compactionPercent))
+  const [providerReturn, setProviderReturn] = useState<ProviderReturn>('providers')
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const [permissions, setPermissions] = useState<PermissionItem[]>([])
+
+  const [keyInput, setKeyInput] = useState('')
+  const [keyVisible, setKeyVisible] = useState(false)
+  const [keyError, setKeyError] = useState('')
+  const [keySaved, setKeySaved] = useState(false)
   const [balance, setBalance] = useState<BalanceState>({ status: 'idle' })
   const [usage, setUsage] = useState<UsageState>({ status: 'idle' })
-  const [permissions, setPermissions] = useState<PermissionItem[]>([])
+  const balanceSeq = useRef(0)
+  const usageSeq = useRef(0)
+
+  const [baseline, setBaseline] = useState<ModelBaseline>(() => baselineFromData(boot.data))
+  const [draft, setDraft] = useState<ModelDraft>(() => draftFromData(boot.data))
+  const [modelError, setModelError] = useState('')
+  const [justSaved, setJustSaved] = useState(false)
+  const [confirmLeave, setConfirmLeave] = useState(false)
+
+  const thresholdState = parseThreshold(draft.threshold)
+  const modelDirty = !sameRoutes(draft.routes, baseline.routes)
+    || thresholdState.error
+    || thresholdState.value !== baseline.compactionPercent
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   useEffect(() => {
     const onPicked = (event: Event) => {
       const wallpaper = (event as CustomEvent<ChatWallpaper>).detail
       if (wallpaper) setData((current) => ({ ...current, wallpaper }))
     }
-    const onPickError = () => setSaved(LABELS.pickWallpaperError)
+    const onPickError = () => setToast({ text: LABELS.pickWallpaperError, tone: 'error' })
     window.addEventListener('craft:wallpaper-picked', onPicked)
     window.addEventListener('craft:wallpaper-pick-error', onPickError)
     return () => {
@@ -57,12 +94,6 @@ function SettingsApp() {
       window.removeEventListener('craft:wallpaper-pick-error', onPickError)
     }
   }, [])
-
-  useEffect(() => {
-    if (!saved) return
-    const timer = window.setTimeout(() => setSaved(''), 1400)
-    return () => window.clearTimeout(timer)
-  }, [saved])
 
   useEffect(() => {
     if (page !== 'permissions') return
@@ -87,310 +118,357 @@ function SettingsApp() {
   useEffect(() => {
     window.craftSystemBack = () => {
       if (page === 'home') return false
-      if (page === 'provider') setPage('providers')
-      else setPage('home')
+      if (confirmLeave) {
+        setConfirmLeave(false)
+        return true
+      }
+      if (page === 'provider') {
+        setPage(providerReturn)
+        return true
+      }
+      if (page === 'purpose') {
+        setPage('model')
+        return true
+      }
+      if (page === 'model') {
+        if (modelDirty) setConfirmLeave(true)
+        else setPage('home')
+        return true
+      }
+      setPage('home')
       return true
     }
     return () => { delete window.craftSystemBack }
-  }, [page])
+  }, [page, providerReturn, modelDirty, confirmLeave])
 
-  const refreshBalance = async (provider: ProviderId) => {
-    if (!providerOf(provider).capabilities.balance) {
-      setBalance({ status: 'idle' })
+  const refreshBalance = async (id: ProviderId, configured: boolean) => {
+    const provider = providerById(catalog, id)
+    const seq = ++balanceSeq.current
+    if (!configured || !provider.capabilities.balance) {
+      setBalance({ status: configured ? 'idle' : 'empty' })
       return
     }
     setBalance({ status: 'loading' })
-    setBalance(await readBalance(provider))
+    const result = await readBalance(id, configured)
+    if (seq === balanceSeq.current) setBalance(result)
   }
 
-  const refreshUsage = async (provider: ProviderId) => {
-    if (!providerOf(provider).capabilities.usage) {
-      setUsage({ status: 'idle' })
+  const refreshUsage = async (id: ProviderId, configured: boolean) => {
+    const provider = providerById(catalog, id)
+    const seq = ++usageSeq.current
+    if (!configured || !provider.capabilities.usage) {
+      setUsage({ status: configured ? 'idle' : 'empty' })
       return
     }
     setUsage({ status: 'loading' })
-    setUsage(await readUsage(provider))
+    const result = await readUsage(id, configured)
+    if (seq === usageSeq.current) setUsage(result)
   }
 
-  const openProvider = (id: ProviderId) => {
+  const openProvider = (id: ProviderId, from: ProviderReturn) => {
+    const provider = providerById(catalog, id)
+    const configured = hasKey(data.apiKeys, id)
+    balanceSeq.current += 1
+    usageSeq.current += 1
     setProviderPage(id)
+    setProviderReturn(from)
     setPage('provider')
-    const provider = providerOf(id)
-    if (provider.capabilities.balance) void refreshBalance(id)
-    else setBalance({ status: 'idle' })
-    if (provider.capabilities.usage) void refreshUsage(id)
-    else setUsage({ status: 'idle' })
+    setKeyInput(data.apiKeys[id] ?? '')
+    setKeyVisible(false)
+    setKeyError('')
+    setKeySaved(false)
+    setBalance(configured && provider.capabilities.balance ? { status: 'loading' } : { status: 'empty' })
+    setUsage(configured && provider.capabilities.usage ? { status: 'loading' } : { status: 'empty' })
+    if (configured && provider.capabilities.balance) void refreshBalance(id, true)
+    if (configured && provider.capabilities.usage) void refreshUsage(id, true)
   }
 
-  const selectModel = (next: ModelProvider) => {
-    setData((current) => ({
+  const openKeyPage = (provider: ProviderId) => {
+    try {
+      settings.openApiKeyPage(provider)
+      setKeyError('')
+    } catch (error) {
+      const message = errorMessage(error, LABELS.openLinkError)
+      setKeyError(message)
+      setToast({ text: LABELS.openLinkError, tone: 'error' })
+    }
+  }
+
+  const saveKey = () => {
+    const provider = providerById(catalog, providerPage)
+    const trimmed = keyInput.trim()
+    const nextKeys: SettingsData['apiKeys'] = { ...data.apiKeys, [provider.id]: trimmed }
+    const payload: ModelSettings = {
+      routes: cloneRoutes(data.routes),
+      apiKeys: nextKeys,
+      compactionPercent: data.compactionPercent,
+    }
+    try {
+      settings.saveConfig(payload)
+      setData((current) => ({ ...current, apiKeys: nextKeys }))
+      setKeyInput(trimmed)
+      setKeySaved(true)
+      setKeyError('')
+      setToast({ text: trimmed ? LABELS.keySaved : provider.id === 'kimi-code' ? LABELS.planKeyCleared : LABELS.keyCleared, tone: 'ok' })
+      balanceSeq.current += 1
+      usageSeq.current += 1
+      if (trimmed) {
+        if (provider.capabilities.balance) void refreshBalance(provider.id, true)
+        else setBalance({ status: 'idle' })
+        if (provider.capabilities.usage) void refreshUsage(provider.id, true)
+        else setUsage({ status: 'idle' })
+      } else {
+        setBalance({ status: 'empty' })
+        setUsage({ status: 'empty' })
+      }
+    } catch (error) {
+      setKeySaved(false)
+      setKeyError(errorMessage(error, LABELS.saveFailed))
+      setToast({ text: LABELS.saveFailed, tone: 'error' })
+    }
+  }
+
+  const openPurpose = (purpose: ModelPurpose) => {
+    setPurposePage(purpose)
+    setPage('purpose')
+  }
+
+  const selectRoute = (route: ModelRoute) => {
+    setDraft((current) => ({
       ...current,
-      provider: next.id,
-      reasoningEffort: next.efforts.includes(current.reasoningEffort) ? current.reasoningEffort : next.defaultEffort,
+      routes: {
+        ...current.routes,
+        [purposePage]: { ...route, effort: normalizedEffort(catalog, route, route.effort) },
+      },
     }))
+    setJustSaved(false)
+    setModelError('')
   }
 
-  const commitProviderKey = (id: ProviderId) => {
-    const modelProvider = providerOf(data.provider)
-    const effort = modelProvider.efforts.includes(data.reasoningEffort) ? data.reasoningEffort : modelProvider.defaultEffort
+  const changeEffort = (effort: ReasoningEffort) => {
+    setDraft((current) => {
+      const route = current.routes[purposePage]
+      return {
+        ...current,
+        routes: {
+          ...current.routes,
+          [purposePage]: { ...route, effort: normalizedEffort(catalog, route, effort) },
+        },
+      }
+    })
+    setJustSaved(false)
+    setModelError('')
+  }
+
+  const changeThreshold = (threshold: string) => {
+    setDraft((current) => ({ ...current, threshold }))
+    setJustSaved(false)
+    setModelError('')
+  }
+
+  const saveModels = (): boolean => {
+    const parsed = parseThreshold(draft.threshold)
+    if (parsed.value === null) {
+      setModelError(LABELS.compactionInvalid)
+      setToast({ text: LABELS.compactionInvalid, tone: 'error' })
+      return false
+    }
+    const routes = cloneRoutes(draft.routes)
+    const compactionPercent = parsed.value
+    const payload: ModelSettings = {
+      routes: cloneRoutes(routes),
+      apiKeys: { ...data.apiKeys },
+      compactionPercent,
+    }
     try {
-      settings.saveConfig({ provider: data.provider, apiKeys: data.apiKeys, reasoningEffort: effort, compactionPercent: data.compactionPercent })
-      if (effort !== data.reasoningEffort) setData((current) => ({ ...current, reasoningEffort: effort }))
-      setSaved(LABELS.saved)
-      const provider = providerOf(id)
-      if (provider.capabilities.balance) void refreshBalance(id)
-      if (provider.capabilities.usage) void refreshUsage(id)
-    } catch {
-      setSaved('')
+      settings.saveConfig(payload)
+      setData((current) => ({ ...current, routes: cloneRoutes(routes), compactionPercent }))
+      setBaseline({ routes: cloneRoutes(routes), compactionPercent })
+      setDraft({ routes: cloneRoutes(routes), threshold: String(compactionPercent) })
+      setModelError('')
+      setJustSaved(true)
+      setToast({ text: LABELS.savedToast, tone: 'ok' })
+      return true
+    } catch (error) {
+      setJustSaved(false)
+      setModelError(errorMessage(error, LABELS.saveFailed))
+      setToast({ text: LABELS.saveFailed, tone: 'error' })
+      return false
     }
   }
 
-  const commitModel = () => {
-    const provider = providerOf(data.provider)
-    const effort = provider.efforts.includes(data.reasoningEffort) ? data.reasoningEffort : provider.defaultEffort
-    const value = Math.min(100, Math.max(1, Math.round(Number(threshold) || data.compactionPercent)))
-    try {
-      settings.saveConfig({ provider: data.provider, apiKeys: data.apiKeys, reasoningEffort: effort, compactionPercent: value })
-      setData((current) => ({ ...current, reasoningEffort: effort, compactionPercent: value }))
-      setThreshold(String(value))
-      setSaved(LABELS.saved)
-    } catch {
-      setSaved('')
+  const discardDraft = () => {
+    setDraft({
+      routes: cloneRoutes(baseline.routes),
+      threshold: String(baseline.compactionPercent),
+    })
+    setJustSaved(false)
+    setModelError('')
+    setConfirmLeave(false)
+  }
+
+  const goBack = () => {
+    if (page === 'provider') {
+      setPage(providerReturn)
+      return
     }
+    if (page === 'purpose') {
+      setPage('model')
+      return
+    }
+    if (page === 'model') {
+      if (modelDirty) setConfirmLeave(true)
+      else setPage('home')
+      return
+    }
+    setPage('home')
   }
 
   const commitWallpaper = (wallpaper: BuiltInChatWallpaper) => {
     try {
       settings.setWallpaper(wallpaper)
       setData((current) => ({ ...current, wallpaper }))
-    } catch {
-      setSaved('')
+    } catch (error) {
+      setToast({ text: errorMessage(error, LABELS.saveFailed), tone: 'error' })
+    }
+  }
+
+  const pickWallpaper = () => {
+    try {
+      settings.pickWallpaper()
+    } catch (error) {
+      setToast({ text: errorMessage(error, LABELS.pickWallpaperError), tone: 'error' })
     }
   }
 
   if (page === 'model') {
-    const provider = providerOf(data.provider)
-    const hasKey = !!data.apiKeys[data.provider]
-    const triggerTokens = Math.round(provider.contextWindow * (Number(threshold) || data.compactionPercent) / 100)
-    return <div className="set-root">
-      <SettingsNav title={LABELS.model} onBack={() => setPage('home')} />
-      <div className="set-scroll" key={page}>
-        <section className="set-group">
-          <p className="set-group-title">{LABELS.model}</p>
-          <div className="set-card set-model-list" role="group" aria-label={LABELS.model}>
-            {providers.map((item) => {
-              const selected = data.provider === item.id
-              return <button key={item.id} className={`set-model-option${selected ? ' active' : ''}`} aria-pressed={selected}
-                data-testid={`model-${item.id}`} onClick={() => selectModel(item)}>
-                <span className="set-model-copy"><strong>{item.name}</strong><small>{item.model}</small></span>
-                {selected && <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>}
-              </button>
-            })}
-          </div>
-          {!hasKey && <p className="set-page-hint set-model-warning">{LABELS.modelKeyMissing}</p>}
-        </section>
-        <section className="set-group">
-          <p className="set-group-title">{LABELS.generation}</p>
-          <div className="set-card set-generation">
-            <div className="set-setting">
-              <strong>{LABELS.effort}</strong>
-              <small>{LABELS.effortHint}</small>
-              <div className="set-effort" style={{ gridTemplateColumns: `repeat(${provider.efforts.length}, 1fr)` }} role="group" aria-label={LABELS.effort}>
-                {provider.efforts.map((effort) => <button key={effort} className={data.reasoningEffort === effort ? 'active' : ''}
-                  data-testid={`effort-${effort}`} onClick={() => setData({ ...data, reasoningEffort: effort })}>{LABELS[`effort${effort[0].toUpperCase()}${effort.slice(1)}` as keyof typeof LABELS]}</button>)}
-              </div>
-            </div>
-            <div className="set-setting set-compaction">
-              <span><strong>{LABELS.compaction}</strong><small>{zh ? `上下文达到 ${tokenLabel(triggerTokens)} 时压缩` : `Compacts when the context reaches ${tokenLabel(triggerTokens)}`}</small></span>
-              <label className="set-number"><input type="number" inputMode="numeric" min={1} max={100} value={threshold}
-                onChange={(event) => setThreshold(event.target.value)} onBlur={commitModel} /><span>%</span></label>
-            </div>
-          </div>
-        </section>
-        <button className="set-save" onClick={commitModel}>{LABELS.save}</button>
-      </div>
-      {saved && <div className="set-toast">{saved}</div>}
-    </div>
+    return <>
+      <ModelsPage
+        catalog={catalog}
+        data={data}
+        draft={draft}
+        dirty={modelDirty}
+        justSaved={justSaved}
+        error={modelError}
+        catalogFallback={catalogFallback}
+        settingsFallback={settingsFallback}
+        onBack={goBack}
+        onOpenPurpose={openPurpose}
+        onOpenLogin={(id) => openProvider(id, 'model')}
+        onThreshold={changeThreshold}
+        onSave={saveModels}
+      />
+      {confirmLeave && <ConfirmDiscard
+        title={LABELS.discardTitle}
+        hint={LABELS.discardHint}
+        onSave={() => { if (saveModels()) { setConfirmLeave(false); setPage('home') } }}
+        onDiscard={() => { discardDraft(); setPage('home') }}
+        onCancel={() => setConfirmLeave(false)}
+      />}
+      <Toast toast={toast} />
+    </>
+  }
+
+  if (page === 'purpose') {
+    return <>
+      <PurposePickerPage
+        catalog={catalog}
+        apiKeys={data.apiKeys}
+        purpose={purposePage}
+        current={draft.routes[purposePage]}
+        catalogFallback={catalogFallback}
+        onBack={goBack}
+        onSelect={selectRoute}
+        onEffort={changeEffort}
+        onLogin={(id) => openProvider(id, 'purpose')}
+      />
+      <Toast toast={toast} />
+    </>
   }
 
   if (page === 'providers') {
-    return <div className="set-root">
-      <SettingsNav title={LABELS.providers} onBack={() => setPage('home')} />
-      <div className="set-scroll" key={page}>
-        <p className="set-page-hint">{LABELS.providerHint}</p>
-        <div className="set-card set-menu">
-          {providers.map((item) => {
-            const configured = !!data.apiKeys[item.id]
-            return <button key={item.id} className="set-row set-provider-row" data-testid={`provider-row-${item.id}`}
-              onClick={() => openProvider(item.id)}>
-              <span className="set-provider-mark" aria-hidden="true">{item.name.slice(0, 1)}</span>
-              <span className="set-row-copy"><strong>{item.name}</strong><small>{item.model}</small></span>
-              <span className={`set-provider-state${configured ? ' configured' : ''}`}>{configured ? LABELS.configured : LABELS.notConfigured}</span>
-              <Chevron />
-            </button>
-          })}
-        </div>
-      </div>
-    </div>
+    return <>
+      <ProvidersPage
+        catalog={catalog}
+        data={data}
+        catalogFallback={catalogFallback}
+        settingsFallback={settingsFallback}
+        onBack={goBack}
+        onOpen={(id) => openProvider(id, 'providers')}
+      />
+      <Toast toast={toast} />
+    </>
   }
 
   if (page === 'provider') {
-    const provider = providerOf(providerPage)
-    const apiKey = data.apiKeys[provider.id] ?? ''
-    const webNote = provider.capabilities.web === 'deepseek' ? LABELS.webDeepSeek : LABELS.webPublic
-    const speechNote = provider.capabilities.speech ? LABELS.speechOn : LABELS.speechOff
-    return <div className="set-root">
-      <SettingsNav title={provider.name} onBack={() => setPage('providers')} />
-      <div className="set-scroll" key={`${page}-${provider.id}`}>
-        {provider.capabilities.balance && <div className="set-card set-balance" data-testid="model-balance">
-          <div className="set-balance-copy">
-            <span>{LABELS.balance}</span>
-            {balance.status === 'loading' && <small>{LABELS.balanceLoading}</small>}
-            {balance.status === 'empty' && <small>{LABELS.balanceEmpty}</small>}
-            {balance.status === 'error' && <button onClick={() => void refreshBalance(provider.id)}>{LABELS.balanceError}</button>}
-            {balance.status === 'ready' && <small>{balance.value.available ? LABELS.balanceAvailable : LABELS.balanceUnavailable}</small>}
-          </div>
-          {balance.status === 'ready' && <strong data-testid="model-balance-value">{balance.value.total}<small>{balance.value.currency}</small></strong>}
-          {balance.status !== 'empty' && balance.status !== 'error' && <button className="set-balance-refresh" aria-label={LABELS.refreshBalance} disabled={balance.status === 'loading'} onClick={() => void refreshBalance(provider.id)}>
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>}
-        </div>}
-        {provider.capabilities.usage && <div className="set-card set-usage" data-testid="model-usage">
-          <div className="set-usage-head">
-            <span>{LABELS.usage}</span>
-            {usage.status === 'loading' && <small>{LABELS.usageLoading}</small>}
-            {usage.status === 'empty' && <small>{LABELS.usageEmpty}</small>}
-            {usage.status === 'error' && <button onClick={() => void refreshUsage(provider.id)}>{LABELS.usageError}</button>}
-            {usage.status === 'ready' && <button className="set-usage-refresh" aria-label={LABELS.refreshUsage} onClick={() => void refreshUsage(provider.id)}>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </button>}
-          </div>
-          {usage.status === 'ready' && <div className="set-usage-list">
-            {usage.value.limits.map((limit) => {
-              const percent = Math.max(0, Math.min(100, Math.round(limit.percent)))
-              const limited = limit.status === 'rate-limited' || percent >= 100
-              const tone = limited ? ' limited' : percent >= 80 ? ' warning' : ''
-              const label = limit.id === 'rolling' ? LABELS.usageRolling : limit.id === 'weekly' ? LABELS.usageWeekly : LABELS.usageMonthly
-              const reset = zh ? `${formatResetTime(limit.resetsAt)} 重置` : `Resets ${formatResetTime(limit.resetsAt)}`
-              return <div className="set-usage-item" key={limit.id} data-testid={`usage-${limit.id}`}>
-                <div className="set-usage-line"><strong>{label}</strong><span className={tone.trim()}>{percent}%</span></div>
-                <div className="set-usage-bar"><i className={tone.trim()} style={{ width: `${percent}%` }} /></div>
-                <small>{limited ? `${LABELS.usageLimited} · ` : ''}{reset}</small>
-              </div>
-            })}
-          </div>}
-        </div>}
-        <section className="set-group">
-          <p className="set-group-title">{LABELS.service}</p>
-          <div className="set-card set-fields">
-            <div className="set-field">
-              <div className="set-field-head">
-                <span>{LABELS.apiKey}</span>
-                <button type="button" className="set-link" onClick={() => settings.openApiKeyPage(provider.id)}>
-                  {LABELS.applyKey}
-                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3h7v7M13 3 5 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                </button>
-              </div>
-              <input type="password" aria-label={LABELS.apiKey} autoComplete="off" placeholder={provider.id === 'deepseek' ? 'sk-…' : 'oc_…'} value={apiKey}
-                onChange={(event) => setData({ ...data, apiKeys: { ...data.apiKeys, [provider.id]: event.target.value } })} />
-            </div>
-            <div className="set-static-row set-model-row">
-              <span>{provider.model}</span>
-              <small>{tokenLabel(provider.contextWindow)} {zh ? '上下文' : 'context'}</small>
-            </div>
-          </div>
-        </section>
-        <p className="set-page-hint set-capability-hint">{webNote} · {speechNote}</p>
-        <button className="set-save" onClick={() => commitProviderKey(provider.id)}>{LABELS.save}</button>
-      </div>
-      {saved && <div className="set-toast">{saved}</div>}
-    </div>
+    const provider = providerById(catalog, providerPage)
+    const configured = hasKey(data.apiKeys, provider.id)
+    const keyDirty = keyInput.trim() !== (data.apiKeys[provider.id] ?? '').trim()
+    return <>
+      <ProviderDetailPage
+        provider={provider}
+        configured={configured}
+        keyInput={keyInput}
+        keyVisible={keyVisible}
+        keyDirty={keyDirty}
+        keyError={keyError}
+        keySaved={keySaved}
+        balance={balance}
+        usage={usage}
+        catalogFallback={catalogFallback}
+        settingsFallback={settingsFallback}
+        onBack={goBack}
+        onKeyChange={(value) => { setKeyInput(value); setKeySaved(false); setKeyError('') }}
+        onToggleVisible={() => setKeyVisible((value) => !value)}
+        onClear={() => { setKeyInput(''); setKeySaved(false); setKeyError('') }}
+        onSave={saveKey}
+        onOpenKeyPage={() => openKeyPage(provider.id)}
+        onRefreshBalance={() => void refreshBalance(provider.id, configured)}
+        onRefreshUsage={() => void refreshUsage(provider.id, configured)}
+      />
+      <Toast toast={toast} />
+    </>
   }
 
   if (page === 'permissions') {
-    const status = new Map(permissions.map((item) => [item.id, item]))
-    return <div className="set-root">
-      <SettingsNav title={LABELS.permissions} onBack={() => setPage('home')} />
-      <div className="set-scroll" key={page}>
-        <p className="set-page-hint">{LABELS.permissionsHint}</p>
-        <div className="set-card set-menu">
-          {PERMISSION_ROWS.map((row) => {
-            const item = status.get(row.id)
-            const state = item?.state ?? 'denied'
-            const text = state === 'granted' ? LABELS.granted : state === 'settings' ? LABELS.manual : LABELS.notGranted
-            return <button key={row.id} className="set-row set-permission-row" data-testid={`permission-${row.id}`}
-              onClick={() => { try { settings.openPermission(row.id) } catch { setSaved('') } }}>
-              <span className={`set-permission-dot ${state}`} aria-hidden="true" />
-              <span className="set-row-copy"><strong>{row.title}</strong><small>{row.hint}</small></span>
-              <span className={`set-permission-state ${state}`}>{text}</span>
-              <Chevron />
-            </button>
-          })}
-        </div>
-      </div>
-    </div>
+    return <>
+      <PermissionsPage
+        permissions={permissions}
+        onBack={goBack}
+        onOpen={(id) => {
+          try {
+            settings.openPermission(id)
+          } catch (error) {
+            setToast({ text: errorMessage(error, zh ? '无法打开系统设置' : 'Could not open system settings'), tone: 'error' })
+          }
+        }}
+      />
+      <Toast toast={toast} />
+    </>
   }
 
   if (page === 'wallpaper') {
-    const customWallpaper = typeof data.wallpaper === 'object' ? data.wallpaper : null
-    return <div className="set-root">
-      <SettingsNav title={LABELS.wallpaper} onBack={() => setPage('home')} />
-      <div className="set-scroll" key={page}>
-        <p className="set-page-hint">{LABELS.wallpaperHint}</p>
-        <div className="set-wallpaper-grid" role="group" aria-label={LABELS.wallpaper}>
-          <button className={`set-wallpaper${customWallpaper ? ' selected' : ''}`} data-testid="wallpaper-custom"
-            aria-pressed={!!customWallpaper} onClick={() => settings.pickWallpaper()}>
-            <span className={`set-wallpaper-preview custom${customWallpaper ? ' image' : ''}`}
-              style={customWallpaper ? { backgroundImage: `url("${customWallpaper.uri}")` } : undefined}>
-              {customWallpaper
-                ? <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>
-                : <svg className="set-wallpaper-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>}
-            </span>
-            <span>{LABELS.wallpaperImage}</span>
-          </button>
-          {WALLPAPERS.map((wallpaper) => <button className={`set-wallpaper${data.wallpaper === wallpaper ? ' selected' : ''}`}
-            key={wallpaper} aria-pressed={data.wallpaper === wallpaper} onClick={() => commitWallpaper(wallpaper)} data-testid={`wallpaper-${wallpaper}`}>
-            <span className={`set-wallpaper-preview ${wallpaper}`}>
-              {data.wallpaper === wallpaper && <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg>}
-            </span>
-            <span>{wallpaperName(wallpaper)}</span>
-          </button>)}
-        </div>
-      </div>
-    </div>
+    return <>
+      <WallpaperPage
+        wallpaper={data.wallpaper}
+        onBack={goBack}
+        onPick={pickWallpaper}
+        onSelect={commitWallpaper}
+      />
+      <Toast toast={toast} />
+    </>
   }
 
-  const activeProvider = providerOf(data.provider)
-  const modelReady = !!data.apiKeys[data.provider]
-  const configuredProviders = providers.filter((item) => !!data.apiKeys[item.id]).length
-  return <div className="set-root">
-    <SettingsNav title={LABELS.title} />
-    <div className="set-scroll" key={page}>
-      <div className="set-card set-menu">
-        <button className="set-row" onClick={() => setPage('model')} data-testid="settings-model">
-          <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="16" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" /><circle cx="8" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" /></svg></Glyph>
-          <span className="set-row-copy"><strong>{LABELS.model}</strong><small>{activeProvider.name} · {modelReady ? LABELS.configured : LABELS.notConfigured}</small></span>
-          <Chevron />
-        </button>
-        <button className="set-row" onClick={() => setPage('providers')} data-testid="settings-providers">
-          <Glyph><svg viewBox="0 0 24 24" fill="none"><circle cx="15" cy="9" r="3.2" stroke="currentColor" strokeWidth="1.8" /><path d="m12.6 11.4-7.1 7.1M6.5 15.5l2 2M8.5 13.5l2 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></Glyph>
-          <span className="set-row-copy"><strong>{LABELS.providers}</strong><small>{configuredProviders}/{providers.length} {zh ? '已登录' : 'signed in'}</small></span>
-          <Chevron />
-        </button>
-        <button className="set-row" onClick={() => setPage('wallpaper')} data-testid="settings-wallpaper">
-          <Glyph><svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" strokeWidth="1.8" /><path d="m6.5 16 4-4 3 3 2-2 2 2M15.5 8.5h.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Glyph>
-          <span className="set-row-copy"><strong>{LABELS.wallpaper}</strong><small>{wallpaperName(data.wallpaper)}</small></span>
-          <Chevron />
-        </button>
-        <button className="set-row" onClick={() => setPage('permissions')} data-testid="settings-permissions">
-          <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6l-7-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Glyph>
-          <span className="set-row-copy"><strong>{LABELS.permissions}</strong><small>{LABELS.permissionsSubtitle}</small></span>
-          <Chevron />
-        </button>
-      </div>
-      <p className="set-footnote">{zh ? '开物' : 'Kaiwu Craft'} · {zh ? '系统应用' : 'System App'}</p>
-    </div>
-  </div>
+  return <>
+    <HomePage
+      catalog={catalog}
+      data={data}
+      catalogFallback={catalogFallback}
+      settingsFallback={settingsFallback}
+      onNavigate={setPage}
+    />
+    <Toast toast={toast} />
+  </>
 }
 
 createRoot(document.getElementById('root')!).render(<SettingsApp />)

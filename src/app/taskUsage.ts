@@ -14,6 +14,8 @@ export type TaskUsageSource = {
   webRequests?: number
   cost?: number
   currency?: CostCurrency
+  costs?: Partial<Record<CostCurrency, number>>
+  costUnavailable?: boolean
   outputRate?: number
 }
 
@@ -22,6 +24,18 @@ export function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
   const input = Math.max(0, source.input || 0)
   const cache = Math.min(input, Math.max(0, source.cache || 0))
   const outputRate = sanitizeOutputRate(source.outputRate)
+  const costs: Partial<Record<CostCurrency, number>> = {}
+  if (source.costs) {
+    for (const currency of ['CNY', 'USD'] as const) {
+      const amount = source.costs[currency]
+      if (typeof amount === 'number' && Number.isFinite(amount)) costs[currency] = Math.max(0, amount)
+    }
+  }
+  const currencies = (['CNY', 'USD'] as const).filter((currency) => typeof costs[currency] === 'number')
+  const rawCost = typeof source.cost === 'number' && Number.isFinite(source.cost) ? Math.max(0, source.cost) : undefined
+  const cost = rawCost ?? (currencies.length === 1 ? costs[currencies[0]] : undefined)
+  const currency = source.currency ?? (currencies.length === 1 ? currencies[0] : undefined)
+  const hasCostFields = cost !== undefined || currencies.length > 0 || source.costUnavailable === true
   return {
     ...(source.id ? { id: source.id } : {}),
     startedAt: source.startedAt,
@@ -32,8 +46,12 @@ export function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
     cacheRate: input > 0 ? cache / input * 100 : 0,
     requests: source.requests ?? 0,
     ...(source.webRequests ? { webRequests: source.webRequests } : {}),
-    cost: Math.max(0, source.cost ?? 0),
-    ...(source.currency ? { currency: source.currency } : {}),
+    // A live placeholder before the first round reports is a zeroed preview; real unpriced turns
+    // (subscription plans) carry costUnavailable instead of a fabricated zero price.
+    ...(cost !== undefined ? { cost } : hasCostFields ? {} : { cost: 0 }),
+    ...(currency ? { currency } : {}),
+    ...(currencies.length ? { costs } : {}),
+    ...(source.costUnavailable ? { costUnavailable: true } : {}),
     ...(outputRate !== undefined ? { outputRate } : {}),
   }
 }

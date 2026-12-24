@@ -2,15 +2,21 @@ import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { AgentConfig, AppWorkState, ChatMessage, AppInfo, CompiledAppIcon, SessionState, Snapshot, StorageStatus, TaskUsageRecord, TodoItem, Workspace } from '../shared/types'
 import type { ScheduleKind, ScheduleTask, ScheduleUnit } from '../shared/schedules'
-import { DEFAULT_COMPACTION_PERCENT, normalizeEffort, providerInfo } from '../shared/providers'
+import { normalizeModelSettings, resolveAgentConfig } from '../shared/providers'
+import type { CostCurrency, ModelPurpose } from '../shared/providers'
 import { sanitizeOutputRate } from '../shared/outputRate'
 
-/** The raw agent-config record as native storage returns it; provider metadata is resolved here. */
+/** The raw model-settings record as native storage returns it; endpoints, wire models and
+ *  context windows are resolved from the allowlist catalog here, never from stored payload. */
 interface StoredAgentConfig {
-  provider?: string
-  apiKey?: string
-  reasoningEffort?: string
-  compactionPercent?: number
+  routes?: unknown
+  apiKeys?: unknown
+  /** Legacy global thinking effort kept for migrating old stored settings. */
+  reasoningEffort?: unknown
+  compactionPercent?: unknown
+  /** Legacy single-provider fields kept for reading old native installs. */
+  provider?: unknown
+  apiKey?: unknown
 }
 
 /** What decides whether a task fires on time and is seen. */
@@ -227,11 +233,6 @@ export function appManifest(app: AppInfo): string {
   return JSON.stringify({ id: app.id, name: app.name, runtimeVersion: 1, entry: 'main.tsx', permissions: ['storage'] }, null, 2)
 }
 
-/** The saved trigger when it is in range, else the default. */
-function normalizeCompactionPercent(percent: number | undefined): number {
-  return percent && percent > 0 && percent <= 100 ? percent : DEFAULT_COMPACTION_PERCENT
-}
-
 function assertPath(path: string): void {
   if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new Error('Invalid workspace path')
 }
@@ -321,8 +322,22 @@ export const appStore = {
         if (!item || typeof item !== 'object') return []
         const raw = item as Partial<TaskUsageRecord>
         if (typeof raw.id !== 'string' || !raw.id) return []
-        const numbers = [raw.startedAt, raw.finishedAt, raw.input, raw.output, raw.cache, raw.requests, raw.cost]
+        const numbers = [raw.startedAt, raw.finishedAt, raw.input, raw.output, raw.cache, raw.requests]
         if (numbers.some((value) => typeof value !== 'number' || !Number.isFinite(value))) return []
+        const costs: Partial<Record<CostCurrency, number>> = {}
+        if (raw.costs && typeof raw.costs === 'object') {
+          for (const currency of ['CNY', 'USD'] as const) {
+            const amount = (raw.costs as Partial<Record<CostCurrency, unknown>>)[currency]
+            if (typeof amount === 'number' && Number.isFinite(amount)) costs[currency] = Math.max(0, amount)
+          }
+        }
+        const currencies = (['CNY', 'USD'] as const).filter((currency) => typeof costs[currency] === 'number')
+        const rawCost = typeof raw.cost === 'number' && Number.isFinite(raw.cost) ? Math.max(0, raw.cost) : undefined
+        const cost = rawCost ?? (currencies.length === 1 ? costs[currencies[0]] : undefined)
+        const currency: CostCurrency | undefined = raw.currency === 'USD' || raw.currency === 'CNY'
+          ? raw.currency
+          : currencies.length === 1 ? currencies[0] : undefined
+        const costUnavailable = raw.costUnavailable === true
         return [{
           id: raw.id,
           startedAt: raw.startedAt as number,
@@ -332,8 +347,10 @@ export const appStore = {
           cache: raw.cache as number,
           requests: raw.requests as number,
           webRequests: typeof raw.webRequests === 'number' && Number.isFinite(raw.webRequests) ? raw.webRequests : undefined,
-          cost: raw.cost as number,
-          currency: raw.currency === 'USD' ? 'USD' : raw.currency === 'CNY' ? 'CNY' : undefined,
+          ...(cost !== undefined ? { cost } : {}),
+          ...(currency ? { currency } : {}),
+          ...(currencies.length ? { costs } : {}),
+          ...(costUnavailable ? { costUnavailable } : {}),
           outputRate: sanitizeOutputRate(raw.outputRate),
           failed: raw.failed === true ? true : undefined,
   }]
@@ -364,20 +381,11 @@ export const appStore = {
     await bridge.store.saveSession({ json: JSON.stringify(session) })
   },
 
-  async getAgentConfig(): Promise<AgentConfig> {
+  async getAgentConfig(purpose: ModelPurpose = 'chat'): Promise<AgentConfig> {
     const stored = await bridge.store.getAgentConfig()
-    const provider = providerInfo(stored.provider)
-    // Only the provider, key, thinking level and compaction trigger are user choices; the endpoint,
-    // model and context window come from the provider catalog, never from the stored payload.
-    return {
-      provider: provider.id,
-      apiKey: stored.apiKey ?? '',
-      baseUrl: provider.baseUrl,
-      model: provider.wireModel,
-      reasoningEffort: normalizeEffort(provider.id, stored.reasoningEffort),
-      contextWindow: provider.contextWindow,
-      compactionPercent: normalizeCompactionPercent(stored.compactionPercent),
-    }
+    // Only routes, per-provider keys, thinking level and compaction trigger are user choices; the
+    // endpoint, wire model and context window come from the allowlist catalog, never from storage.
+    return resolveAgentConfig(normalizeModelSettings(stored), purpose)
   },
 
 }

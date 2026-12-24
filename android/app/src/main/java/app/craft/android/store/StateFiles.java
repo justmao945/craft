@@ -107,21 +107,27 @@ final class StateFiles {
     }
 
     /**
-     * Stores agent configuration. Each provider's API key is AES/GCM encrypted with an Android
-     * Keystore key and never logged; an empty string clears that key, absent keeps it. The endpoint
-     * and model are resolved from the provider id at read time, never stored or trusted.
+     * Stores per-purpose model routes (provider, model and effort) plus settings. Each provider's
+     * API key is AES/GCM encrypted with an Android Keystore key and never logged; an empty string
+     * clears that key, absent keeps it. Endpoints, wire models and context windows are resolved
+     * from the allowlist catalog at read time, never stored or trusted.
      */
-    public void setAgentConfig(String provider, JSONObject apiKeys, String reasoningEffort, Double compactionPercent)
-            throws IOException, GeneralSecurityException, JSONException {
+    public void setAgentConfig(JSONObject input) throws IOException, GeneralSecurityException, JSONException {
+        JSONObject payload = input == null ? new JSONObject() : input;
         JSONObject config = readAgentConfig();
-        String nextProvider = ModelProviders.normalize(provider);
-        config.put("provider", nextProvider);
         JSONObject storedKeys = config.optJSONObject("apiKeys");
         if (storedKeys == null) {
             storedKeys = new JSONObject();
             // Keep a pre-provider DeepSeek key when upgrading the config shape.
             String legacy = config.optString("apiKey", "");
             if (!legacy.isEmpty()) storedKeys.put(ModelProviders.DEEPSEEK, legacy);
+        }
+        JSONObject apiKeys = payload.optJSONObject("apiKeys");
+        if (apiKeys == null && payload.has("apiKey")) {
+            String legacyProvider = payload.has("provider")
+                    ? ModelProviders.normalize(payload.optString("provider", ModelProviders.DEFAULT_PROVIDER))
+                    : ModelProviders.normalize(config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+            apiKeys = new JSONObject().put(legacyProvider, payload.optString("apiKey", ""));
         }
         if (apiKeys != null) {
             for (String id : ModelProviders.ids()) {
@@ -136,10 +142,30 @@ final class StateFiles {
         config.remove("baseUrl");
         config.remove("model");
         config.remove("contextWindow");
-        config.put("reasoningEffort", ModelProviders.normalizeEffort(
-                nextProvider, reasoningEffort == null ? config.optString("reasoningEffort", "high") : reasoningEffort));
-        if (compactionPercent != null && compactionPercent > 0 && compactionPercent <= 100) {
-            config.put("compactionPercent", compactionPercent);
+
+        String storedEffort = hasValue(config, "reasoningEffort") ? config.optString("reasoningEffort", "") : null;
+        String legacyEffort = hasValue(payload, "reasoningEffort")
+                ? payload.optString("reasoningEffort", "") : storedEffort;
+        JSONObject routes = normalizeRoutes(config);
+        JSONObject inputRoutes = payload.optJSONObject("routes");
+        if (inputRoutes != null) {
+            for (String purpose : ModelProviders.purposes()) {
+                routes.put(purpose, normalizeRoute(
+                        inputRoutes.optJSONObject(purpose), routes.optJSONObject(purpose), legacyEffort));
+            }
+        } else if (payload.has("provider")) {
+            // Legacy single-provider save payload: apply that provider's default to every purpose.
+            String provider = ModelProviders.normalize(payload.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+            for (String purpose : ModelProviders.purposes()) {
+                routes.put(purpose, defaultRoute(provider, legacyEffort));
+            }
+        }
+        config.put("routes", routes);
+        config.remove("provider");
+        config.remove("reasoningEffort");
+        if (payload.has("compactionPercent")) {
+            double compaction = payload.optDouble("compactionPercent", 0d);
+            if (compaction > 0 && compaction <= 100) config.put("compactionPercent", compaction);
         }
         StoreIo.atomicWriteString(agentConfigFile(), config.toString());
     }
@@ -147,28 +173,91 @@ final class StateFiles {
     public JSONObject getAgentConfig() throws IOException, GeneralSecurityException, JSONException {
         JSONObject config = readAgentConfig();
         JSONObject out = new JSONObject();
-        String provider = ModelProviders.normalize(config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
         JSONObject storedKeys = config.optJSONObject("apiKeys");
         JSONObject keys = new JSONObject();
         for (String id : ModelProviders.ids()) {
             String encrypted = storedKeys == null ? "" : storedKeys.optString(id, "");
-            // Pre-provider layout: a single root key belonged to DeepSeek.
-            if (storedKeys == null && ModelProviders.DEEPSEEK.equals(id)) {
-                encrypted = config.optString("apiKey", "");
+            // Pre-provider layout: a single root key belonged to DeepSeek; keep reading it until the
+            // next save migrates the ciphertext into apiKeys.
+            if (ModelProviders.DEEPSEEK.equals(id) && (storedKeys == null || encrypted.isEmpty())) {
+                String legacy = config.optString("apiKey", "");
+                if (!legacy.isEmpty()) encrypted = legacy;
             }
             keys.put(id, decryptKey(encrypted));
         }
-        out.put("provider", provider);
+        out.put("routes", normalizeRoutes(config));
         out.put("apiKeys", keys);
-        out.put("apiKey", keys.optString(provider, ""));
-        out.put("baseUrl", ModelProviders.baseUrl(provider));
-        out.put("model", ModelProviders.model(provider));
-        out.put("reasoningEffort", ModelProviders.normalizeEffort(provider, config.optString("reasoningEffort", "high")));
-        out.put("contextWindow", ModelProviders.contextWindow(provider));
         double compaction = config.optDouble("compactionPercent", 0d);
         if (!(compaction > 0 && compaction <= 100)) compaction = 50d;
         out.put("compactionPercent", compaction);
         return out;
+    }
+
+    /** Normalizes stored routes, migrating a legacy provider-only config and old global effort.
+     *  A missing tasks route copies the old chat route so scheduled tasks keep their behavior. */
+    private static JSONObject normalizeRoutes(JSONObject config) throws JSONException {
+        String legacyProvider = config.optString("provider", ModelProviders.DEFAULT_PROVIDER);
+        String legacyEffort = hasValue(config, "reasoningEffort") ? config.optString("reasoningEffort", "") : null;
+        JSONObject fallback = defaultRoute(legacyProvider, legacyEffort);
+        JSONObject stored = config.optJSONObject("routes");
+        JSONObject routes = new JSONObject();
+        for (String purpose : ModelProviders.purposes()) {
+            boolean tasksMissing = ModelProviders.PURPOSE_TASKS.equals(purpose)
+                    && (stored == null || !stored.has(purpose) || stored.isNull(purpose));
+            if (tasksMissing) {
+                routes.put(purpose, normalizeRoute(
+                        routes.optJSONObject(ModelProviders.PURPOSE_CHAT), fallback, legacyEffort));
+                continue;
+            }
+            JSONObject entry = stored == null ? null : stored.optJSONObject(purpose);
+            routes.put(purpose, normalizeRoute(entry, fallback, legacyEffort));
+        }
+        return routes;
+    }
+
+    /** A valid provider/model from the allowlist is kept; a missing/invalid entry falls back.
+     *  A route without its own effort uses the legacy global effort only when the model accepts it. */
+    private static JSONObject normalizeRoute(JSONObject route, JSONObject fallback, String legacyEffort) throws JSONException {
+        if (route != null) {
+            String provider = route.optString("provider", "");
+            if (isProvider(provider)) {
+                String effort = hasValue(route, "effort")
+                        ? route.optString("effort", "") : (legacyEffort == null ? "" : legacyEffort);
+                return route(provider, route.optString("model", ""), effort);
+            }
+        }
+        if (fallback != null) {
+            String provider = fallback.optString("provider", ModelProviders.DEFAULT_PROVIDER);
+            if (isProvider(provider)) {
+                return route(provider, fallback.optString("model", ""), fallback.optString("effort", ""));
+            }
+        }
+        return defaultRoute(ModelProviders.DEFAULT_PROVIDER, legacyEffort);
+    }
+
+    private static JSONObject route(String provider, String model, String effort) throws JSONException {
+        String normalizedProvider = ModelProviders.normalize(provider);
+        String normalizedModel = ModelProviders.normalizeModel(normalizedProvider, model);
+        return new JSONObject()
+                .put("provider", normalizedProvider)
+                .put("model", normalizedModel)
+                .put("effort", ModelProviders.normalizeEffort(normalizedProvider, normalizedModel, effort));
+    }
+
+    private static JSONObject defaultRoute(String provider, String legacyEffort) throws JSONException {
+        String normalized = ModelProviders.normalize(provider);
+        return route(normalized, ModelProviders.defaultModel(normalized), legacyEffort == null ? "" : legacyEffort);
+    }
+
+    private static boolean hasValue(JSONObject object, String key) {
+        return object != null && object.has(key) && !object.isNull(key);
+    }
+
+    private static boolean isProvider(String id) {
+        for (String known : ModelProviders.ids()) {
+            if (known.equals(id)) return true;
+        }
+        return false;
     }
 
     private static String decryptKey(String encrypted) {

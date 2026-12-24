@@ -120,27 +120,45 @@ public final class ScheduledTaskWorker extends Worker {
     }
 
     private static String runAgent(CraftStore store, String brief, String taskId) throws Exception {
-        JSONObject config = store.getAgentConfig();
-        String apiKey = config.getString("apiKey");
-        if (apiKey.isEmpty()) throw new IllegalStateException("Configure the model API key before running scheduled AI tasks");
-        // Resolve the endpoint/model from the allowlisted provider catalog; never read them from disk.
-        String provider = ModelProviders.normalize(config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
-        String endpoint = ModelProviders.baseUrl(provider);
-        String model = ModelProviders.model(provider);
-        String effort = ModelProviders.normalizeEffort(provider, config.optString("reasoningEffort", "high"));
-        JSONArray messages = new JSONArray()
-                .put(new JSONObject().put("role", "system").put("content",
-                        agentSystemPrompt(ZonedDateTime.now())))
-                .put(new JSONObject().put("role", "user").put("content", brief));
-        JSONObject body = new JSONObject()
-                .put("model", model)
-                .put("reasoning_effort", effort)
-                .put("messages", messages)
-                .put("stream", false);
-        JSONObject response = request(endpoint, apiKey, body, ModelProviders.requestHeaders(provider, "craft-schedule-" + taskId));
+        JSONObject agent = agentRequest(store.getAgentConfig(), brief, ZonedDateTime.now());
+        JSONObject response = request(
+                agent.getString("endpoint"),
+                agent.getString("apiKey"),
+                agent.getJSONObject("body"),
+                ModelProviders.requestHeaders(agent.getString("provider"), "craft-schedule-" + taskId));
         String content = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
         if (content.trim().isEmpty()) throw new JSONException("Model returned an empty response");
         return content;
+    }
+
+    /** Builds the model request for a scheduled agent task from its saved tasks route only. */
+    static JSONObject agentRequest(JSONObject config, String brief, ZonedDateTime now) throws JSONException {
+        // Native scheduled agents use the tasks route; resolve provider/model/key/effort from the allowlist.
+        JSONObject routes = config.getJSONObject("routes");
+        JSONObject route = routes.optJSONObject(ModelProviders.PURPOSE_TASKS);
+        String provider = ModelProviders.normalize(route == null
+                ? ModelProviders.DEFAULT_PROVIDER : route.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+        String model = ModelProviders.normalizeModel(provider, route == null ? "" : route.optString("model", ""));
+        JSONObject apiKeys = config.getJSONObject("apiKeys");
+        String apiKey = apiKeys.optString(provider, "");
+        if (apiKey.isEmpty()) throw new IllegalStateException("Configure the model API key before running scheduled AI tasks");
+        // Resolve the endpoint/wire model from the allowlisted provider catalog; never read them from disk.
+        String endpoint = ModelProviders.baseUrl(provider);
+        String wireModel = ModelProviders.wireModel(provider, model);
+        String effort = ModelProviders.normalizeEffort(provider, model, route == null ? "" : route.optString("effort", ""));
+        JSONArray messages = new JSONArray()
+                .put(new JSONObject().put("role", "system").put("content", agentSystemPrompt(now)))
+                .put(new JSONObject().put("role", "user").put("content", brief));
+        JSONObject body = new JSONObject()
+                .put("model", wireModel)
+                .put("reasoning_effort", effort)
+                .put("messages", messages)
+                .put("stream", false);
+        return new JSONObject()
+                .put("provider", provider)
+                .put("endpoint", endpoint)
+                .put("apiKey", apiKey)
+                .put("body", body);
     }
 
     static String agentSystemPrompt(ZonedDateTime now) {

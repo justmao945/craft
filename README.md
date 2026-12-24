@@ -27,7 +27,7 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 
 1. Install `craft-release.apk`.
 2. Allow file access so Kaiwu Craft can save conversations, source code, and builds.
-3. Pick a model in Model and configure its API key under Sign in: DeepSeek or OpenCode Go.
+3. Pick the model for each purpose (chat, development, scheduled agent runs, subagent) in Model and configure each provider's API key under Sign in: DeepSeek, OpenCode Go or Kimi Code.
 4. Tell Kaiwu Craft what you want, for example: **“Build a small tool that tracks how much water I drink each day.”**
 
 ## Data and Boundaries
@@ -35,13 +35,16 @@ Apps are app modules that run inside Kaiwu Craft, not standalone APKs. Every App
 - App source code, builds, and version history are stored on your device in `Documents/Craft`; the
   assistant's conversation database, tasks and encrypted settings live in Craft's private storage.
 - API keys are encrypted with Android Keystore; each provider key is sent only to that provider.
-- Sign in shows each provider's API account info: DeepSeek balance, or OpenCode Go's 5-hour, weekly and monthly usage limits.
-- Model inference uses the selected provider. DeepSeek also provides its search/fetch APIs, speech,
-  image uploads and account balance; OpenCode Go uses keyless public search (Parallel and Exa MCP
+- Sign in shows each provider's API account info: DeepSeek balance, OpenCode Go's 5-hour, weekly and monthly usage limits, or Kimi Code's 5-hour, 7-day and monthly plan quota.
+- Model inference uses the provider and thinking effort chosen for that purpose. DeepSeek also
+  provides its search/fetch APIs, speech, image uploads and account balance; OpenCode Go and Kimi
+  Code (K3.1 Pro / K3.2 Flash subscription models) use keyless public search (Parallel and Exa MCP
   primary; Keenable public endpoint only as a fallback when both return nothing) with a local page
-  reader, and has no speech or balance service.
+  reader, and have no speech or balance service. Kimi Code has no published per-token price, so its
+  usage shows cost as unavailable.
 - Attached images are resized to at most 1568px and compressed toward 500 KiB before upload;
-  DeepSeek stores them through its Files API, while OpenCode Go receives inline image URLs.
+  DeepSeek stores them through its Files API, while OpenCode Go and Kimi Code receive inline image
+  URLs.
 - Every App and environment runs on its own origin with isolated data, and the assistant's memory
   does not belong to any app.
 

@@ -24,6 +24,15 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
 /** Settings host capability, dispatched only for the Settings system App. */
 final class SettingsCapability {
     private SettingsCapability() {
@@ -37,6 +46,7 @@ final class SettingsCapability {
         if ("settings:openApiKeyPage".equals(action)) return openApiKeyPage(bridge, payload);
         if ("settings:permissions".equals(action)) return permissions(bridge.context());
         if ("settings:openPermission".equals(action)) return openPermission(bridge, new JSONObject(payload).optString("id", ""));
+        if ("settings:usage".equals(action)) return usage(bridge, new JSONObject(payload));
         throw new IllegalArgumentException("Unknown settings action: " + action);
     }
 
@@ -189,29 +199,138 @@ final class SettingsCapability {
         if (!launch(context, activity, intent)) throw new ActivityNotFoundException("App details are unavailable");
     }
 
+    private static final int USAGE_CONNECT_TIMEOUT_MS = 10_000;
+    private static final int USAGE_READ_TIMEOUT_MS = 15_000;
+
+    private static final class UsageHttpException extends IOException {
+        final int status;
+
+        UsageHttpException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    /** Starts a manifest-gated native usage request; the result returns as a craft:usage-result event. */
+    private static String usage(SystemAppBridge bridge, JSONObject input) throws Exception {
+        String requestId = input.optString("requestId", "");
+        if (requestId.isEmpty() || requestId.length() > 80) {
+            throw new IllegalArgumentException("Missing usage request id");
+        }
+        String provider = input.optString("provider", "");
+        String url = ModelProviders.usageUrl(provider);
+        if (url == null) throw new IllegalArgumentException("This provider does not report usage limits");
+        JSONObject keys = bridge.store().getAgentConfig().optJSONObject("apiKeys");
+        String apiKey = keys == null ? "" : keys.optString(provider, "");
+        if (apiKey.isEmpty()) {
+            bridge.notifyPage(usageEvent(usageError(requestId, "Add an API key to see usage limits", 0)));
+            return "";
+        }
+        new Thread(() -> bridge.notifyPage(usageRequestScript(requestId, url, apiKey)), "craft-usage").start();
+        return "";
+    }
+
+    private static String usageRequestScript(String requestId, String url, String apiKey) {
+        JSONObject result;
+        try {
+            JSONObject payload = requestUsage(url, apiKey);
+            result = new JSONObject().put("requestId", requestId).put("ok", true).put("payload", payload);
+        } catch (UsageHttpException e) {
+            result = usageError(requestId, e.getMessage(), e.status);
+        } catch (SocketTimeoutException e) {
+            result = usageError(requestId, "Usage request timed out", 0);
+        } catch (Exception e) {
+            String detail = e.getMessage();
+            String message = "Usage request failed"
+                    + (detail == null || detail.trim().isEmpty() ? "" : ": " + detail.trim());
+            result = usageError(requestId, message, 0);
+        }
+        return usageEvent(result);
+    }
+
+    private static JSONObject usageError(String requestId, String message, int status) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("requestId", requestId);
+            result.put("ok", false);
+            result.put("message", message);
+            if (status > 0) result.put("status", status);
+        } catch (JSONException ignored) {
+            // String and integer fields cannot fail to encode.
+        }
+        return result;
+    }
+
+    private static String usageEvent(JSONObject result) {
+        return "window.dispatchEvent(new CustomEvent('craft:usage-result',{detail:" + result + "}))";
+    }
+
+    private static JSONObject requestUsage(String url, String apiKey) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            connection.setRequestMethod("GET");
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(USAGE_CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(USAGE_READ_TIMEOUT_MS);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+            connection.setRequestProperty("User-Agent", ModelProviders.USER_AGENT);
+            int status = connection.getResponseCode();
+            boolean success = status >= 200 && status < 300;
+            String body = readResponse(success ? connection.getInputStream() : connection.getErrorStream());
+            if (!success) throw new UsageHttpException(status, usageErrorMessage(body, status));
+            if (body.isEmpty()) throw new IOException("Usage response was empty");
+            try {
+                return new JSONObject(body);
+            } catch (JSONException e) {
+                throw new IOException("Usage response was not JSON", e);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static String usageErrorMessage(String body, int status) {
+        if (body != null && !body.trim().isEmpty()) {
+            try {
+                JSONObject parsed = new JSONObject(body);
+                JSONObject error = parsed.optJSONObject("error");
+                String message = error == null ? "" : error.optString("message", "");
+                if (message.trim().isEmpty()) message = parsed.optString("message", "");
+                if (!message.trim().isEmpty()) return message.trim();
+            } catch (JSONException ignored) {
+                // Use the status line when the provider body is not JSON.
+            }
+        }
+        return "Usage request failed (" + status + ")";
+    }
+
+    private static String readResponse(InputStream input) throws IOException {
+        if (input == null) return "";
+        StringBuilder out = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) out.append(line).append('\n');
+        }
+        return out.toString().trim();
+    }
+
     private static String data(CraftStore store) throws Exception {
         JSONObject out = new JSONObject();
         JSONObject config = store.getAgentConfig();
-        out.put("provider", config.optString("provider", ModelProviders.DEFAULT_PROVIDER));
+        JSONObject routes = config.optJSONObject("routes");
         JSONObject keys = config.optJSONObject("apiKeys");
+        out.put("routes", routes == null ? new JSONObject() : routes);
         out.put("apiKeys", keys == null ? new JSONObject() : keys);
-        out.put("reasoningEffort", config.optString("reasoningEffort", "high"));
         out.put("compactionPercent", config.optDouble("compactionPercent", 50.0));
         out.put("wallpaper", WallpaperStore.read(store));
         return out.toString();
     }
 
     private static String saveConfig(SystemAppBridge bridge, JSONObject input) throws Exception {
-        JSONObject current = bridge.store().getAgentConfig();
-        String provider = ModelProviders.normalize(input.optString("provider", current.optString("provider", ModelProviders.DEFAULT_PROVIDER)));
-        JSONObject apiKeys = input.optJSONObject("apiKeys");
-        if (apiKeys == null) {
-            apiKeys = new JSONObject();
-            if (input.has("apiKey")) apiKeys.put(provider, input.optString("apiKey", ""));
-        }
-        String effort = input.optString("reasoningEffort", current.optString("reasoningEffort", "high"));
-        double compaction = input.optDouble("compactionPercent", current.optDouble("compactionPercent", 50.0));
-        bridge.store().setAgentConfig(provider, apiKeys, effort, compaction);
+        // State storage normalizes routes against the allowlist and encrypts each provider key;
+        // payloads can never carry endpoints, wire model ids or context windows.
+        bridge.store().setAgentConfig(input);
         JSONObject updated = bridge.store().getAgentConfig();
         bridge.emit("settings:config", updated.toString());
         return "";
