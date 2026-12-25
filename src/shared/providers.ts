@@ -5,7 +5,8 @@
  *  - Provider catalog: identity, capabilities, endpoint and account pages (allowlisted endpoints
  *    only; stored settings can never redirect a key to another host).
  *  - Model definitions per provider: the stable model id users select in a route, wire model id,
- *    context window, accepted reasoning efforts and (when officially published) list pricing. */
+ *    context window, accepted reasoning efforts and official list pricing. Kimi Code token usage is
+ *    estimated with Open Platform per-token prices per the user's explicit choice. */
 
 import type { AgentConfig } from './types'
 
@@ -36,21 +37,22 @@ export interface ModelDefinition {
 
 export interface ModelPricing {
   currency: CostCurrency
-  /** List prices per million tokens at the base rate (DeepSeek off-peak, Go off-peak). */
+  /** List prices per million tokens at the base rate (DeepSeek/Go off-peak; Open Platform for Kimi Code). */
   cacheHit: number
   cacheMiss: number
   output: number
   /** Multiplier inside the weekday peak windows (09:00-12:00 and 14:00-18:00 Beijing). */
   peakMultiplier: number
-  /** Fee per direct web API request in the same currency; 0 when the public fallback is free. */
-  webRequestFee: number
+  /** Fee per direct web API request in the same currency; 0 when the public fallback is free;
+   *  absent when the provider publishes no per-request price (never treated as free). */
+  webRequestFee?: number
 }
 
 /** Internal catalog model: wire and pricing metadata stay out of the Settings-facing definition. */
 export interface ModelCatalogEntry extends ModelDefinition {
   /** Model id sent in the OpenAI-compatible Chat Completions body. */
   wireModel: string
-  /** Official per-token list pricing, or absent for subscription plans with no published token price. */
+  /** Official per-token list pricing, or absent when the model has no published token price. */
   pricing?: ModelPricing
   vision: boolean
   tools: boolean
@@ -140,6 +142,24 @@ const OPENCODE_PRICING: ModelPricing = {
   webRequestFee: 0,
 }
 
+/** Kimi Code tokens are estimated with official Open Platform prices per the user's choice; no
+ *  peak multiplier applies, and Kimi's web search/fetch services publish no per-request price. */
+const KIMI_K3_1_PRO_PRICING: ModelPricing = {
+  currency: 'CNY',
+  cacheHit: 1.3,
+  cacheMiss: 13,
+  output: 68,
+  peakMultiplier: 1,
+}
+
+const KIMI_K3_2_FLASH_PRICING: ModelPricing = {
+  currency: 'CNY',
+  cacheHit: 0.04,
+  cacheMiss: 2,
+  output: 8,
+  peakMultiplier: 1,
+}
+
 const PROVIDERS: Record<ProviderId, ProviderCatalogEntry> = {
   deepseek: {
     id: 'deepseek',
@@ -208,6 +228,7 @@ const PROVIDERS: Record<ProviderId, ProviderCatalogEntry> = {
         defaultEffort: 'high',
         vision: true,
         tools: true,
+        pricing: KIMI_K3_2_FLASH_PRICING,
       },
       {
         id: 'k3.1-pro',
@@ -219,6 +240,7 @@ const PROVIDERS: Record<ProviderId, ProviderCatalogEntry> = {
         defaultEffort: 'high',
         vision: true,
         tools: true,
+        pricing: KIMI_K3_1_PRO_PRICING,
       },
     ],
   },
@@ -423,7 +445,8 @@ export function resolveAgentConfig(settings: ModelSettings, purpose: ModelPurpos
   }
 }
 
-/** List pricing is per model; subscription plans without published token prices return undefined. */
+/** List pricing is per model; models without a published token price return undefined. Kimi Code
+ *  token pricing uses official Open Platform list prices by the user's choice. */
 export function modelPricing(providerId: unknown, modelId: unknown): ModelPricing | undefined {
   if (!isProviderId(providerId) || typeof modelId !== 'string') return undefined
   const provider = PROVIDERS[providerId]

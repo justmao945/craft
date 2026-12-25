@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import type { AgentDefinitionsSnapshot } from '../agent/agentDefinitions'
 import type { DevelopmentSnapshot } from '../shared/development'
 import { fetchModelBalance, type ModelBalance } from '../shared/modelBalance'
 import { fetchModelUsage, parseModelUsage, type ModelUsage } from '../shared/modelUsage'
@@ -131,6 +132,10 @@ const settings = {
       capabilities: { ...provider.capabilities },
     }))
   },
+  /** Read-only prompt/tool definitions for the configured agents; Settings system App only. */
+  agents(): AgentDefinitionsSnapshot {
+    return JSON.parse(systemInvoke('settings:agents')) as AgentDefinitionsSnapshot
+  },
   saveConfig(config: ModelSettings): void {
     systemInvoke('settings:saveConfig', JSON.stringify(config))
   },
@@ -177,9 +182,17 @@ const settings = {
   },
 }
 
+let developmentSnapshotRaw: string | undefined
+let developmentSnapshotCache: DevelopmentSnapshot | undefined
+
 const development = {
   snapshot() {
-    return JSON.parse(systemInvoke('development:snapshot')) as DevelopmentSnapshot
+    const raw = systemInvoke('development:snapshot')
+    if (raw === developmentSnapshotRaw && developmentSnapshotCache) return developmentSnapshotCache
+    const parsed = JSON.parse(raw) as DevelopmentSnapshot
+    developmentSnapshotRaw = raw
+    developmentSnapshotCache = parsed
+    return parsed
   },
   /** Set when a chat work card opens one task directly; absent when opening the task list. */
   initialTaskId: context.developmentTaskId,

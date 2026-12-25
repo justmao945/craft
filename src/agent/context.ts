@@ -48,7 +48,7 @@ export interface ContextUsage {
   cost?: number
   /** Currency of `cost`; absent on older saved rounds, where it is CNY. */
   currency?: CostCurrency
-  /** The model has no official per-token list price (subscription plan). */
+  /** Some billed usage had no published price (e.g. an unpublished per-request fee). */
   costUnavailable?: boolean
 }
 

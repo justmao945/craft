@@ -20,6 +20,23 @@ final class ScheduledAgentProtocol {
     /** Model requests allowed for the scheduled parent loop, including its tool-call rounds. */
     static final int MAX_PARENT_ROUNDS = 8;
     static final int MAX_SUBAGENT_REPORT_CHARS = 2000;
+    /** Placeholders filled with the device time when a scheduled prompt is sent. */
+    static final String DATE_TIME_PLACEHOLDER = "{deviceDateTime}";
+    static final String TIME_ZONE_PLACEHOLDER = "{timeZone}";
+    private static final String AGENT_SYSTEM_PROMPT = "You are running a scheduled Kaiwu Craft task. Complete the request now in the user's language. "
+            + "The current device local date and time is " + DATE_TIME_PLACEHOLDER + ", timezone "
+            + TIME_ZONE_PLACEHOLDER + ". Use this device time for today, tomorrow and every relative date. "
+            + "You have one tool, delegate: you may call it one or more times for focused, independent "
+            + "research, analysis or writing subtasks. Each subagent has no tools, cannot delegate or use work, "
+            + "and returns a report. Do not delegate the whole request. If no subtask is needed, answer directly "
+            + "and concisely. No other tools or follow-up questions are available; if required information is "
+            + "unavailable, state that plainly.";
+    private static final String SUBAGENT_SYSTEM_PROMPT = "You are a scheduled Kaiwu Craft subagent. Complete the focused subtask delegated by the main scheduled agent "
+            + "now in the user's language. The current device local date and time is " + DATE_TIME_PLACEHOLDER + ", timezone "
+            + TIME_ZONE_PLACEHOLDER + ". Use this device time for today, tomorrow and every relative date. "
+            + "You have no tools available: no file, web, device, schedule, work or delegate tools exist. "
+            + "Do not call delegate or work and do not delegate further. Work independently using reasoning and text only; "
+            + "do not pretend to use unavailable tools. Return a concise report of your findings or result.";
 
     private ScheduledAgentProtocol() {
     }
@@ -90,24 +107,25 @@ final class ScheduledAgentProtocol {
                                 .put("required", new JSONArray().put("task"))));
     }
 
+    static String agentSystemPromptTemplate() {
+        return AGENT_SYSTEM_PROMPT;
+    }
+
+    static String subagentSystemPromptTemplate() {
+        return SUBAGENT_SYSTEM_PROMPT;
+    }
+
     static String agentSystemPrompt(ZonedDateTime now) {
-        return "You are running a scheduled Kaiwu Craft task. Complete the request now in the user's language. "
-                + "The current device local date and time is " + now + ", timezone "
-                + now.getZone().getId() + ". Use this device time for today, tomorrow and every relative date. "
-                + "You have one tool, delegate: you may call it one or more times for focused, independent "
-                + "research, analysis or writing subtasks. Each subagent has no tools, cannot delegate or use work, "
-                + "and returns a report. Do not delegate the whole request. If no subtask is needed, answer directly "
-                + "and concisely. No other tools or follow-up questions are available; if required information is "
-                + "unavailable, state that plainly.";
+        return fillPromptTime(AGENT_SYSTEM_PROMPT, now);
     }
 
     static String subagentSystemPrompt(ZonedDateTime now) {
-        return "You are a scheduled Kaiwu Craft subagent. Complete the focused subtask delegated by the main scheduled agent "
-                + "now in the user's language. The current device local date and time is " + now + ", timezone "
-                + now.getZone().getId() + ". Use this device time for today, tomorrow and every relative date. "
-                + "You have no tools available: no file, web, device, schedule, work or delegate tools exist. "
-                + "Do not call delegate or work and do not delegate further. Work independently using reasoning and text only; "
-                + "do not pretend to use unavailable tools. Return a concise report of your findings or result.";
+        return fillPromptTime(SUBAGENT_SYSTEM_PROMPT, now);
+    }
+
+    private static String fillPromptTime(String template, ZonedDateTime now) {
+        return template.replace(DATE_TIME_PLACEHOLDER, now.toString())
+                .replace(TIME_ZONE_PLACEHOLDER, now.getZone().getId());
     }
 
     static String sessionId(String taskId) {

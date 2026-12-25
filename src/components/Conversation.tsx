@@ -22,7 +22,7 @@ const generalSuggestions: readonly Suggestion[] = [
 
 const MESSAGE_TIME_GAP_MS = 5 * 60 * 1000
 
-/** Known per-currency totals plus an explicit marker when some usage has no official price. */
+/** Known per-currency totals plus an explicit marker when some usage has no published price. */
 function usageCostText(usage: TokenUsage, t: Translator): string | undefined {
   const parts = costParts(usage).map((money) => formatMoney(money.amount, money.currency))
   if (usage.costUnavailable) parts.push(t('chat.costUnavailable'))

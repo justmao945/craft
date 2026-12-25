@@ -94,7 +94,10 @@ describe('provider catalog', () => {
       assert.equal(model.defaultEffort, 'high')
       assert.equal(model.vision, true)
       assert.equal(model.tools, true)
-      assert.equal(model.pricing, undefined)
+      assert.deepEqual(model.pricing, id === 'k3.1-pro'
+        ? { currency: 'CNY', cacheHit: 1.3, cacheMiss: 13, output: 68, peakMultiplier: 1 }
+        : { currency: 'CNY', cacheHit: 0.04, cacheMiss: 2, output: 8, peakMultiplier: 1 })
+      assert.equal(model.pricing?.webRequestFee, undefined)
     }
     assert.equal(normalizeEffort('kimi-code', 'k3.1-pro', 'none'), 'high')
     assert.equal(normalizeEffort('kimi-code', 'k3.1-pro', 'low'), 'low')

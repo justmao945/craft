@@ -45,7 +45,7 @@ native action strings, or other `window.Craft*` bridge objects.
   origin, so its durable data is isolated by App id and by Draft/Release environment. Use it for
   all durable App data; do not use localStorage or indexedDB.
 - `schedules.list`: read-only and restricted to the Tasks system App.
-- `settings`: restricted to the Settings system App; it manages model configuration and wallpapers.
+- `settings`: restricted to the Settings system App; it manages agent and model configuration, wallpapers and permissions.
 - `development.snapshot`: restricted to the Development system App; it reads the host's current,
   simplified development feed. It is not an App-development API and must not be used in created Apps.
 

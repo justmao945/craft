@@ -37,7 +37,7 @@ export const LABELS = {
   webRequests: ZH ? '联网请求' : 'Web requests',
   tokens: 'Tokens',
   cost: ZH ? '花费' : 'Cost',
-  costNote: ZH ? '按模型官方标价估算；订阅或未公布价格标记为不可用' : 'Estimated with official model list prices; subscription or unlisted prices are marked unavailable',
+  costNote: ZH ? '按模型官方标价估算；未定价费用另行标注' : 'Estimated with official model list prices; unpriced fees are marked separately',
   pagination: ZH ? '任务记录分页' : 'Task history pages',
   prevPage: ZH ? '上一页' : 'Previous',
   nextPage: ZH ? '下一页' : 'Next',

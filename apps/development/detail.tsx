@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import type { DevelopmentAgent, DevelopmentProject } from '@craft/sdk'
 import { LABELS } from './labels'
 import { formatTaskTime, formatTokens, formatUsageCost, progressOf, stateClass, stateLabel } from './metrics'
@@ -14,8 +14,10 @@ export function ProjectStatusPill({ project }: { project: DevelopmentProject }) 
   return <span className={`dev-status ${stateClass(project)}`}><i aria-hidden="true" />{stateLabel(project)}</span>
 }
 
-function SubagentsEntry({ project, onOpen }: { project: DevelopmentProject; onOpen: () => void }) {
-  const agents = project.subagents ?? []
+const SubagentsEntry = memo(function SubagentsEntry({ agents, onOpen }: {
+  agents: readonly DevelopmentAgent[] | undefined
+  onOpen: () => void
+}) {
   const counts = subagentCounts(agents)
   return <button type="button" className="dev-subagents-entry" data-testid="development-subagents-entry" onClick={onOpen}>
     <span className="dev-entry-icon" aria-hidden="true"><SubagentIcon /></span>
@@ -26,28 +28,41 @@ function SubagentsEntry({ project, onOpen }: { project: DevelopmentProject; onOp
     {counts.total > 0 && <span className="dev-badge" data-testid="development-subagents-count">{counts.total}</span>}
     <ChevronIcon className="dev-chevron" />
   </button>
-}
+})
 
-function TaskTotalPanel({ project, now }: { project: DevelopmentProject; now: number }) {
+const TaskTotalPanel = memo(function TaskTotalPanel({ taskUsage, startedAt, completed, state }: {
+  taskUsage: DevelopmentProject['taskUsage']
+  startedAt: number
+  completed?: boolean
+  state: DevelopmentProject['state']
+}) {
+  const metrics = useMemo(
+    () => taskTotalMetrics({ taskUsage, startedAt, completed, state }),
+    [taskUsage, startedAt, completed, state],
+  )
   return <section className="dev-panel dev-task-total" data-testid="development-task-total">
     <header className="dev-panel-head">
       <h2>{LABELS.taskTotal}</h2>
       <span className="dev-scope">{LABELS.taskTotalScope}</span>
     </header>
-    <MetricGrid metrics={taskTotalMetrics(project, now)} testId="development-task-total-metrics" />
+    <MetricGrid metrics={metrics} testId="development-task-total-metrics" />
   </section>
-}
+})
 
-function TodoPanel({ project, total, done }: { project: DevelopmentProject; total: number; done: number }) {
+const TodoPanel = memo(function TodoPanel({ todos, completed }: {
+  todos: DevelopmentProject['todos']
+  completed?: boolean
+}) {
+  const { total, done } = progressOf(todos)
   return <section className="dev-panel" data-testid="development-todos">
     <header className="dev-panel-head">
       <h2>{LABELS.todo}</h2>
       {total > 0 && <span className="dev-badge">{done}/{total}</span>}
     </header>
     {total === 0
-      ? <p className="dev-muted">{project.completed ? LABELS.noTodosDone : LABELS.noTodos}</p>
+      ? <p className="dev-muted">{completed ? LABELS.noTodosDone : LABELS.noTodos}</p>
       : <ol className="dev-timeline">
-        {project.todos.map((item) => <li className={item.status} key={item.id}>
+        {todos.map((item) => <li className={item.status} key={item.id}>
           <span className="dev-todo-mark" aria-hidden="true">
             {item.status === 'completed' ? <CheckIcon /> : item.status === 'in_progress' ? <i /> : null}
           </span>
@@ -55,9 +70,9 @@ function TodoPanel({ project, total, done }: { project: DevelopmentProject; tota
         </li>)}
       </ol>}
   </section>
-}
+})
 
-function HistoryPanel({ history }: { history: NonNullable<DevelopmentProject['taskHistory']> }) {
+const HistoryPanel = memo(function HistoryPanel({ history }: { history: NonNullable<DevelopmentProject['taskHistory']> }) {
   const [page, setPage] = useState(1)
   const pageCount = Math.max(1, Math.ceil(history.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -98,20 +113,20 @@ function HistoryPanel({ history }: { history: NonNullable<DevelopmentProject['ta
       </button>
     </nav>}
   </section>
-}
+})
 
-export function ProjectDetail({ project, now, onOpenSubagents }: {
+export function ProjectDetail({ project, onOpenSubagents }: {
   project: DevelopmentProject
-  now: number
   onOpenSubagents: () => void
 }) {
-  const { total, done } = progressOf(project.todos)
-  const history = (project.taskHistory ?? []).filter((record) => record.finishedAt !== undefined)
-  const mainAgent: DevelopmentAgent = project.mainAgent ?? {
-    id: 'main',
-    role: 'main',
-    status: project.state,
-  }
+  const history = useMemo(
+    () => (project.taskHistory ?? []).filter((record) => record.finishedAt !== undefined),
+    [project.taskHistory],
+  )
+  const mainAgent = useMemo<DevelopmentAgent>(
+    () => project.mainAgent ?? { id: 'main', role: 'main', status: project.state },
+    [project.mainAgent, project.state],
+  )
   return <div className="dev-detail" data-testid={`development-project-${project.id}`}>
     <section className={`dev-hero ${stateClass(project)}`}>
       <div className="dev-hero-head">
@@ -124,30 +139,40 @@ export function ProjectDetail({ project, now, onOpenSubagents }: {
         </div>
       </div>
     </section>
-    <AgentCard agent={mainAgent} now={now} testId="development-main-agent" />
-    <SubagentsEntry project={project} onOpen={onOpenSubagents} />
-    {project.taskUsage && <TaskTotalPanel project={project} now={now} />}
-    <TodoPanel project={project} total={total} done={done} />
+    <AgentCard agent={mainAgent} testId="development-main-agent" />
+    <SubagentsEntry agents={project.subagents} onOpen={onOpenSubagents} />
+    {project.taskUsage && <TaskTotalPanel
+      taskUsage={project.taskUsage}
+      startedAt={project.startedAt}
+      completed={project.completed}
+      state={project.state}
+    />}
+    <TodoPanel todos={project.todos} completed={project.completed} />
     {history.length > 0 && <HistoryPanel history={history} />}
     {(project.taskUsage || history.length > 0) && <p className="dev-note">{LABELS.costNote}</p>}
   </div>
 }
 
-export function SubagentsView({ project, now }: { project: DevelopmentProject; now: number }) {
-  const agents = project.subagents ?? []
+const EMPTY_AGENTS: readonly DevelopmentAgent[] = []
+
+export const SubagentsView = memo(function SubagentsView({ name, agents }: {
+  name: string
+  agents: readonly DevelopmentAgent[] | undefined
+}) {
+  const list = agents ?? EMPTY_AGENTS
   return <div className="dev-detail" data-testid="development-subagents-view">
     <header className="dev-subview-head">
-      <span className="dev-eyebrow">{project.name}</span>
-      <p className="dev-subview-summary" data-testid="development-subagents-summary">{subagentSummary(agents)}</p>
+      <span className="dev-eyebrow">{name}</span>
+      <p className="dev-subview-summary" data-testid="development-subagents-summary">{subagentSummary(list)}</p>
     </header>
-    {agents.length === 0
+    {list.length === 0
       ? <section className="dev-empty dev-subagents-empty" data-testid="development-subagents-empty">
         <span className="dev-empty-art" aria-hidden="true"><SubagentIcon /></span>
         <strong>{LABELS.subagentsEmptyTitle}</strong>
         <p>{LABELS.subagentsEmptyHint}</p>
       </section>
       : <div className="dev-agent-list">
-        {agents.map((agent) => <AgentCard key={agent.id} agent={agent} now={now} testId="development-subagent-agent" />)}
+        {list.map((agent) => <AgentCard key={agent.id} agent={agent} testId="development-subagent-agent" />)}
       </div>}
   </div>
-}
+})

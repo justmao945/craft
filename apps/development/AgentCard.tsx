@@ -1,21 +1,23 @@
+import { memo, useMemo } from 'react'
 import type { DevelopmentAgent } from '@craft/sdk'
 import { LABELS } from './labels'
 import { stripEllipsis } from './metrics'
 import { agentCardView, type Metric } from './agentView'
 import { AgentIcon, SubagentIcon } from './icons'
+import { ElapsedText } from './LiveTime'
 
-export function MetricGrid({ metrics, testId }: { metrics: Metric[]; testId: string }) {
+export const MetricGrid = memo(function MetricGrid({ metrics, testId }: { metrics: Metric[]; testId: string }) {
   return <dl className="dev-metrics" data-testid={testId}>
     {metrics.map((metric) => <div className={`dev-metric${metric.wide ? ' wide' : ''}`} key={metric.key}>
       <dt>{metric.label}</dt>
-      <dd>{metric.value}</dd>
+      <dd>{metric.elapsed ? <ElapsedText timing={metric.elapsed} /> : metric.value}</dd>
     </div>)}
   </dl>
-}
+})
 
 /** One reusable card for the main agent and every subagent: identity, live state, action and own usage. */
-export function AgentCard({ agent, now, testId }: { agent: DevelopmentAgent; now: number; testId: string }) {
-  const view = agentCardView(agent, now)
+export const AgentCard = memo(function AgentCard({ agent, testId }: { agent: DevelopmentAgent; testId: string }) {
+  const view = useMemo(() => agentCardView(agent), [agent])
   const running = agent.status === 'running'
   const RoleIcon = agent.role === 'main' ? AgentIcon : SubagentIcon
   return <article
@@ -50,4 +52,4 @@ export function AgentCard({ agent, now, testId }: { agent: DevelopmentAgent; now
     <p className="dev-agent-usage-note">{LABELS.ownUsage}</p>
     <MetricGrid metrics={view.metrics} testId={`${testId}-metrics`} />
   </article>
-}
+})

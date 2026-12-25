@@ -116,12 +116,46 @@ declare module '@craft/sdk' {
   export interface SettingsData extends ModelSettings {
     wallpaper: ChatWallpaper
   }
+  /** Dynamic prompt additions the runtime applies around a displayed prompt at run time. */
+  export type AgentPromptNote =
+    | 'persona'
+    | 'developmentGuide'
+    | 'appBinding'
+    | 'availableTools'
+    | 'todoPlan'
+    | 'scheduleTime'
+    | 'scheduleBrief'
+  export interface AgentToolInfo {
+    /** Tool name exactly as offered to the model. */
+    name: string
+    /** Concise description derived from the runtime tool schema. */
+    description: string
+  }
+  export interface AgentVariant {
+    /** Stable variant id; the Settings App labels it by purpose and id. */
+    id: string
+    /** Real system prompt, or a template with placeholders filled by the runtime. */
+    prompt: string
+    /** Contextual additions applied at run time; never a static replacement for the full prompt. */
+    notes: AgentPromptNote[]
+    /** Tools offered to the model in this context; empty when the agent has no tools. */
+    tools: AgentToolInfo[]
+  }
+  export interface AgentDefinition {
+    purpose: ModelPurpose
+    variants: AgentVariant[]
+  }
+  export interface AgentDefinitionsSnapshot {
+    agents: AgentDefinition[]
+  }
 
   /** Manifest-gated Settings API. No App handles native action names or bridge objects. */
   export const settings: {
     get(): SettingsData
     /** The model providers the host supports, with their model catalogs and capability metadata. */
     providers(): ModelProvider[]
+    /** Read-only configured agent prompts and tools; manifest-gated to Settings only. */
+    agents(): AgentDefinitionsSnapshot
     saveConfig(config: ModelSettings): void
     setWallpaper(wallpaper: BuiltInChatWallpaper): void
     /** Opens the system photo picker and applies the chosen image to the chat background. */

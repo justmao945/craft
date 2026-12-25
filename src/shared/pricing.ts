@@ -20,7 +20,7 @@ export interface CostSummary {
   currency?: CostCurrency
   /** Per-currency totals when a turn mixes providers/models with different currencies. */
   costs?: Partial<Record<CostCurrency, number>>
-  /** True when some billed usage has no official token price (e.g. a subscription plan). */
+  /** True when some billed usage has no published price (e.g. an unpublished per-request fee). */
   costUnavailable?: boolean
 }
 
@@ -35,7 +35,7 @@ export function isPeakWindow(at = Date.now()): boolean {
 }
 
 /** Token cost for one request at the model's list prices and applicable peak rate.
- *  Returns undefined when the model has no published per-token price (subscription plans). */
+ *  Returns undefined when the model has no published per-token price. */
 export function modelCost(providerId: string, modelId: string, charge: ModelCharge, at = Date.now()): Money | undefined {
   const pricing = modelPricing(providerId, modelId)
   if (!pricing) return undefined
@@ -48,10 +48,11 @@ export function modelCost(providerId: string, modelId: string, charge: ModelChar
   return { amount, currency: pricing.currency }
 }
 
-/** Fee for `count` direct provider web API requests; undefined when the model has no list price. */
+/** Fee for `count` direct provider web API requests; undefined when the model has no list price
+ *  or the provider publishes no per-request web fee (never treated as free). */
 export function webRequestCost(providerId: string, modelId: string, count = 1): Money | undefined {
   const pricing = modelPricing(providerId, modelId)
-  if (!pricing) return undefined
+  if (!pricing || pricing.webRequestFee === undefined) return undefined
   return { amount: Math.max(0, count) * pricing.webRequestFee, currency: pricing.currency }
 }
 

@@ -41,12 +41,38 @@ describe('provider pricing', () => {
     assert.ok(Math.abs(peak.amount - 0.1848) < 1e-12)
   })
 
-  it('never invents per-token prices for Kimi Code subscription models', () => {
-    const charge = { promptTokens: 1_000_000, cacheHitTokens: 0, completionTokens: 1_000_000 }
-    assert.equal(modelCost('kimi-code', 'k3.1-pro', charge), undefined)
-    assert.equal(modelCost('kimi-code', 'k3.2-flash', charge), undefined)
-    assert.equal(webRequestCost('kimi-code', 'k3.1-pro', 2), undefined)
-    assert.equal(modelCost('deepseek', 'unknown-model', charge), undefined)
+  it('estimates Kimi Code tokens at official Open Platform prices without a peak multiplier', () => {
+    const charge = { promptTokens: 1_000_000, cacheHitTokens: 800_000, completionTokens: 100_000 }
+    const proOffPeak = modelCost('kimi-code', 'k3.1-pro', charge, beijingSunday(18))
+    assert.ok(proOffPeak)
+    // 0.8M * 1.30 + 0.2M * 13 + 0.1M * 68 = 1.04 + 2.6 + 6.8
+    assert.equal(proOffPeak.currency, 'CNY')
+    assert.ok(Math.abs(proOffPeak.amount - 10.44) < 1e-9)
+    const proPeak = modelCost('kimi-code', 'k3.1-pro', charge, beijingMonday(10))
+    assert.ok(proPeak)
+    assert.ok(Math.abs(proPeak.amount - 10.44) < 1e-9)
+
+    const flashOffPeak = modelCost('kimi-code', 'k3.2-flash', charge, beijingSunday(18))
+    assert.ok(flashOffPeak)
+    // 0.8M * 0.04 + 0.2M * 2 + 0.1M * 8 = 0.032 + 0.4 + 0.8
+    assert.equal(flashOffPeak.currency, 'CNY')
+    assert.ok(Math.abs(flashOffPeak.amount - 1.232) < 1e-9)
+    const flashPeak = modelCost('kimi-code', 'k3.2-flash', charge, beijingMonday(10))
+    assert.ok(flashPeak)
+    assert.ok(Math.abs(flashPeak.amount - 1.232) < 1e-9)
+  })
+
+  it('keeps Kimi web API fees unpriced instead of treating them as free', () => {
+    assert.equal(webRequestCost('kimi-code', 'k3.1-pro'), undefined)
+    assert.equal(webRequestCost('kimi-code', 'k3.2-flash', 2), undefined)
+    const summary: CostSummary = {}
+    addCost(summary, modelCost('kimi-code', 'k3.2-flash', { promptTokens: 1_000_000, cacheHitTokens: 800_000, completionTokens: 100_000 }, beijingSunday(18)))
+    assert.equal(summary.costUnavailable, undefined)
+    addCost(summary, webRequestCost('kimi-code', 'k3.2-flash'))
+    assert.equal(summary.costUnavailable, true)
+    assert.equal(summary.currency, 'CNY')
+    assert.ok(Math.abs((summary.cost ?? 0) - 1.232) < 1e-9)
+    assert.equal(modelCost('deepseek', 'unknown-model', { promptTokens: 1, cacheHitTokens: 0, completionTokens: 1 }), undefined)
   })
 
   it('bounds malformed cache counts and prices web API fees per model', () => {
@@ -59,7 +85,7 @@ describe('provider pricing', () => {
     assert.equal(cacheHitRate(0, 0), 0)
   })
 
-  it('keeps mixed currencies separate and marks unpriced usage unavailable', () => {
+  it('keeps mixed currencies separate and marks unpriced fees without losing known totals', () => {
     const summary: CostSummary = {}
     addCost(summary, modelCost('deepseek', 'deepseek-flash', { promptTokens: 1_000_000, cacheHitTokens: 0, completionTokens: 0 }, beijingSunday(20)))
     addCost(summary, modelCost('opencode-go', 'deepseek-v4.1-flash', { promptTokens: 1_000_000, cacheHitTokens: 0, completionTokens: 0 }, beijingSunday(20)))
@@ -70,7 +96,7 @@ describe('provider pricing', () => {
       { amount: 1, currency: 'CNY' },
       { amount: 0.15, currency: 'USD' },
     ])
-    addCost(summary, modelCost('kimi-code', 'k3.1-pro', { promptTokens: 100, cacheHitTokens: 0, completionTokens: 100 }, beijingSunday(20)))
+    addCost(summary, webRequestCost('kimi-code', 'k3.1-pro'))
     assert.equal(summary.costUnavailable, true)
     assert.deepEqual(summary.costs, { CNY: 1, USD: 0.15 })
   })

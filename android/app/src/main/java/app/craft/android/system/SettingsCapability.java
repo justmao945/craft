@@ -2,6 +2,7 @@ package app.craft.android.system;
 
 import app.craft.android.MainActivity;
 import app.craft.android.core.ModelProviders;
+import app.craft.android.schedule.ScheduledAgentDefinitions;
 import app.craft.android.store.CraftStore;
 
 import android.Manifest;
@@ -40,6 +41,7 @@ final class SettingsCapability {
 
     static String invoke(SystemAppBridge bridge, String action, String payload) throws Exception {
         if ("settings:data".equals(action)) return data(bridge.store());
+        if ("settings:agents".equals(action)) return agents();
         if ("settings:saveConfig".equals(action)) return saveConfig(bridge, new JSONObject(payload));
         if ("settings:setWallpaper".equals(action)) return setWallpaper(bridge, payload);
         if ("settings:pickWallpaper".equals(action)) return pickWallpaper(bridge);
@@ -326,6 +328,35 @@ final class SettingsCapability {
         out.put("subagentConcurrency", ModelProviders.subagentConcurrency(config));
         out.put("wallpaper", WallpaperStore.read(store));
         return out.toString();
+    }
+
+    private static String agents() throws Exception {
+        JSONArray hostAgents = new JSONArray();
+        try {
+            JSONObject host = new JSONObject(AgentDefinitionsState.getSnapshot());
+            JSONArray stored = host.optJSONArray("agents");
+            if (stored != null) hostAgents = stored;
+        } catch (JSONException ignored) {
+            // An unpublished or malformed host snapshot is reported as missing, never invented.
+        }
+        JSONArray agents = new JSONArray();
+        for (int i = 0; i < hostAgents.length(); i++) {
+            JSONObject agent = hostAgents.optJSONObject(i);
+            if (agent == null) continue;
+            String purpose = agent.optString("purpose", "");
+            if ("tasks".equals(purpose)) continue;
+            if ("subagent".equals(purpose)) {
+                JSONObject copy = new JSONObject(agent.toString());
+                JSONArray variants = copy.optJSONArray("variants");
+                variants = variants == null ? new JSONArray() : new JSONArray(variants.toString());
+                variants.put(ScheduledAgentDefinitions.scheduledSubagentVariant());
+                copy.put("variants", variants);
+                agent = copy;
+            }
+            agents.put(agent);
+        }
+        agents.put(ScheduledAgentDefinitions.tasksAgent());
+        return new JSONObject().put("agents", agents).toString();
     }
 
     private static String saveConfig(SystemAppBridge bridge, JSONObject input) throws Exception {

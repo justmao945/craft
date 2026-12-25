@@ -235,7 +235,8 @@ export function prepareToolCall(call: ToolCall, context: ToolCallContext): Batch
           if (turn) {
             const fee = webRequestCost(config.provider, config.model)
             turn.usage.webRequests = (turn.usage.webRequests ?? 0) + 1
-            if (fee !== undefined) addCost(turn.usage, fee)
+            // An unpublished per-request fee leaves known token costs intact and marks the turn partial.
+            addCost(turn.usage, fee)
             runtime.hooks.onUsage?.({ ...turn.usage })
             runtime.recordWebRequest?.(config)
           }

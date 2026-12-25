@@ -55,8 +55,8 @@ export function taskUsageView(source: TaskUsageSource): DevelopmentTaskUsage {
     cacheRate: input > 0 ? cache / input * 100 : 0,
     requests: source.requests ?? 0,
     ...(source.webRequests ? { webRequests: source.webRequests } : {}),
-    // A live placeholder before the first round reports is a zeroed preview; real unpriced turns
-    // (subscription plans) carry costUnavailable instead of a fabricated zero price.
+    // A live placeholder before the first round reports is a zeroed preview; real usage with
+    // unpriced fees carries costUnavailable instead of a fabricated zero price.
     ...(cost !== undefined ? { cost } : hasCostFields ? {} : { cost: 0 }),
     ...(currency ? { currency } : {}),
     ...(currencies.length ? { costs } : {}),

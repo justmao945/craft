@@ -81,10 +81,7 @@ svg { display: block; }
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  background:
-    radial-gradient(125% 42% at 50% -8%, var(--dev-glow-a), transparent 62%),
-    radial-gradient(80% 34% at 102% 2%, var(--dev-glow-b), transparent 60%),
-    var(--dev-bg);
+  background: var(--dev-bg);
   color: var(--dev-ink);
 }
 
@@ -164,7 +161,7 @@ svg { display: block; }
   background: linear-gradient(135deg, var(--dev-accent-soft), transparent 60%), var(--dev-surface);
   padding: 17px 18px;
   box-shadow: var(--dev-hero-shadow);
-  animation: dev-rise .32s cubic-bezier(.2, .8, .25, 1) both;
+  animation: dev-rise .32s cubic-bezier(.2, .8, .25, 1) backwards;
 }
 .dev-summary::after {
   content: '';
@@ -199,7 +196,7 @@ svg { display: block; }
 
 /* Task sections. */
 .dev-group + .dev-group { margin-top: 26px; }
-.dev-group { animation: dev-rise .32s cubic-bezier(.2, .8, .25, 1) both; }
+.dev-group { animation: dev-rise .32s cubic-bezier(.2, .8, .25, 1) backwards; }
 .dev-group-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; }
 .dev-group-head h2 { margin: 0; color: var(--dev-muted); font-size: 12px; font-weight: 650; letter-spacing: .04em; }
 .dev-group-head span {
@@ -218,7 +215,7 @@ svg { display: block; }
 .dev-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 
 /* Empty state. */
-.dev-empty { display: grid; justify-items: center; margin-top: 15vh; text-align: center; animation: dev-rise .35s cubic-bezier(.2, .8, .25, 1) both; }
+.dev-empty { display: grid; justify-items: center; margin-top: 15vh; text-align: center; animation: dev-rise .35s cubic-bezier(.2, .8, .25, 1) backwards; }
 .dev-empty-art {
   display: grid;
   width: 72px;

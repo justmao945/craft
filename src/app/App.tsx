@@ -15,7 +15,7 @@ import { useConversationScroll } from './useConversationScroll'
 import { appearanceOf, byDate, runnable } from './appPresentation'
 import { detectLanguage, followSystemLanguage, localeOf, translate } from '../shared/i18n'
 import type { Language, MessageKey } from '../shared/i18n'
-import { appManifest, foreground, appStore, launch, preview } from '../platform/native'
+import { agentDefinitionsFeed, appManifest, foreground, appStore, launch, preview } from '../platform/native'
 import { DEFAULT_COMPACTION_PERCENT, modelInfo, normalizeModelSettings, providerInfo, resolveAgentConfig } from '../shared/providers'
 import { useVoice } from './useVoice'
 import { useBootstrap } from './useBootstrap'
@@ -23,6 +23,7 @@ import { useRecentApps } from './useRecentApps'
 import { useChatWallpaper } from './useChatWallpaper'
 import { useDevelopmentFeed } from './useDevelopmentFeed'
 import { listenForSystemActions } from './systemActions'
+import { agentDefinitionsSnapshot } from '../agent/agentDefinitions'
 import { compactWorkStatus } from '../agent/toolOutput'
 import { developmentFingerprint, summarizeDevelopment } from './developmentProgress'
 import type { DevelopmentInput } from './developmentProgress'
@@ -107,6 +108,13 @@ export default function App() {
     const done = t(conversations.lastReplyReady ? 'notice.replyReady' : 'notice.workEnded')
     void foreground.setActive(working, working ? undefined : done).catch(() => {})
   }, [working, t, conversations])
+  // The Settings system App reads these through its manifest-gated native capability; no App
+  // receives them directly, and no secrets or stored configuration enter the snapshot.
+  useEffect(() => {
+    void agentDefinitionsFeed.publish(agentDefinitionsSnapshot()).catch((error) => {
+      console.error('Could not publish agent definitions', error)
+    })
+  }, [])
   useEffect(() => {
     const listener = foreground.onStop(() => conversations.stopAll())
     return () => { void listener.then((handle) => handle.remove()) }

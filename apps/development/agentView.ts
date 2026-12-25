@@ -3,7 +3,8 @@ import type {
 } from '@craft/sdk'
 import { LABELS } from './labels'
 import {
-  formatElapsed, formatRate, formatTokens, formatUsageCost, modelLabel, speedView, workingTime,
+  formatRate, formatTokens, formatUsageCost, modelLabel, speedView, workingTiming,
+  type ElapsedTiming,
 } from './metrics'
 import { subagentCounts, type SubagentCounts } from './view'
 
@@ -11,6 +12,7 @@ export interface Metric {
   key: string
   label: string
   value: string
+  elapsed?: ElapsedTiming
   wide?: boolean
 }
 
@@ -33,11 +35,11 @@ export function agentStatusLabel(status: DevelopmentAgentStatus): string {
   return LABELS.idle
 }
 
-export function agentElapsed(agent: DevelopmentAgent, now: number): string {
-  if (agent.startedAt === undefined || agent.startedAt <= 0) return '—'
-  if (agent.status === 'running') return formatElapsed(now - agent.startedAt)
-  if (agent.finishedAt !== undefined) return formatElapsed(agent.finishedAt - agent.startedAt)
-  return '—'
+export function agentElapsedTiming(agent: DevelopmentAgent): ElapsedTiming | undefined {
+  if (agent.startedAt === undefined || agent.startedAt <= 0) return undefined
+  if (agent.status === 'running') return { startedAt: agent.startedAt, ticking: true }
+  if (agent.finishedAt !== undefined) return { startedAt: agent.startedAt, finishedAt: agent.finishedAt, ticking: false }
+  return undefined
 }
 
 export function agentContext(agent: DevelopmentAgent): string {
@@ -61,23 +63,24 @@ function agentSpeedMetric(agent: DevelopmentAgent): Metric {
   return { key: 'speed', label: LABELS.speed, value: '—' }
 }
 
-export function agentMetrics(agent: DevelopmentAgent, now: number): Metric[] {
+export function agentMetrics(agent: DevelopmentAgent): Metric[] {
   const usage = agent.usage
   const reported = !!usage && usage.requests > 0
   const activeRequests = !!usage && (usage.requests > 0 || (usage.webRequests ?? 0) > 0)
+  const elapsed = agentElapsedTiming(agent)
   return [
     { key: 'context', label: LABELS.context, value: agentContext(agent), wide: true },
-    { key: 'elapsed', label: LABELS.elapsed, value: agentElapsed(agent, now) },
+    { key: 'elapsed', label: LABELS.elapsed, value: elapsed ? '' : '—', ...(elapsed ? { elapsed } : {}) },
     agentSpeedMetric(agent),
     { key: 'tokens', label: LABELS.tokensFlow, value: reported ? `${formatTokens(usage.input)} / ${formatTokens(usage.output)}` : '—' },
     { key: 'cache', label: LABELS.cacheHit, value: reported && usage.input > 0 ? `${Math.round(usage.cacheRate)}%` : '—' },
     { key: 'requests', label: LABELS.requests, value: activeRequests ? String(usage.requests) : '—' },
     { key: 'web', label: LABELS.webRequests, value: usage?.webRequests && usage.webRequests > 0 ? String(usage.webRequests) : '—' },
-    { key: 'cost', label: LABELS.cost, value: formatUsageCost(usage), wide: true },
+    { key: 'cost', label: LABELS.cost, value: formatUsageCost(agent.usage), wide: true },
   ]
 }
 
-export function agentCardView(agent: DevelopmentAgent, now: number): AgentCardView {
+export function agentCardView(agent: DevelopmentAgent): AgentCardView {
   return {
     roleLabel: agent.role === 'main' ? LABELS.mainAgent : LABELS.subagent,
     statusLabel: agentStatusLabel(agent.status),
@@ -86,17 +89,18 @@ export function agentCardView(agent: DevelopmentAgent, now: number): AgentCardVi
     ...(agent.action ? { action: agent.action } : {}),
     retrying: agent.retrying === true,
     ...(agent.error ? { error: agent.error } : {}),
-    metrics: agentMetrics(agent, now),
+    metrics: agentMetrics(agent),
   }
 }
 
 /** Aggregate task metrics across the main agent and all its subagents, clearly scoped in the UI. */
-export function taskTotalMetrics(project: DevelopmentProject, now: number): Metric[] {
+export function taskTotalMetrics(project: Pick<DevelopmentProject, 'taskUsage' | 'startedAt' | 'completed' | 'state'>): Metric[] {
   const usage = project.taskUsage
   const reported = !!usage && ((usage.requests ?? 0) > 0 || usage.input > 0 || usage.output > 0 || (usage.webRequests ?? 0) > 0)
   const speed = speedView(project)
+  const elapsed = workingTiming(project)
   return [
-    { key: 'elapsed', label: LABELS.workingTime, value: workingTime(project, now) },
+    { key: 'elapsed', label: LABELS.workingTime, value: elapsed ? '' : '—', ...(elapsed ? { elapsed } : {}) },
     { key: 'speed', label: speed.label, value: speed.value },
     { key: 'tokens', label: LABELS.tokensFlow, value: reported ? `${formatTokens(usage.input)} / ${formatTokens(usage.output)}` : '—' },
     { key: 'cache', label: LABELS.cacheHit, value: reported && usage.input > 0 ? `${Math.round(usage.cacheRate)}%` : '—' },

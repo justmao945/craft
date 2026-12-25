@@ -1,7 +1,7 @@
 {
   "id": "settings",
   "name": { "zh": "设置", "en": "Settings" },
-  "description": { "zh": "配置模型、聊天壁纸和权限", "en": "Model settings, chat wallpaper and permissions" },
+  "description": { "zh": "配置智能体、大模型、聊天壁纸和权限", "en": "Agent and model settings, chat wallpaper and permissions" },
   "system": true,
   "permissions": ["settings"],
   "entry": "main.tsx"

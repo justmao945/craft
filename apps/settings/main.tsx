@@ -22,13 +22,16 @@ import {
 import type { BalanceState, Page, ProviderReturn, UsageState } from './data'
 import { cloneRoutes, loadCatalog } from './model-config'
 import { useModelAutosave } from './model-autosave'
-import { ModelsPage, PurposePickerPage } from './models'
+import { loadAgentDefinitions } from './agent-definitions'
+import { AgentDetailPage } from './agent-detail'
+import { AgentModelPage, AgentsPage } from './agents'
 import { ProviderDetailPage, ProvidersPage } from './login'
 import { HomePage, PermissionsPage, WallpaperPage } from './pages'
 import { Toast, providerById } from './ui'
 import type { ToastState } from './ui'
 import './styles.css'
 import './model.css'
+import './agents.css'
 
 function SettingsApp() {
   const [boot] = useState(() => {
@@ -39,7 +42,8 @@ function SettingsApp() {
   const { catalog, catalogFallback, settingsFallback } = boot
   const [data, setData] = useState<SettingsData>(boot.data)
   const [page, setPage] = useState<Page>('home')
-  const [purposePage, setPurposePage] = useState<ModelPurpose>('chat')
+  const [agentPage, setAgentPage] = useState<ModelPurpose>('chat')
+  const [definitions, setDefinitions] = useState(() => loadAgentDefinitions())
   const [providerPage, setProviderPage] = useState<ProviderId>('deepseek')
   const [providerReturn, setProviderReturn] = useState<ProviderReturn>('providers')
   const [toast, setToast] = useState<ToastState | null>(null)
@@ -196,10 +200,15 @@ function SettingsApp() {
     }
   }
 
-  const openPurpose = (purpose: ModelPurpose) => {
+  const openAgents = () => {
+    setDefinitions(loadAgentDefinitions())
+    setPage('agents')
+  }
+
+  const openAgent = (purpose: ModelPurpose) => {
     if (!flushModelSave()) return
-    setPurposePage(purpose)
-    setPage('purpose')
+    setAgentPage(purpose)
+    setPage('agent')
   }
 
   const goBack = () => {
@@ -207,12 +216,12 @@ function SettingsApp() {
       setPage(providerReturn)
       return
     }
-    if (page === 'purpose') {
-      if (flushModelSave()) setPage('model')
+    if (page === 'agentModel') {
+      if (flushModelSave()) setPage('agent')
       return
     }
-    if (page === 'model') {
-      if (flushModelSave()) setPage('home')
+    if (page === 'agent') {
+      if (flushModelSave()) setPage('agents')
       return
     }
     setPage('home')
@@ -244,41 +253,64 @@ function SettingsApp() {
     }
   }
 
-  if (page === 'model') {
+  if (page === 'agents') {
     return <>
-      <ModelsPage
+      <AgentsPage
         catalog={catalog}
         data={data}
+        draft={draft}
+        catalogFallback={catalogFallback}
+        settingsFallback={settingsFallback}
+        definitionsFallback={definitions.definitionsFallback}
+        onBack={goBack}
+        onOpenAgent={openAgent}
+        onLogin={(id) => { if (flushModelSave()) openProvider(id, 'agents') }}
+      />
+      <Toast toast={toast} />
+    </>
+  }
+
+  if (page === 'agent') {
+    return <>
+      <AgentDetailPage
+        catalog={catalog}
+        apiKeys={data.apiKeys}
+        purpose={agentPage}
+        route={draft.routes[agentPage]}
         draft={draft}
         save={modelSave}
         catalogFallback={catalogFallback}
         settingsFallback={settingsFallback}
+        definitions={definitions.definitions}
+        definitionsFallback={definitions.definitionsFallback}
         onBack={goBack}
-        onOpenPurpose={openPurpose}
-        onOpenLogin={(id) => { if (flushModelSave()) openProvider(id, 'model') }}
+        onOpenModel={() => setPage('agentModel')}
+        onLogin={(id) => { if (flushModelSave()) openProvider(id, 'agent') }}
+        onEffort={(effort) => changeEffort(agentPage, effort)}
         onThreshold={changeThreshold}
         onThresholdBlur={() => { flushModelSave() }}
         onSubagentConcurrency={changeSubagentConcurrency}
         onRetry={retryModelSave}
       />
+      <Toast toast={toast} />
     </>
   }
 
-  if (page === 'purpose') {
+  if (page === 'agentModel') {
     return <>
-      <PurposePickerPage
+      <AgentModelPage
         catalog={catalog}
         apiKeys={data.apiKeys}
-        purpose={purposePage}
-        current={draft.routes[purposePage]}
+        purpose={agentPage}
+        current={draft.routes[agentPage]}
         save={modelSave}
         catalogFallback={catalogFallback}
         onBack={goBack}
-        onSelect={(route) => selectRoute(purposePage, route)}
-        onEffort={(effort) => changeEffort(purposePage, effort)}
-        onLogin={(id) => { if (flushModelSave()) openProvider(id, 'purpose') }}
+        onSelect={(route) => selectRoute(agentPage, route)}
+        onLogin={(id) => { if (flushModelSave()) openProvider(id, 'agentModel') }}
         onRetry={retryModelSave}
       />
+      <Toast toast={toast} />
     </>
   }
 
@@ -360,7 +392,7 @@ function SettingsApp() {
       data={data}
       catalogFallback={catalogFallback}
       settingsFallback={settingsFallback}
-      onNavigate={setPage}
+      onNavigate={(next) => { if (next === 'agents') openAgents(); else setPage(next) }}
     />
     <Toast toast={toast} />
   </>

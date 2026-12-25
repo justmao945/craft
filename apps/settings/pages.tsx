@@ -5,12 +5,13 @@ import {
   PERMISSION_ROWS,
   WALLPAPERS,
   hasKey,
+  purposeLabel,
   wallpaperName,
   zh,
 } from './data'
 import type { Page } from './data'
 import { findModel } from './model-config'
-import { Chevron, Notice, SettingsNav, providerById } from './ui'
+import { Chevron, Notice, SettingsNav } from './ui'
 
 function Glyph({ children }: { children: ReactNode }) {
   return <span className="set-icon">{children}</span>
@@ -26,11 +27,12 @@ interface HomePageProps {
 
 export function HomePage({ catalog, data, catalogFallback, settingsFallback, onNavigate }: HomePageProps) {
   const chatFound = findModel(catalog, data.routes.chat)
-  const chatProvider = chatFound?.provider ?? providerById(catalog, data.routes.chat.provider)
   const chatModelName = chatFound?.model.name ?? data.routes.chat.model
   const chatReady = hasKey(data.apiKeys, data.routes.chat.provider)
   const configuredProviders = catalog.filter((item) => hasKey(data.apiKeys, item.id)).length
-  const modelSubtitle = `${chatModelName} · ${chatProvider.name}${chatReady ? '' : ` · ${LABELS.notConfigured}`}`
+  const agentsSubtitle = zh
+    ? `4 个智能体 · ${purposeLabel('chat')}：${chatModelName}${chatReady ? '' : ` · ${LABELS.notConfigured}`}`
+    : `4 agents · ${purposeLabel('chat')}: ${chatModelName}${chatReady ? '' : ` · ${LABELS.notConfigured}`}`
 
   return <div className="set-root">
     <SettingsNav title={LABELS.title} />
@@ -38,9 +40,9 @@ export function HomePage({ catalog, data, catalogFallback, settingsFallback, onN
       {catalogFallback && <Notice tone="warning">{LABELS.catalogFallback}</Notice>}
       {settingsFallback && <Notice tone="warning">{LABELS.settingsFallback}</Notice>}
       <div className="set-card set-menu">
-        <button type="button" className="set-row" onClick={() => onNavigate('model')} data-testid="settings-model">
-          <Glyph><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="16" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" /><circle cx="8" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" /></svg></Glyph>
-          <span className="set-row-copy"><strong>{LABELS.model}</strong><small>{modelSubtitle}</small></span>
+        <button type="button" className="set-row" onClick={() => onNavigate('agents')} data-testid="settings-agents">
+          <Glyph><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.2" stroke="currentColor" strokeWidth="1.8" /><path d="M5.5 19c1.1-3 3.6-4.4 6.5-4.4s5.4 1.4 6.5 4.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><path d="M12 2.2v1.6M4.7 5.4l1.2 1.2M19.3 5.4l-1.2 1.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></Glyph>
+          <span className="set-row-copy"><strong>{LABELS.agents}</strong><small>{agentsSubtitle}</small></span>
           <Chevron />
         </button>
         <button type="button" className="set-row" onClick={() => onNavigate('providers')} data-testid="settings-providers">

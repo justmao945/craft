@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { development } from '@craft/sdk'
 import type { DevelopmentProject, DevelopmentSnapshot } from '@craft/sdk'
@@ -7,6 +7,7 @@ import { progressOf, stateClass } from './metrics'
 import { ProjectDetail, ProjectStatusPill, SubagentsView } from './detail'
 import { ProjectIcon } from './ProjectIcon'
 import { BackIcon, CheckIcon, ChevronIcon, SparkleIcon } from './icons'
+import { reconcileSnapshot } from './snapshot'
 import { backRoute, LIST_ROUTE, routeProject, type DevelopmentRoute } from './view'
 import './base.css'
 import './styles.css'
@@ -55,8 +56,11 @@ function SummaryCard({ projects }: { projects: DevelopmentProject[] }) {
   </section>
 }
 
-function TaskRow({ project, onOpen }: { project: DevelopmentProject; onOpen: () => void }) {
-  return <button type="button" className={`dev-task ${stateClass(project)}`} data-testid={`development-task-${project.id}`} onClick={onOpen}>
+const TaskRow = memo(function TaskRow({ project, onOpen }: {
+  project: DevelopmentProject
+  onOpen: (id: string) => void
+}) {
+  return <button type="button" className={`dev-task ${stateClass(project)}`} data-testid={`development-task-${project.id}`} onClick={() => onOpen(project.id)}>
     <ProjectIcon project={project} />
     <span className="dev-task-body">
       <span className="dev-task-head">
@@ -66,7 +70,7 @@ function TaskRow({ project, onOpen }: { project: DevelopmentProject; onOpen: () 
     </span>
     <ChevronIcon className="dev-chevron" />
   </button>
-}
+})
 
 function DevelopmentApp() {
   const [snapshot, setSnapshot] = useState<DevelopmentSnapshot>(() => {
@@ -76,7 +80,6 @@ function DevelopmentApp() {
       return { projects: [] }
     }
   })
-  const [now, setNow] = useState(() => Date.now())
   const [failed, setFailed] = useState(false)
   const [route, setRoute] = useState<DevelopmentRoute>(() => development.initialTaskId
     ? { view: 'detail', projectId: development.initialTaskId }
@@ -84,26 +87,24 @@ function DevelopmentApp() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const listScroll = useRef(0)
   const detailScroll = useRef(0)
-  const lastSnapshot = useRef<string | undefined>(undefined)
+  const lastSnapshot = useRef<DevelopmentSnapshot | undefined>(undefined)
   const selected = routeProject(route, snapshot.projects)
   const activeRoute = route.view !== 'list' && !selected ? LIST_ROUTE : route
   const activeProjects = snapshot.projects.filter((project) => !project.completed)
   const completedProjects = snapshot.projects.filter((project) => project.completed)
-  const running = !!selected && !selected.completed && selected.state === 'running'
 
   useEffect(() => {
     let active = true
     const load = () => {
       if (document.hidden) return
       try {
-        const next = development.snapshot()
+        const incoming = development.snapshot()
         if (!active) return
         setFailed(false)
-        const key = JSON.stringify(next)
-        if (key === lastSnapshot.current) return
-        lastSnapshot.current = key
+        const next = reconcileSnapshot(lastSnapshot.current, incoming)
+        if (next === lastSnapshot.current) return
+        lastSnapshot.current = next
         setSnapshot(next)
-        setNow(Date.now())
       } catch {
         if (active) setFailed(true)
       }
@@ -118,15 +119,6 @@ function DevelopmentApp() {
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
-
-  // The clock ticks locally once per second only while a running project is visible; snapshots
-  // still refresh rates and state without re-rendering on every frame.
-  useEffect(() => {
-    if (!running) return
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [selected?.id, running])
 
   useEffect(() => {
     window.craftSystemBack = () => {
@@ -146,17 +138,18 @@ function DevelopmentApp() {
     else el.scrollTop = 0
   }, [activeRoute])
 
-  const openProject = (id: string) => {
+  const openProject = useCallback((id: string) => {
     listScroll.current = scrollRef.current?.scrollTop ?? 0
     detailScroll.current = 0
     setRoute({ view: 'detail', projectId: id })
-  }
+  }, [])
 
-  const openSubagents = () => {
-    if (!selected) return
+  const openSubagents = useCallback(() => {
     detailScroll.current = scrollRef.current?.scrollTop ?? 0
-    setRoute({ view: 'subagents', projectId: selected.id })
-  }
+    setRoute((current) => current.view === 'detail'
+      ? { view: 'subagents', projectId: current.projectId }
+      : current)
+  }, [])
 
   return <main className="dev-root">
     <header className="dev-nav">
@@ -175,9 +168,9 @@ function DevelopmentApp() {
     <div className="dev-scroll" ref={scrollRef}>
       {failed && <p className="dev-notice" role="status">{LABELS.unavailable}</p>}
       {activeRoute.view === 'detail' && selected
-        ? <ProjectDetail key={selected.id} project={selected} now={now} onOpenSubagents={openSubagents} />
+        ? <ProjectDetail key={selected.id} project={selected} onOpenSubagents={openSubagents} />
         : activeRoute.view === 'subagents' && selected
-          ? <SubagentsView project={selected} now={now} />
+          ? <SubagentsView name={selected.name} agents={selected.subagents} />
           : snapshot.projects.length === 0
             ? <section className="dev-empty" data-testid="development-empty">
               <span className="dev-empty-art" aria-hidden="true"><SparkleIcon /></span>
@@ -192,7 +185,7 @@ function DevelopmentApp() {
                   <span>{activeProjects.length}</span>
                 </header>
                 <div className="dev-list">
-                  {activeProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={() => openProject(project.id)} />)}
+                  {activeProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={openProject} />)}
                 </div>
               </section>}
               {completedProjects.length > 0 && <section className="dev-group" aria-labelledby="dev-completed-title">
@@ -201,7 +194,7 @@ function DevelopmentApp() {
                   <span>{completedProjects.length}</span>
                 </header>
                 <div className="dev-list">
-                  {completedProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={() => openProject(project.id)} />)}
+                  {completedProjects.map((project) => <TaskRow key={project.id} project={project} onOpen={openProject} />)}
                 </div>
               </section>}
             </>}

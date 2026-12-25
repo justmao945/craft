@@ -83,7 +83,7 @@ describe('development task usage', () => {
     assert.equal(usage.taskHistory, undefined)
   })
 
-  it('keeps mixed currencies separate and marks unpriced subscription usage unavailable', () => {
+  it('keeps mixed currencies separate and preserves known costs when some fees are unpriced', () => {
     const mixed = taskUsageView({
       startedAt: 1,
       finishedAt: 2,

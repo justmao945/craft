@@ -30,12 +30,34 @@ export const zh = navigator.language.toLowerCase().startsWith('zh')
 export const LABELS = {
   title: zh ? '设置' : 'Settings',
   back: zh ? '返回' : 'Back',
-  model: zh ? '模型' : 'Models',
-  purposes: zh ? '用途' : 'Purposes',
-  modelsHint: zh ? '为聊天、开发、定时任务和子代理分别选择模型' : 'Choose models for chat, development, scheduled runs and subagent work',
-  providers: zh ? '登录' : 'Sign in',
+  agents: zh ? '智能体' : 'Agents',
+  agentsHint: zh
+    ? '为聊天、开发、定时任务和子代理分别配置模型、生成偏好、提示词与工具'
+    : 'Configure the model, generation preferences, prompt and tools for chat, development, scheduled tasks and subagents',
+  agentRoute: zh ? '当前模型' : 'Current model',
+  agentChangeModel: zh ? '更换模型' : 'Change model',
+  agentModelPickerHint: zh
+    ? '选择后自动保存；思考强度可在智能体详情中调整'
+    : 'Selection saves automatically; thinking effort is adjusted on the agent page',
+  agentPreferences: zh ? '生成偏好' : 'Generation preferences',
+  agentContext: zh ? '提示词与工具' : 'Prompt & tools',
+  pickModel: zh ? '选择模型' : 'Choose model',
+  agentPrompt: zh ? '系统提示词' : 'System prompt',
+  agentTools: zh ? '可用工具' : 'Tools',
+  agentNoTools: zh ? '在此场景中没有可用工具' : 'No tools available in this context',
+  agentNoToolsSummary: zh ? '无工具' : 'No tools',
+  agentDefinitionUnavailable: zh
+    ? '无法读取此智能体的提示词与工具定义'
+    : "Could not load this agent's prompt and tool definitions",
+  agentDefinitionsFallback: zh
+    ? '智能体提示词与工具定义暂不可用，请重新打开设置或稍后重试'
+    : 'Agent prompt and tool definitions are unavailable; reopen Settings or try again later',
+  agentCompactionHint: zh
+    ? '聊天、开发和子代理共用；每个运行按所选模型上下文窗口的这一比例触发压缩'
+    : "Shared by chat, development and subagents; each run compacts at this share of its model's context window",
+  providers: zh ? '大模型' : 'Models',
   providerHint: zh
-    ? '登录表示本机已保存 API Key；密钥仅加密保存在本机'
+    ? '已登录表示本机已保存 API Key；密钥仅加密保存在本机'
     : 'Signed in means an API key is saved; keys stay encrypted on this device',
   service: zh ? '模型服务' : 'Model service',
   apiKey: 'API Key',
@@ -53,8 +75,8 @@ export const LABELS = {
   hideKey: zh ? '隐藏 API Key' : 'Hide API key',
   clearInput: zh ? '清空' : 'Clear',
   clearSavedHint: zh
-    ? '保存后将清除已保存的 API Key，相关用途将无法运行。'
-    : 'Saving removes the saved API key; purposes using this service cannot run.',
+    ? '保存后将清除已保存的 API Key，相关智能体将无法运行。'
+    : 'Saving removes the saved API key; agents using this service cannot run.',
   saveKeyClear: zh ? '保存并清除' : 'Save and remove',
   saveFailed: zh ? '保存失败，请重试' : 'Could not save. Try again',
   openLinkError: zh ? '无法打开浏览器' : 'Could not open the browser',
@@ -63,11 +85,10 @@ export const LABELS = {
   planAccountHint: zh ? '套餐额度来自服务商，仅供参考' : 'Plan quota from the provider, for reference',
   configured: zh ? '已登录' : 'Signed in',
   notConfigured: zh ? '未登录' : 'Not signed in',
-  usedFor: zh ? '用于：' : 'Used for: ',
-  notUsed: zh ? '未用于任何用途' : 'Not used by any purpose',
-  generation: zh ? '生成偏好' : 'Generation',
+  usedFor: zh ? '用于：' : 'Used by: ',
+  notUsed: zh ? '未被任何智能体使用' : 'Not used by any agent',
   effort: zh ? '思考强度' : 'Thinking effort',
-  effortHint: zh ? '仅作用于当前用途，可选档位由所选模型决定' : 'Applies to this purpose only; available levels depend on the selected model',
+  effortHint: zh ? '仅作用于当前智能体，可选档位由所选模型决定' : 'Applies to this agent only; available levels depend on the selected model',
   effortMeta: (value: string) => zh ? `思考强度：${value}` : `Thinking: ${value}`,
   save: zh ? '保存' : 'Save',
   signIn: zh ? '登录' : 'Sign in',
@@ -85,24 +106,23 @@ export const LABELS = {
   subagentConcurrencyDecrease: zh ? '减少子代理并发' : 'Decrease subagent concurrency',
   subagentConcurrencyIncrease: zh ? '增加子代理并发' : 'Increase subagent concurrency',
   subagentConcurrencyNote: zh
-    ? '聊天、定时助手和 App 开发都可调用子代理。所有子代理不能再次 delegate 或调用 work；定时任务子代理无工具。'
-    : 'Chat, scheduled assistant tasks and App development can all call subagents. No subagent can delegate again or call work; scheduled-task subagents have no tools.',
+    ? '聊天助手、定时任务助手和开发助手都可调用子代理。所有子代理不能再次 delegate 或调用 work；定时任务子代理无工具。'
+    : 'Chat, scheduled agent tasks and App development can all call subagents. No subagent can delegate again or call work; scheduled-task subagents have no tools.',
   effortNone: zh ? '关闭' : 'Off',
   effortLow: zh ? '低' : 'Low',
   effortHigh: zh ? '高' : 'High',
   effortMax: zh ? '最高' : 'Max',
-  purposeChat: zh ? '聊天' : 'Chat',
-  purposeDevelopment: zh ? '开发' : 'Development',
-  purposeTasks: zh ? '定时助手任务' : 'Scheduled agent runs',
+  purposeChat: zh ? '聊天助手' : 'Chat assistant',
+  purposeDevelopment: zh ? '开发助手' : 'Development agent',
+  purposeTasks: zh ? '定时任务助手' : 'Scheduled agent',
   purposeSubagent: zh ? '子代理' : 'Subagent',
-  purposeChatHint: zh ? '日常对话与问答' : 'Everyday conversation',
+  purposeChatHint: zh ? '日常对话、问答与任务协调' : 'Everyday conversation, questions and task supervision',
   purposeDevelopmentHint: zh ? '编写与修改应用' : 'Build and edit apps',
   purposeTasksHint: zh ? '按计划自动运行的助手任务' : 'Agent tasks that run on a schedule',
   purposeSubagentHint: zh ? '并行处理独立子任务' : 'Parallel independent subtasks',
-  pickModel: zh ? '选择模型' : 'Choose model',
   currentModel: zh ? '当前使用' : 'Current',
   routeLogin: zh ? '去登录' : 'Sign in',
-  routeNoKey: zh ? '未登录，此用途无法运行' : 'Not signed in — this purpose cannot run',
+  routeNoKey: zh ? '未登录，此智能体无法运行' : 'Not signed in — this agent cannot run',
   noModels: zh ? '暂无可用模型' : 'No models available',
   catalogFallback: zh ? '模型目录暂不可用，当前显示内置基础列表' : 'Model catalog unavailable; showing built-in basics',
   settingsFallback: zh ? '无法读取已保存的配置，当前显示默认设置' : 'Could not read saved settings; showing defaults',
@@ -164,8 +184,8 @@ export const PERMISSION_ROWS: Array<{ id: PermissionId; title: string; hint: str
 
 export const WALLPAPERS: BuiltInChatWallpaper[] = ['default', 'mist', 'sunset', 'forest', 'aurora', 'drift']
 
-export type Page = 'home' | 'model' | 'purpose' | 'providers' | 'provider' | 'wallpaper' | 'permissions'
-export type ProviderReturn = 'providers' | 'purpose' | 'model'
+export type Page = 'home' | 'agents' | 'agent' | 'agentModel' | 'providers' | 'provider' | 'wallpaper' | 'permissions'
+export type ProviderReturn = 'providers' | 'agents' | 'agent' | 'agentModel'
 
 export const hasKey = (apiKeys: Partial<Record<ProviderId, string>> | undefined, provider: ProviderId) =>
   !!apiKeys?.[provider]?.trim()

@@ -72,10 +72,13 @@ export interface AgentRosterView {
 /** Current run's per-agent telemetry: the main runtime and every delegate child it queued or
  *  started. Children keep their terminal state until the run ends; a new run resets the roster. */
 export class AgentRoster {
+  /** Changes whenever visible roster telemetry changes; the Development feed keys snapshots on it. */
+  revision = 0
   private readonly records = new Map<string, AgentRecord>()
 
   reset(): void {
     this.records.clear()
+    this.revision += 1
   }
 
   apply(event: AgentTelemetryEvent): void {
@@ -84,6 +87,7 @@ export class AgentRoster {
       this.records.set(event.owner, {
         id: event.owner, role: 'subagent', status: 'queued', task: excerpt(event.task),
       })
+      this.revision += 1
       return
     }
     const existing = this.records.get(event.owner)
@@ -99,6 +103,7 @@ export class AgentRoster {
       delete record.usage
       if (event.task !== undefined) record.task = excerpt(event.task)
       this.records.set(event.owner, record)
+      this.revision += 1
       return
     }
     if (!existing) return
@@ -123,6 +128,7 @@ export class AgentRoster {
         }
       }
     }
+    this.revision += 1
   }
 
   /** Owner-scoped action/retry updates; terminal outcomes come from `apply`'s end event. */
@@ -134,11 +140,13 @@ export class AgentRoster {
     } else if (event.kind === 'retry') {
       record.retry = { id: event.retryId, text: event.text }
     } else if (event.kind === 'retryEnd') {
-      if (record.retry?.id === event.retryId) delete record.retry
+      if (record.retry?.id !== event.retryId) return
+      delete record.retry
     } else {
       delete record.retry
       delete record.statusText
     }
+    this.revision += 1
   }
 
   view(): AgentRosterView {

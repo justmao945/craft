@@ -1,6 +1,21 @@
 import type { DevelopmentModel, DevelopmentProject, DevelopmentTaskUsage } from '@craft/sdk'
 import { LABELS, ZH } from './labels'
 
+export interface ElapsedTiming {
+  startedAt: number
+  finishedAt?: number
+  ticking: boolean
+}
+
+export function elapsedValue(timing: ElapsedTiming, now?: number): string {
+  if (timing.ticking) {
+    const end = now ?? Date.now()
+    return formatElapsed(end - timing.startedAt)
+  }
+  const end = timing.finishedAt ?? timing.startedAt
+  return formatElapsed(end - timing.startedAt)
+}
+
 export function stateLabel(project: DevelopmentProject): string {
   if (project.completed) return LABELS.completed
   if (project.state === 'running') return LABELS.running
@@ -28,7 +43,7 @@ export function formatMoney(cost: number, currency?: 'CNY' | 'USD'): string {
   return `${symbol}${(Math.round(cost * 10000) / 10000).toFixed(4)}`
 }
 
-/** Renders per-currency totals without ever adding CNY and USD; unpriced usage is marked. */
+/** Renders per-currency totals without ever adding CNY and USD; usages with unpriced fees are marked. */
 export function formatUsageCost(usage: Pick<DevelopmentTaskUsage, 'cost' | 'currency' | 'costs' | 'costUnavailable'> | undefined): string {
   if (!usage) return '—'
   const parts: string[] = []
@@ -40,7 +55,7 @@ export function formatUsageCost(usage: Pick<DevelopmentTaskUsage, 'cost' | 'curr
     }
   }
   if (!parts.length && usage.cost !== undefined) parts.push(formatMoney(usage.cost, usage.currency))
-  if (usage.costUnavailable) parts.push(ZH ? '不可用（订阅/未公布价格）' : 'unavailable (subscription/unlisted)')
+  if (usage.costUnavailable) parts.push(ZH ? '含未定价费用' : 'excl. unpriced fees')
   return parts.length ? parts.join(' · ') : '—'
 }
 
@@ -68,7 +83,7 @@ export interface SpeedView {
 }
 
 /** Aggregate task speed: live estimates win while present; absent rates stay unavailable. */
-export function speedView(project: DevelopmentProject): SpeedView {
+export function speedView(project: Pick<DevelopmentProject, 'taskUsage'>): SpeedView {
   const live = project.taskUsage?.liveOutputRate
   if (typeof live === 'number' && Number.isFinite(live) && live > 0) {
     return { label: LABELS.speedEstimated, value: formatRate(live, true), estimated: true }
@@ -84,20 +99,24 @@ export function modelLabel(model: DevelopmentModel | undefined): string {
   return model ? `${model.providerName} · ${model.modelName}` : '—'
 }
 
-export function workingTime(project: DevelopmentProject, now: number): string {
+export function workingTiming(project: Pick<DevelopmentProject, 'taskUsage' | 'startedAt' | 'completed' | 'state'>): ElapsedTiming | undefined {
   const usage = project.taskUsage
   if (!project.completed && project.state === 'running') {
     const startedAt = project.startedAt || usage?.startedAt || 0
-    return startedAt > 0 ? formatElapsed(now - startedAt) : '—'
+    return startedAt > 0 ? { startedAt, ticking: true } : undefined
   }
   if (usage?.finishedAt !== undefined && usage.startedAt > 0) {
-    return formatElapsed(usage.finishedAt - usage.startedAt)
+    return { startedAt: usage.startedAt, finishedAt: usage.finishedAt, ticking: false }
   }
-  return '—'
+  return undefined
 }
 
+const taskTimeFormat = new Intl.DateTimeFormat(ZH ? 'zh-CN' : 'en-US', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+})
+
 export function formatTaskTime(time: number): string {
-  return new Date(time).toLocaleString(ZH ? 'zh-CN' : 'en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return taskTimeFormat.format(time)
 }
 
 export function progressOf(todos: DevelopmentProject['todos']): { total: number; done: number; percent: number } {

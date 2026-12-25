@@ -123,7 +123,7 @@ export interface TokenUsage {
   currency?: CostCurrency
   /** Per-currency totals when providers/models with different currencies were mixed. */
   costs?: Partial<Record<CostCurrency, number>>
-  /** True when some billed usage has no official per-token price (subscription plans). */
+  /** True when some billed usage has no published price (e.g. an unpublished per-request fee). */
   costUnavailable?: boolean
   /** Model output speed in tokens/second: provider completion tokens over measured generation
    *  time accumulated across the turn's rounds (first output fragment to stream end). */
@@ -202,7 +202,7 @@ export interface TaskUsageRecord {
   currency?: CostCurrency
   /** Per-currency totals for mixed providers/models. */
   costs?: Partial<Record<CostCurrency, number>>
-  /** Some rounds had no official per-token price (subscription plans). */
+  /** Some billed usage had no published price (e.g. an unpublished per-request fee). */
   costUnavailable?: boolean
   /** Latest real prompt tokens of the parent development round (live context size). */
   context?: number

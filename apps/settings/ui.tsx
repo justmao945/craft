@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ModelProvider, ModelPurpose, ProviderId } from '@craft/sdk'
 import { LABELS } from './data'
+import type { ModelSaveState } from './model-config'
 
 export function Chevron() {
   return <svg className="set-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -26,7 +27,20 @@ export function RefreshIcon() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
-export function PurposeIcon({ purpose }: { purpose: ModelPurpose }) {
+export function AutoSaveStatus({ save, onRetry }: { save: ModelSaveState; onRetry: () => void }) {
+  if (save.status === 'error') {
+    return <div className="set-autosave error" role="alert" data-testid="model-error">
+      <span>{save.error}</span>
+      <button type="button" className="set-autosave-retry" data-testid="model-retry" onClick={onRetry}>{LABELS.retry}</button>
+    </div>
+  }
+  return <div className="set-autosave" role="status" aria-live="polite" data-testid="model-autosave">
+    {save.status === 'saved' && <CheckIcon />}
+    <span>{save.status === 'pending' ? LABELS.saving : save.status === 'saved' ? LABELS.saved : LABELS.autoSave}</span>
+  </div>
+}
+
+export function AgentIcon({ purpose }: { purpose: ModelPurpose }) {
   if (purpose === 'chat') {
     return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H11l-4 3.5V15H7.5A2.5 2.5 0 0 1 5 12.5v-6Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />

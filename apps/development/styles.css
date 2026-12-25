@@ -98,7 +98,7 @@
 .dev-app-icon.tone-4 { background: linear-gradient(145deg, #6cbcff, #3a7de0); }
 
 /* Detail page. */
-.dev-detail { display: grid; gap: 14px; max-width: 560px; padding-bottom: 6px; animation: dev-rise .3s cubic-bezier(.2, .8, .25, 1) both; }
+.dev-detail { display: grid; gap: 14px; max-width: 560px; padding-bottom: 6px; animation: dev-rise .3s cubic-bezier(.2, .8, .25, 1) backwards; }
 .dev-hero {
   position: relative;
   overflow: hidden;
@@ -149,7 +149,7 @@
   background: var(--dev-surface);
   padding: 15px 16px;
   box-shadow: var(--dev-card-shadow);
-  animation: dev-rise .28s cubic-bezier(.2, .8, .25, 1) both;
+  animation: dev-rise .28s cubic-bezier(.2, .8, .25, 1) backwards;
 }
 .dev-agent-card.running { border-color: var(--dev-accent-line); }
 .dev-agent-head { display: flex; min-width: 0; align-items: center; gap: 10px; }

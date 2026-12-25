@@ -119,6 +119,7 @@ export interface CraftStorePlugin {
   getAppSetting(options: { key: string }): Promise<{ value?: string }>
   setAppSetting(options: { key: string; value: string }): Promise<{ ok: boolean }>
   getAgentConfig(): Promise<StoredAgentConfig>
+  setAgentDefinitionsSnapshot(options: { json: string }): Promise<{ ok: boolean }>
   setDevelopmentSnapshot(options: { json: string }): Promise<{ ok: boolean }>
   createScheduledTask(options: { title: string; brief: string; kind: ScheduleKind; runAt: number; intervalValue: number; intervalUnit: ScheduleUnit }): Promise<{ task: string; health: string }>
   listScheduledTasks(): Promise<{ tasks: string; health: string; recent: string }>
@@ -226,6 +227,13 @@ export const appSettings = {
 export const developmentFeed = {
   async publish(snapshot: unknown): Promise<void> {
     await bridge.store.setDevelopmentSnapshot({ json: JSON.stringify(snapshot) })
+  },
+}
+
+/** Read-only prompt/tool definitions the manifest-gated Settings capability exposes to Settings. */
+export const agentDefinitionsFeed = {
+  async publish(snapshot: unknown): Promise<void> {
+    await bridge.store.setAgentDefinitionsSnapshot({ json: JSON.stringify(snapshot) })
   },
 }
 

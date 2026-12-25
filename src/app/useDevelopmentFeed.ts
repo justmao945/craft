@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { appState, byDate, statusText } from './appPresentation'
+import { statusText } from './appPresentation'
 import { appStore, developmentFeed } from '../platform/native'
-import type { Conversation, Conversations } from './conversations'
+import type { Conversations } from './conversations'
 import type { AppInfo } from '../shared/types'
 import type { DevelopmentAgent, DevelopmentModel, DevelopmentProject } from '../shared/development'
 import { developmentModelFromConfig } from '../shared/development'
 import type { Translator } from '../shared/i18n'
 import { SUBAGENT_STATUS_PREFIX } from '../agent/contracts'
 import { mainAgentOf } from './developmentAgents'
+import {
+  developmentFeedInputs, developmentProjectCompleted, developmentProjects, sameDevelopmentFeedInputs,
+  type DevelopmentFeedInput,
+} from './developmentFeed'
 import { taskUsageOf } from './taskUsage'
 
 interface SavedModels {
@@ -22,33 +26,10 @@ function localizeAgent(agent: DevelopmentAgent, t: Translator): DevelopmentAgent
   return { ...agent, action: statusText(raw, t) }
 }
 
-const active = (live: Conversation | undefined) => !!(live?.busy || live?.queued || live?.waitingForConfirmation)
-const openPlan = (live: Conversation | undefined) => !!live?.todos.some((item) => item.status !== 'completed')
-const completed = (app: AppInfo, live: Conversation | undefined) =>
-  appState(app) === 'published' && !active(live) && !openPlan(live)
-
-/** Active or unfinished projects, plus published projects with a workspace so the task list
- *  keeps a completed section below development. */
-function developmentProjects(apps: AppInfo[], conversations: Conversations): AppInfo[] {
-  return apps.filter((app) => {
-    if (app.system) return false
-    const live = conversations.peek(app.id)
-    if (appState(app) !== 'published' || active(live) || openPlan(live)) return true
-    return app.hasWorkspace
-  }).sort((a, b) => {
-    const aLive = conversations.peek(a.id)
-    const bLive = conversations.peek(b.id)
-    const aDone = completed(a, aLive)
-    const bDone = completed(b, bLive)
-    if (aDone !== bDone) return aDone ? 1 : -1
-    return Number(active(bLive)) - Number(active(aLive)) || byDate(a, b)
-  })
-}
-
-function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator, models: SavedModels) {
+function snapshot(projects: AppInfo[], conversations: Conversations, t: Translator, models: SavedModels) {
   return {
     generatedAt: Date.now(),
-    projects: developmentProjects(apps, conversations).map((app): DevelopmentProject => {
+    projects: projects.map((app): DevelopmentProject => {
       const live = conversations.peek(app.id)
       const latestStep = live?.steps.at(-1)
       // An active run shows its actual runtime telemetry; idle/queued projects use the saved
@@ -68,7 +49,7 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator, 
         id: app.id,
         name: app.name,
         icon: app.icon,
-        completed: completed(app, live),
+        completed: developmentProjectCompleted(app, live),
         state,
         queued: live?.queued ?? 0,
         startedAt: live?.startedAt ?? 0,
@@ -102,20 +83,40 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
     let timer: number | undefined
     let active = true
     let modelRead = 0
+    let pendingForce = false
+    let lastInputs: DevelopmentFeedInput[] | undefined
+    let lastProjects: string | undefined
     const publish = () => {
-      timer = undefined
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timer = undefined
+      }
       if (!active) return
-      void developmentFeed.publish(snapshot(apps, conversations, t, savedModels.current)).catch(showError)
+      const force = pendingForce
+      pendingForce = false
+      const projects = developmentProjects(apps, conversations)
+      const inputs = developmentFeedInputs(projects, conversations)
+      if (!force && sameDevelopmentFeedInputs(lastInputs, inputs)) return
+      const next = snapshot(projects, conversations, t, savedModels.current)
+      const encoded = JSON.stringify(next.projects)
+      lastInputs = inputs
+      if (encoded === lastProjects) return
+      lastProjects = encoded
+      void developmentFeed.publish(next).catch((error) => {
+        lastInputs = undefined
+        lastProjects = undefined
+        showError(error)
+      })
     }
-    publishNow.current = publish
-    const schedule = () => {
+    publishNow.current = () => {
+      pendingForce = true
+      publish()
+    }
+    const schedule = (force = false) => {
       if (!active) return
+      if (force) pendingForce = true
       if (document.visibilityState === 'hidden') {
         // Hidden WebViews freeze timers; publish immediately on explicit state changes.
-        if (timer !== undefined) {
-          window.clearTimeout(timer)
-          timer = undefined
-        }
         publish()
         return
       }
@@ -126,7 +127,7 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
       void readModels().then((models) => {
         if (!active || read !== modelRead) return
         savedModels.current = models
-        schedule()
+        schedule(true)
       }).catch((error) => console.error('Could not read Development model settings', error))
     }
     const onSystemAction = (event: Event) => {

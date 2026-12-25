@@ -13,7 +13,7 @@ import type { ModelDraft, ModelSaveState } from './model-config'
 
 type UpdateData = (updater: (current: SettingsData) => SettingsData) => void
 
-/** Model edits persist immediately; a valid threshold string coalesces for 400ms until blurred or left. */
+/** Agent model and generation edits persist immediately; a valid threshold string coalesces for 400ms until blurred or left. */
 export function useModelAutosave(
   catalog: ModelProvider[],
   initialData: SettingsData,

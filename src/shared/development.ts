@@ -45,7 +45,7 @@ export interface DevelopmentTaskUsage {
   currency?: CostCurrency
   /** Per-currency totals when providers/models with different currencies were mixed. */
   costs?: Partial<Record<CostCurrency, number>>
-  /** Some rounds had no official per-token price (subscription plans). */
+  /** Some billed usage had no published price (e.g. an unpublished per-request fee). */
   costUnavailable?: boolean
   /** Real prompt tokens of the latest parent development round: the live context size. */
   context?: number

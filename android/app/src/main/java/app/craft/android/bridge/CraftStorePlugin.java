@@ -1,6 +1,7 @@
 package app.craft.android.bridge;
 
 import app.craft.android.store.CraftStore;
+import app.craft.android.system.AgentDefinitionsState;
 import app.craft.android.system.DevelopmentState;
 
 import android.content.Intent;
@@ -156,6 +157,17 @@ public class CraftStorePlugin extends Plugin {
     @PluginMethod
     public void getAgentConfig(PluginCall call) {
         AssistantBridge.getAgentConfig(store, call);
+    }
+
+    @PluginMethod
+    public void setAgentDefinitionsSnapshot(PluginCall call) {
+        String json = call.getString("json");
+        if (json == null) {
+            call.reject("json is required");
+            return;
+        }
+        AgentDefinitionsState.setSnapshot(json);
+        call.resolve(new JSObject().put("ok", true));
     }
 
     @PluginMethod
