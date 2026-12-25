@@ -46,7 +46,7 @@ npx cap sync android && (cd android && ./gradlew -q assembleDebug)
 - vivo iQOO Neo11 (OriginOS 17/Android 17): killed-process exact alarms need 应用信息 → 权限 → 所有权限 → **自启动** and 应用信息 → 电量 → 后台耗电管理 → **允许后台耗电**; with both, reminder posted 182–185 ms after due; without, frozen alarms didn't start Craft (fallback only next open). `health.background` becomes `verified` only after an alarm starts Craft.
 
 ## UI verification (emulator only)
-- Shell: `export ANDROID_SERIAL=emulator-5554; ADB="adb -s emulator-5554"`; commands below use `$ADB`; phone is `-s 10CFB110MX000R3`. No browser harness; `npm run dev`/`preview` don't exist. Phone: formal APK only; no androidTest/Craft Test/instrumentation.
+- Shell: `export ANDROID_SERIAL=emulator-5554; ADB="adb -s emulator-5554"`; commands below use `$ADB`; phone uses `-s "$PHONE"` (Device tool, phone deploy). No browser harness; `npm run dev`/`preview` don't exist. Phone: formal APK only; no androidTest/Craft Test/instrumentation.
 - AVD `craft` (Pixel 6/API 35): `ANDROID_AVD_HOME=$HOME/.config/.android/avd $ANDROID_SDK_ROOT/emulator/emulator -avd craft -no-window -gpu swiftshader_indirect -no-audio -no-snapshot-save`.
 - Install/launch debug: `$ADB install -r android/app/build/outputs/apk/debug/app-debug.apk`; `$ADB shell appops set app.craft.android MANAGE_EXTERNAL_STORAGE allow`; `$ADB shell am force-stop app.craft.android && $ADB shell am start -n app.craft.android/.MainActivity`.
 - Screenshots `$ADB exec-out screencap -p > /tmp/x.png`; taps are raw pixels (706-wide screenshot ×1.53 → 1080). After UI changes inspect three system Apps dark + both locales; verify background via `$ADB shell dumpsys activity services app.craft.android`, `$ADB shell dumpsys power` (`Craft:agent`), `$ADB shell dumpsys notification --noredact`.
@@ -57,7 +57,13 @@ npx cap sync android && (cd android && ./gradlew -q assembleDebug)
 ## Device tool, phone deploy
 - Device tool assistant-only: `status` no permission; calendar READ/WRITE_CALENDAR; contacts READ_CONTACTS; location FINE/COARSE. Dialogs use `ActivityResultContracts.RequestMultiplePermissions` in plugin `load()` (Capacitor doesn't deliver `handleRequestPermissionsResult` to `@CapacitorPlugin`); denial resolves `{granted:false}`, call rejects `PERMISSION_DENIED` → `deviceTools.ts` one request+retry; no foreground → `{granted:false, reason:'foreground'}`.
 - Calendar: primary writable unless `calendarId`; all-day `yyyy-MM-dd` exclusive end; emulator rows need LOCAL sync-adapter account; `adb -s emulator-5554 emu geo fix <lon> <lat>`.
-- Phone vivo iQOO Neo11 (Android 17/OriginOS 17), serial `10CFB110MX000R3`; USB debugging + udev access. Use `adb -s 10CFB110MX000R3`; keep data with `install -r`. Phone Craft uses this machine's debug key (`debug.keystore` pass `android`); release must be signed with it:
+- Phone vivo iQOO Neo11 (Android 17/OriginOS 17), hardware serial `10CFB110MX000R3`; debug over USB or Wi-Fi on the same LAN; keep data with `install -r`. Set `PHONE` to one target:
+  - USB (udev access): `export PHONE=10CFB110MX000R3`
+  - Wi-Fi (already paired): `adb mdns services` → `adb connect <phone-ip>:<connect-port>` → `export PHONE=<phone-ip>:<connect-port>`
+  - First-time Android 11+ pairing only (when no pairing exists): phone Developer options → Wireless debugging → Pair device with pairing code; `adb pair <phone-ip>:<pair-port>`, then `adb connect <phone-ip>:<connect-port>` (pairing and connect ports differ).
+  - Wireless debugging ports are dynamic and can change when toggled/restarted; rediscover with `adb mdns services` or the phone's Wireless debugging page rather than pinning an old IP/port.
+  - Verify identity (expect `10CFB110MX000R3`) with `adb -s "$PHONE" shell getprop ro.serialno` before installs or any invasive phone action.
+- Phone Craft uses this machine's debug key (`debug.keystore` pass `android`); release must be signed with it:
 
 ```bash
 export PATH=$JAVA_HOME/bin:$PATH
@@ -65,10 +71,10 @@ BUILD_TOOLS=$ANDROID_SDK_ROOT/build-tools/<version>
 $BUILD_TOOLS/zipalign -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app-release-aligned.apk
 $BUILD_TOOLS/apksigner sign --ks ~/.config/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
   --out android/app/build/outputs/apk/release/app-release-signed.apk /tmp/app-release-aligned.apk
-adb -s 10CFB110MX000R3 install -r android/app/build/outputs/apk/release/app-release-signed.apk
+adb -s "$PHONE" install -r android/app/build/outputs/apk/release/app-release-signed.apk
 ```
 
-- Debug debuggable; phone devtools port **9333**: `adb -s 10CFB110MX000R3 forward tcp:9333 localabstract:webview_devtools_remote_<pid>` (emulator **9222** above). Phone missing: `adb kill-server; adb start-server`. Unlock/accept USB install prompts; never install androidTest.
+- Debug debuggable; phone devtools port **9333**: `adb -s "$PHONE" forward tcp:9333 localabstract:webview_devtools_remote_<pid>` (emulator **9222** above). Phone missing: `adb kill-server; adb start-server`. Unlock/accept phone install prompts; never install androidTest.
 
 ## Other
 - Tests (`npm test`): context codec/repair/compaction, `planState` incl. completed-plan archive, `workspaceHash`, retry, `appIcon`, routes/legacy migration, subagent concurrency, Kimi wire/search/fetch, public search/reader, pricing (`costUnavailable`), usage quotas. `android/app/src/test` has no unit tests; native verified by `assembleDebug` + emulator.
