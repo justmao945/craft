@@ -6,8 +6,8 @@ import { assistantContextStore, appContextStore } from '../agent/contextStore'
 import type { ModelContextStore } from '../agent/contextStore'
 import { appStore, generalStore } from '../platform/native'
 import type { ChatMessage, AppInfo, AppWorkState, TaskUsageRecord, TokenUsage, TodoItem, WorkStep } from '../shared/types'
-import type { DevelopmentModel } from '../shared/development'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, writeTodo } from '../agent/plan'
+import { AgentRoster } from './developmentAgents'
 import { beginTodoItems, settleTodoItems } from '../agent/planState'
 import type { Confirmation } from './confirmations'
 import { StreamPacer } from './streamPacer'
@@ -50,9 +50,8 @@ export class Conversation {
   taskRecords: TaskUsageRecord[] = []
   /** Live usage of the running App task, updated as rounds report and streams produce tokens. */
   liveTaskUsage: TokenUsage | undefined
-  /** Actual run/subagent models started in this run; sanitized catalog metadata, never keys. */
-  runModel: DevelopmentModel | undefined
-  runSubagentModel: DevelopmentModel | undefined
+  /** Current-run main/subagent telemetry for the Development App; reset on each run. */
+  readonly agents = new AgentRoster()
   busy = false
   /** The assistant chat's visible confirmation card; owned by the confirmation queue. */
   confirmation: Confirmation | undefined
@@ -75,12 +74,11 @@ export class Conversation {
   private readonly hooks: AgentHooks = {
     onActivity: (event) => {
       this.activity.apply(event)
+      this.agents.activity(event)
       this.emit()
     },
-    onRunModel: (model, role) => {
-      if (this.isGeneral) return
-      if (role === 'subagent') this.runSubagentModel = model
-      else this.runModel = model
+    onAgent: (event) => {
+      this.agents.apply(event)
       this.emit()
     },
     onDelta: (text) => this.stream(() => { this.liveText = text }),
@@ -268,8 +266,7 @@ export class Conversation {
     this.stopRequested = false
     this.startedAt = Date.now()
     this.liveTaskUsage = undefined
-    this.runModel = undefined
-    this.runSubagentModel = undefined
+    this.agents.reset()
     this.activity.clear()
     this.explicitStatus = ''
     this.emit()
@@ -301,8 +298,6 @@ export class Conversation {
       this.visibleStream.reset()
       this.liveText = ''
       this.liveReasoning = ''
-      this.runModel = undefined
-      this.runSubagentModel = undefined
       this.activity.clear()
       this.explicitStatus = ''
       const settled = settleTodoItems(this.todos)

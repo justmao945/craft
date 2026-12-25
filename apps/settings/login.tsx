@@ -19,7 +19,6 @@ import {
   Chevron,
   ExternalIcon,
   EyeIcon,
-  LockIcon,
   Notice,
   ProviderMark,
   RefreshIcon,
@@ -184,10 +183,6 @@ export function ProviderDetailPage({
           disabled={saveDisabled}
           onClick={onSave}
         >{saveLabel}</button>}
-        <p className="set-security-note">
-          <LockIcon />
-          <span>{LABELS.keySecurity}</span>
-        </p>
       </section>
 
       {hasAccount && <section className="set-group">

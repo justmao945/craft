@@ -11,6 +11,7 @@ import app.craft.android.schedule.CraftScheduler;
 import app.craft.android.store.CraftStore;
 import app.craft.android.system.WallpaperStore;
 import app.craft.android.ui.ChatHealthProbe;
+import app.craft.android.ui.ChatWebView;
 import app.craft.android.ui.CraftLaunchPlugin;
 import app.craft.android.ui.SystemBars;
 
@@ -22,6 +23,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -88,6 +90,28 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
     }
 
     @Override
+    protected void load() {
+        replaceChatWebView();
+        super.load();
+    }
+
+    /** Bridge.Builder looks up the chat WebView by id, so replace it before the Bridge is created. */
+    private void replaceChatWebView() {
+        View old = findViewById(com.getcapacitor.android.R.id.webview);
+        if (!(old instanceof WebView) || old instanceof ChatWebView) return;
+        ViewGroup parent = old.getParent() instanceof ViewGroup ? (ViewGroup) old.getParent() : null;
+        if (parent == null) return;
+        int index = parent.indexOfChild(old);
+        ViewGroup.LayoutParams params = old.getLayoutParams();
+        parent.removeView(old);
+        ChatWebView replacement = new ChatWebView(this);
+        replacement.setId(com.getcapacitor.android.R.id.webview);
+        parent.addView(replacement, index, params != null ? params : new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ((WebView) old).destroy();
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         // First: the launch theme gives way to the page theme here, and the splash the system drew (the
         // Craft tile on the page colour) is handed over at the first content draw, while the page is
@@ -108,6 +132,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
 
         currentRef = new WeakReference<>(this);
         chatWebView = getBridge().getWebView();
+        syncChatWorkVisibility();
         store = CraftStore.get(getApplicationContext());
         wallpaperPicker = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
             if (uri != null) savePickedWallpaper(uri);
@@ -282,6 +307,16 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         chatWebView.evaluateJavascript("window.dispatchEvent(new Event('craft:back'))", null);
     }
 
+    /** Keeps the chat WebView's page visibility alive while an agent works, from any thread. */
+    public void syncChatWorkVisibility() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread(this::syncChatWorkVisibility);
+            return;
+        }
+        if (chatDestroyed || !(chatWebView instanceof ChatWebView)) return;
+        ((ChatWebView) chatWebView).syncWorkActive();
+    }
+
     public PreviewRenderer getVisiblePreview() {
         return visiblePreview == null ? null : visiblePreview.renderer();
     }
@@ -325,6 +360,7 @@ public class MainActivity extends BridgeActivity implements ChatHealthProbe.Host
         super.onResume();
         chatHealth.onResume();
         if (visiblePreview != null) visiblePreview.onResume();
+        syncChatWorkVisibility();
         if (chatDestroyed || chatWebView == null) return;
         if (visiblePreview != null && visiblePreview.isVisible()) return;
         SystemBars.refreshChatInsets(chatWebView);

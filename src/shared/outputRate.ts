@@ -36,9 +36,10 @@ interface LiveStream {
 }
 
 /** Accumulates measured model generation across rounds of one task: provider completion tokens
- *  divided by the summed time from each round's first output fragment to its stream end. Rounds
- *  without both tokens and measurable generation time are ignored instead of lowering the rate.
- *  Active streams contribute estimated tokens until their provider usage chunk calibrates them. */
+ *  divided by the summed time from each round's first output fragment to its last output fragment
+ *  (post-generation stream trailer/EOF waits excluded). Rounds without both tokens and measurable
+ *  generation time are ignored instead of lowering the rate. Active streams contribute estimated
+ *  tokens until their provider usage chunk calibrates them. */
 export class OutputRateAccumulator {
   private tokens = 0
   private durationMs = 0

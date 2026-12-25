@@ -1,5 +1,6 @@
 package app.craft.android.agent;
 
+import app.craft.android.MainActivity;
 import app.craft.android.R;
 
 import android.Manifest;
@@ -63,6 +64,12 @@ public class CraftForegroundPlugin extends Plugin {
         return workActive;
     }
 
+    /** Lets the chat WebView follow the work hold without waiting for a lifecycle callback. */
+    private static void notifyWorkVisibility() {
+        MainActivity activity = MainActivity.peek();
+        if (activity != null) activity.syncChatWorkVisibility();
+    }
+
     @Override
     public void load() {
         AgentService.stopAction = () -> {
@@ -97,6 +104,7 @@ public class CraftForegroundPlugin extends Plugin {
         handler.removeCallbacks(release);
         if (!active) {
             workActive = false;
+            notifyWorkVisibility();
             // A second "inactive" with no run behind it must not announce a stale completion.
             if (!started) {
                 call.resolve();
@@ -122,6 +130,7 @@ public class CraftForegroundPlugin extends Plugin {
         }
         started = true;
         workActive = true;
+        notifyWorkVisibility();
         doneText = null;
         askForNotifications();
         call.resolve();

@@ -66,7 +66,8 @@ export class CompletionStream {
   private readonly handlers: CompletionStreamHandlers
   private readonly now: () => number
   private firstOutputAt: number | undefined
-  private completedAt: number | undefined
+  private lastOutputAt: number | undefined
+  private completed = false
 
   constructor(handlers: CompletionStreamHandlers = {}, now: () => number = () => performance.now()) {
     this.handlers = handlers
@@ -119,23 +120,28 @@ export class CompletionStream {
     }
   }
 
-  /** Marks the end of the round's stream; time before the first actual output fragment (waiting
-   *  for the provider's first token) is excluded from the measured generation duration. */
+  /** Marks the round's stream as fully ended; timing only covers actual output (first through last
+   *  content/reasoning/tool-call fragment), so prefill and post-generation trailer/EOF waits are
+   *  excluded. */
   complete(): void {
-    this.completedAt = this.now()
+    this.completed = true
   }
 
-  /** Milliseconds from the first content/reasoning/tool-call fragment to stream completion. */
+  /** Milliseconds from the first to the last content/reasoning/tool-call fragment; undefined until
+   *  the stream completes successfully or when no positive generation interval exists. */
   get generationMs(): number | undefined {
-    if (this.firstOutputAt === undefined || this.completedAt === undefined) return undefined
-    const duration = this.completedAt - this.firstOutputAt
+    if (!this.completed || this.firstOutputAt === undefined || this.lastOutputAt === undefined) return undefined
+    const duration = this.lastOutputAt - this.firstOutputAt
     return Number.isFinite(duration) && duration > 0 ? duration : undefined
   }
 
   private markOutput(): void {
-    if (this.firstOutputAt !== undefined) return
-    this.firstOutputAt = this.now()
-    this.handlers.onFirstOutput?.()
+    const at = this.now()
+    if (this.firstOutputAt === undefined) {
+      this.firstOutputAt = at
+      this.handlers.onFirstOutput?.()
+    }
+    this.lastOutputAt = at
   }
 
   private emitOutput(text: string): void {

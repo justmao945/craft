@@ -67,7 +67,7 @@ export interface SpeedView {
   estimated: boolean
 }
 
-/** Streaming estimates win while present; real calibrated values show once they are all that is left. */
+/** Aggregate task speed: live estimates win while present; absent rates stay unavailable. */
 export function speedView(project: DevelopmentProject): SpeedView {
   const live = project.taskUsage?.liveOutputRate
   if (typeof live === 'number' && Number.isFinite(live) && live > 0) {
@@ -77,27 +77,7 @@ export function speedView(project: DevelopmentProject): SpeedView {
   if (typeof real === 'number' && Number.isFinite(real) && real > 0) {
     return { label: LABELS.speed, value: formatRate(real, false), estimated: false }
   }
-  const running = !project.completed && project.state === 'running'
-  return { label: LABELS.speed, value: running ? LABELS.measuring : '—', estimated: false }
-}
-
-export interface ContextView {
-  value: string
-  /** 0-100+ when both a real prompt count and a model window exist. */
-  percent?: number
-  waiting: boolean
-}
-
-/** Latest real parent prompt usage over the actual development model's context window. */
-export function contextView(project: DevelopmentProject): ContextView {
-  const running = !project.completed && project.state === 'running'
-  const used = project.taskUsage?.context
-  const window = project.developmentModel?.contextWindow
-  if (typeof used !== 'number' || !Number.isFinite(used) || used <= 0 || typeof window !== 'number' || !(window > 0)) {
-    return { value: running ? LABELS.contextWaiting : '—', waiting: running }
-  }
-  const percent = Math.round(used / window * 1000) / 10
-  return { value: `${formatTokens(used)} / ${formatTokens(window)} · ${percent.toFixed(1)}%`, percent, waiting: false }
+  return { label: LABELS.speed, value: '—', estimated: false }
 }
 
 export function modelLabel(model: DevelopmentModel | undefined): string {
@@ -132,7 +112,7 @@ export function toneOf(id: string): number {
   return Math.abs(hash) % 5
 }
 
-/** Animated dots replace a trailing ellipsis so the activity row has one clean cadence. */
+/** Animated dots replace a trailing ellipsis so an activity row has one clean cadence. */
 export function stripEllipsis(text: string): string {
   return text.replace(/(?:…|\.\.\.)$/, '')
 }

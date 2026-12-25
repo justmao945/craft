@@ -22,13 +22,6 @@ export function EyeIcon({ off }: { off: boolean }) {
   </svg>
 }
 
-export function LockIcon() {
-  return <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <rect x="4.5" y="9" width="11" height="8" rx="2.2" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M7 9V7a3 3 0 0 1 6 0v2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-  </svg>
-}
-
 export function RefreshIcon() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }

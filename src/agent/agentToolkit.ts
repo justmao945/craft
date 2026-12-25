@@ -8,6 +8,7 @@ import { uploadImage } from './imageClient'
 import type { ContentPart, ToolCall } from './context'
 import { SUBAGENT_STATUS_PREFIX } from './contracts'
 import type { AgentHooks } from './contracts'
+import { failQueuedDelegate } from './agentTelemetry'
 import { executeDeviceTool } from './deviceTools'
 import { readTodo, todoItems } from './plan'
 import type { NetworkRetryHooks } from './network'
@@ -39,7 +40,11 @@ export interface ToolRuntime {
   planKey(): string
   setStatus(text: string): void
   selectApp(app: AppInfo): Promise<void>
-  runSubagent(task: string, app: AppInfo | undefined, turn: TurnAccounting | undefined): Promise<unknown>
+  runSubagent(task: string, app: AppInfo | undefined, turn: TurnAccounting | undefined, owner?: string): Promise<unknown>
+  /** Reserves an owner for a delegate call queued behind concurrency limits. */
+  queueDelegate?(task: string): string
+  /** Records one direct web request on the calling runtime's own telemetry. */
+  recordWebRequest?(config: AgentConfig): void
   getLastBuild(): BuildState | undefined
   setLastBuild(build: BuildState | undefined): void
 }
@@ -104,6 +109,7 @@ export async function executeAgentTool(
   allowedTools: ToolList,
   runtime: ToolRuntime,
   turn: TurnAccounting | undefined,
+  delegateOwner?: string,
 ): Promise<unknown> {
   assertToolAllowed(runtime.role, allowedTools, name)
   switch (name) {
@@ -175,7 +181,7 @@ export async function executeAgentTool(
     case 'delegate': {
       assertDelegateAllowed(runtime.role)
       const app = runtime.role === 'app' ? await runtime.projectApp() : undefined
-      return runtime.runSubagent(stringArgument(args, 'task'), app, turn)
+      return runtime.runSubagent(stringArgument(args, 'task'), app, turn, delegateOwner)
     }
     case 'publish': {
       if (runtime.role !== 'app') throw new Error('Only the main App session can publish')
@@ -189,9 +195,22 @@ export async function executeAgentTool(
   }
 }
 
+/** Reads a delegate call's raw task before the batch scheduler starts it, so queued children appear. */
+function queuedDelegateOwner(runtime: ToolRuntime, roundTools: ToolList, call: ToolCall): string | undefined {
+  if (call.function.name !== 'delegate' || runtime.role !== 'app' || runtime.mode !== 'app') return undefined
+  if (!roundTools.some((tool) => tool.function.name === 'delegate')) return undefined
+  try {
+    const args = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
+    return runtime.queueDelegate?.(stringArgument(args, 'task'))
+  } catch {
+    return undefined
+  }
+}
+
 export function prepareToolCall(call: ToolCall, context: ToolCallContext): BatchToolCall {
   const { runtime, config, roundTools, statusPrefix, subagent, record, turn, pendingScreenshots } = context
   const name = call.function.name
+  const delegateOwner = queuedDelegateOwner(runtime, roundTools, call)
   const tool = startStep(record, { kind: 'tool', name, subagent })
   let args: ToolArguments | undefined
   const finish = (output: unknown): unknown => {
@@ -201,20 +220,24 @@ export function prepareToolCall(call: ToolCall, context: ToolCallContext): Batch
   return {
     id: call.id,
     name,
-    denied: (message) => finish({ ok: false, error: message }),
+    denied: (message) => {
+      failQueuedDelegate(runtime.hooks, delegateOwner, message)
+      return finish({ ok: false, error: message })
+    },
     run: async () => {
       runtime.setStatus(`${statusPrefix}${name}`)
       let output: unknown
       try {
         const toolArgs = ToolArgumentsSchema.parse(JSON.parse(call.function.arguments || '{}'))
         args = toolArgs
-        output = await executeAgentTool(name, toolArgs, config, roundTools, runtime, turn)
+        output = await executeAgentTool(name, toolArgs, config, roundTools, runtime, turn, delegateOwner)
         if (name === 'web' && (toolArgs.action === 'search' || toolArgs.action === 'read')) {
           if (turn) {
             const fee = webRequestCost(config.provider, config.model)
             turn.usage.webRequests = (turn.usage.webRequests ?? 0) + 1
             if (fee !== undefined) addCost(turn.usage, fee)
             runtime.hooks.onUsage?.({ ...turn.usage })
+            runtime.recordWebRequest?.(config)
           }
         }
         if (name === 'preview') {

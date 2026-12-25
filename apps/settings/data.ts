@@ -49,9 +49,6 @@ export const LABELS = {
   planKeyHint: zh
     ? '使用 Kimi Code 套餐 API Key 登录。请先在 Kimi Code 控制台创建或复制套餐 API Key，再粘贴保存。'
     : 'Sign in with a Kimi Code plan API key. Create or copy one in the Kimi Code console, then paste and save it.',
-  keySecurity: zh
-    ? '密钥加密保存在本机。保存仅表示已存储，未联网验证。'
-    : 'Encrypted on this device. Saving stores the key; it is not verified online.',
   showKey: zh ? '显示 API Key' : 'Show API key',
   hideKey: zh ? '隐藏 API Key' : 'Hide API key',
   clearInput: zh ? '清空' : 'Clear',

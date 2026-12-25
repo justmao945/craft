@@ -9,21 +9,22 @@ import type { RequestControl, UsageState } from './modelClient'
 import type { ToolList } from './providers/types'
 import { DEFAULT_COMPACTION_PERCENT, modelInfo } from '../shared/providers'
 import type { NetworkRetryHooks } from './network'
-import { appSystemPrompt, generalSubagentPrompt, generalSystemPrompt, subagentPrompt } from './prompts'
+import { appSystemPrompt, generalSystemPrompt } from './prompts'
+import { appPromptFor, agentSystemPrompt } from './agentPrompt'
 import { currentPersona, personaInstruction } from './personas'
 import { generalSubagentTools, generalTools, projectTools, subagentTools, unboundTools } from './tools'
 import { compactIfNeeded, requestWithRecovery } from './recovery'
 import { buildContextBreakdown } from './contextBreakdown'
 import { capText } from './toolOutput'
-import { addCost, modelCost } from '../shared/pricing'
 import { endStep, startStep } from './steps'
 import { NETWORK_RETRY_STATUS_PREFIX, SUBAGENT_STATUS_PREFIX, agentRoundStatus } from './contracts'
 import type { AgentHooks } from './contracts'
 import { GENERAL_PLAN_KEY, NEW_APP_PLAN_KEY, readTodo, todoPrompt } from './plan'
 import { OutputRateAccumulator } from '../shared/outputRate'
+import { AgentRunTelemetry, preflightSubagent, queueDelegateTelemetry, recordReportedRound } from './agentTelemetry'
 import { developmentModelFromConfig } from '../shared/development'
 import { RoundLiveRate } from './liveRate'
-import { assertDelegateAllowed, isSubagentRole } from './toolPolicy'
+import { isSubagentRole } from './toolPolicy'
 import type { AgentRole } from './toolPolicy'
 import { runToolBatch } from './toolBatch'
 import { SubagentTracker } from './subagents'
@@ -55,7 +56,9 @@ export class AgentRuntime {
   /** Child runtimes spawned by this parent; each child has independent state and abort control. */
   private readonly subagents = new SubagentTracker<AgentRuntime>()
   /** Unique status owner so parallel parent/subagent runtimes cannot overwrite each other. */
-  private readonly activityOwner = crypto.randomUUID()
+  private readonly activityOwner: string
+  /** This runtime's own usage/rate for the Development App; task totals stay on `turn`. */
+  private readonly telemetry: AgentRunTelemetry | undefined
   private retrySequence = 0
 
   /** A compaction archived messages of the main context; a subagent compacts its own, which has no transcript. */
@@ -100,28 +103,12 @@ export class AgentRuntime {
     }
   }
 
-  constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app', private readonly sessionId?: string, role?: AgentRole) {
+  constructor(private readonly hooks: AgentHooks, app?: AppInfo, private readonly mode: 'app' | 'general' = 'app', private readonly sessionId?: string, role?: AgentRole, owner?: string) {
     this.role = role ?? (mode === 'general' ? 'general' : 'app')
-    if (app) {
-      this.currentAppId = app.id
-      this.currentAppName = app.name
-    }
-    if (this.role === 'app-subagent' && app) {
-      this.messages[0] = stampMessage({ role: 'system', content: `${subagentPrompt}\nCurrent App: "${app.name}" (id: ${app.id}).` })
-    } else if (this.role === 'general-subagent') {
-      this.messages[0] = stampMessage({ role: 'system', content: generalSubagentPrompt })
-    } else if (mode === 'general') {
-      this.messages[0] = stampMessage({ role: 'system', content: generalSystemPrompt })
-    } else if (app) {
-      this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
-    }
-  }
-
-  private appPrompt(): string {
-    const binding = this.currentAppId
-      ? `\nThis conversation is bound to App "${this.currentAppName}" (id: ${this.currentAppId}). Work only on this App.`
-      : ''
-    return `${appSystemPrompt}${this.developmentGuide}${binding}`
+    this.activityOwner = owner ?? crypto.randomUUID()
+    this.telemetry = mode === 'general' ? undefined : new AgentRunTelemetry(hooks, this.activityOwner, isSubagentRole(this.role))
+    if (app) { this.currentAppId = app.id; this.currentAppName = app.name }
+    this.messages[0] = stampMessage({ role: 'system', content: agentSystemPrompt(this.role, mode, app) })
   }
 
   /** Full-fidelity JSONL of the live model context (tool calls and reasoning included). */
@@ -177,6 +164,7 @@ export class AgentRuntime {
   async run(prompt: string, image?: string, options?: { reuseTrailingPrompt?: boolean }): Promise<void> {
     if (this.running) throw new Error('Kaiwu Craft is already working')
     this.running = true
+    this.telemetry?.start()
     let failed = false
     let failure: unknown
     // Billed usage of this reply, summed over every model round and subagent request it took.
@@ -188,10 +176,10 @@ export class AgentRuntime {
       // General chat and scheduled assistant work use the chat route; App work uses development.
       const config = await appStore.getAgentConfig(this.mode === 'general' ? 'chat' : 'development')
       if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
-      if (this.mode !== 'general') this.hooks.onRunModel?.(developmentModelFromConfig(config), 'development')
+      this.telemetry?.model(developmentModelFromConfig(config))
       if (this.mode !== 'general' && !this.developmentGuide) {
         this.developmentGuide = `\n\n${await loadAppDevelopmentGuide()}`
-        this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
+        this.messages[0] = stampMessage({ role: 'system', content: appPromptFor(this.developmentGuide, this.currentAppId, this.currentAppName) })
       }
       // The persona may have changed through the memory tool since the last run.
       if (this.mode === 'general') {
@@ -260,6 +248,7 @@ export class AgentRuntime {
       this.abortRequested = false
       this.abortController = new AbortController()
       this.hooks.onActivity({ owner: this.activityOwner, subagent: isSubagentRole(this.role), kind: 'end' })
+      this.telemetry?.finish(!failed, failure)
     }
     if (failed) throw failure
   }
@@ -305,6 +294,7 @@ export class AgentRuntime {
       const liveRate = turn && this.mode !== 'general'
         ? new RoundLiveRate(turn, (snapshot) => this.hooks.onUsage?.(snapshot))
         : undefined
+      const ownLiveRate = turn ? this.telemetry?.liveRate() : undefined
       const roundControl: RequestControl = {
         ...control,
         onFirstOutput: () => this.setStatus(`${statusPrefix}${agentRoundStatus(round, 'generating')}`),
@@ -313,51 +303,50 @@ export class AgentRuntime {
           if (!liveRate) return
           liveRate.reset()
           this.emitLiveUsage(turn!)
+          ownLiveRate?.reset()
+          this.telemetry?.publishLive()
         },
-        onOutput: liveRate ? (estimatedTokens) => liveRate.add(estimatedTokens) : undefined,
+        onOutput: liveRate
+          ? (estimatedTokens) => { liveRate.add(estimatedTokens); ownLiveRate?.add(estimatedTokens) }
+          : undefined,
       }
       try {
         assistant = await requestWithRecovery(config, messages, roundTools, usage, triggerTokens, roundControl, this.networkRetry(statusPrefix), this.role === 'general', this.setStatus, plan, this.compacted)
       } catch (error) {
         if (liveRate) {
           liveRate.end()
+          ownLiveRate?.end()
           this.emitLiveUsage(turn!)
+          this.telemetry?.publishLive()
         }
         throw error
       } finally {
         liveRate?.end()
+        ownLiveRate?.end()
         endStep(record, thinking)
       }
       // A round without a reported usage chunk must not leave its estimate visible.
-      if (liveRate && !usage.reported) this.emitLiveUsage(turn!)
+      if (liveRate && !usage.reported) {
+        this.emitLiveUsage(turn!)
+        this.telemetry?.publishLive()
+      }
       assistant = stampMessage(assistant)
       if (usage.reported && turn) {
-        const turnUsage = turn.usage
         if (!subagent) this.lastContextTokens = usage.promptTokens
-        const roundCost = modelCost(config.provider, config.model, {
+        assistant.usage = recordReportedRound(turn, this.telemetry, {
+          provider: config.provider,
+          model: config.model,
           promptTokens: usage.promptTokens,
-          cacheHitTokens: usage.cacheHitTokens,
           completionTokens: usage.completionTokens,
-        }, roundStartedAt)
-        assistant.usage = {
-          input: usage.promptTokens,
-          output: usage.completionTokens,
-          cache: usage.cacheHitTokens,
-          cacheRate: usage.promptTokens > 0 ? usage.cacheHitTokens / usage.promptTokens * 100 : 0,
-          ...(roundCost ? { cost: roundCost.amount, currency: roundCost.currency } : { costUnavailable: true }),
-        }
-        turnUsage.input += usage.promptTokens
-        turnUsage.output += usage.completionTokens
-        turnUsage.cache += usage.cacheHitTokens
-        turnUsage.requests = (turnUsage.requests ?? 0) + 1
-        addCost(turnUsage, roundCost)
-        const outputRate = turn.outputRate.add(usage.completionTokens, usage.generationMs)
-        if (outputRate !== undefined) turnUsage.outputRate = outputRate
+          cacheHitTokens: usage.cacheHitTokens,
+          generationMs: usage.generationMs,
+          startedAt: roundStartedAt,
+        })
         if (!subagent) {
           // The final round's prompt is the context the next reply starts from.
-          turnUsage.context = usage.promptTokens
+          turn.usage.context = usage.promptTokens
           const breakdown = buildContextBreakdown(messages, roundTools, plan, usage.promptTokens)
-          if (breakdown) turnUsage.breakdown = breakdown
+          if (breakdown) turn.usage.breakdown = breakdown
         }
         this.emitLiveUsage(turn)
       }
@@ -408,32 +397,40 @@ export class AgentRuntime {
     }
   }
 
-  private async runSubagent(task: string, app: AppInfo | undefined, turn: TurnAccounting | undefined): Promise<unknown> {
-    assertDelegateAllowed(this.role)
-    if (!turn) throw new Error('Delegation requires an active parent turn')
-    if (this.abortRequested) throw new Error(STOP_MESSAGE)
+  private async runSubagent(task: string, app: AppInfo | undefined, turn: TurnAccounting | undefined, owner?: string): Promise<unknown> {
     // Each subagent reads the latest subagent route/key; it never inherits its parent's config.
-    const config = await appStore.getAgentConfig('subagent')
-    if (!config.apiKey) throw new Error('Add a model API key in Kaiwu Craft settings first')
-    if (this.abortRequested) throw new Error(STOP_MESSAGE)
-    if (this.mode !== 'general') this.hooks.onRunModel?.(developmentModelFromConfig(config), 'subagent')
-    const child = new AgentRuntime(this.hooks, app, app ? 'app' : 'general', this.sessionId, app ? 'app-subagent' : 'general-subagent')
+    const config = await preflightSubagent({
+      role: this.role, hasTurn: !!turn, aborted: () => this.abortRequested, stopMessage: STOP_MESSAGE,
+      loadConfig: () => appStore.getAgentConfig('subagent'), hooks: this.hooks, owner,
+    })
+    const child = new AgentRuntime(this.hooks, app, app ? 'app' : 'general', this.sessionId, app ? 'app-subagent' : 'general-subagent', owner)
     const tools = app ? subagentTools : generalSubagentTools
-    return await this.subagents.track(child, child.runSubagentTask(config, task, tools, turn))
+    return await this.subagents.track(child, child.runSubagentTask(config, task, tools, turn!))
   }
 
   private async runSubagentTask(config: AgentConfig, task: string, tools: ToolList, turn: TurnAccounting): Promise<unknown> {
-    if (this.abortRequested) throw new Error(STOP_MESSAGE)
-    const at = new Date().toISOString()
-    const system = messageText(this.messages[0])
-    const messages: ModelMessage[] = [
-      stampMessage({ role: 'system', content: system }, at),
-      stampMessage({ role: 'user', content: task }, at),
-    ]
-    const report = await this.runLoop(config, messages, () => tools, SUBAGENT_STATUS_PREFIX, undefined, turn)
-      .then((assistant) => ({ ok: true, report: capText(assistant.content ?? 'Done', 2000) }))
-      .finally(() => this.hooks.onActivity({ owner: this.activityOwner, subagent: true, kind: 'end' }))
-    return report
+    this.telemetry?.start(task)
+    let ok = false
+    let failure: unknown
+    try {
+      this.telemetry?.model(developmentModelFromConfig(config))
+      if (this.abortRequested) throw new Error(STOP_MESSAGE)
+      const at = new Date().toISOString()
+      const system = messageText(this.messages[0])
+      const messages: ModelMessage[] = [
+        stampMessage({ role: 'system', content: system }, at),
+        stampMessage({ role: 'user', content: task }, at),
+      ]
+      const assistant = await this.runLoop(config, messages, () => tools, SUBAGENT_STATUS_PREFIX, undefined, turn)
+      ok = true
+      return { ok: true, report: capText(assistant.content ?? 'Done', 2000) }
+    } catch (error) {
+      failure = error
+      throw error
+    } finally {
+      this.hooks.onActivity({ owner: this.activityOwner, subagent: true, kind: 'end' })
+      this.telemetry?.finish(ok, failure)
+    }
   }
 
   private toolRuntime(): ToolRuntime {
@@ -448,7 +445,9 @@ export class AgentRuntime {
       planKey: () => this.planKey(),
       setStatus: (text) => this.setStatus(text),
       selectApp: (app) => this.selectApp(app),
-      runSubagent: (task, app, turn) => this.runSubagent(task, app, turn),
+      runSubagent: (task, app, turn, owner) => this.runSubagent(task, app, turn, owner),
+      queueDelegate: (task) => queueDelegateTelemetry(this.hooks, task),
+      recordWebRequest: (config) => this.telemetry?.recordWebRequest(config),
       getLastBuild: () => this.lastBuild,
       setLastBuild: (build) => { this.lastBuild = build },
     }
@@ -489,7 +488,7 @@ export class AgentRuntime {
   private async selectApp(app: AppInfo): Promise<void> {
     this.currentAppId = app.id
     this.currentAppName = app.name
-    this.messages[0] = stampMessage({ role: 'system', content: this.appPrompt() })
+    this.messages[0] = stampMessage({ role: 'system', content: appPromptFor(this.developmentGuide, app.id, app.name) })
     await this.hooks.onAppSelected(app)
   }
 

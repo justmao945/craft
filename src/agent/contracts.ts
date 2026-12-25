@@ -20,6 +20,13 @@ export type AgentActivity =
   | { owner: string; subagent: boolean; kind: 'retry'; retryId: string; text: string }
   | { owner: string; subagent: boolean; kind: 'retryEnd'; retryId: string }
   | { owner: string; subagent: boolean; kind: 'end' }
+/** Per-agent lifecycle, actual model and own usage for the Development App, scoped by runtime owner. */
+export type AgentTelemetryEvent =
+  | { owner: string; kind: 'queued'; task: string }
+  | { owner: string; subagent: boolean; kind: 'start'; startedAt: number; task?: string }
+  | { owner: string; subagent: boolean; kind: 'model'; model: DevelopmentModel }
+  | { owner: string; subagent: boolean; kind: 'usage'; usage: TokenUsage }
+  | { owner: string; subagent: boolean; kind: 'end'; finishedAt: number; ok: boolean; error?: string }
 
 export interface AgentEvent {
   id: string
@@ -50,8 +57,8 @@ export interface WorkSessionResult {
 
 export interface AgentHooks {
   onActivity: (activity: AgentActivity) => void
-  /** Actual catalog-resolved model a run or subagent started with; never includes credentials. */
-  onRunModel?: (model: DevelopmentModel, role: 'development' | 'subagent') => void
+  /** One runtime's own lifecycle, model and usage; never mixes siblings or the task total. */
+  onAgent?: (event: AgentTelemetryEvent) => void
   /** A compaction archived this many earlier model messages; the chat shows a divider for it. */
   onCompacted?: (archivedMessages: number) => void
   /** Assistant text accumulated so far while the response streams in; not persisted. */

@@ -3,14 +3,23 @@ import { appState, byDate, statusText } from './appPresentation'
 import { appStore, developmentFeed } from '../platform/native'
 import type { Conversation, Conversations } from './conversations'
 import type { AppInfo } from '../shared/types'
-import type { DevelopmentModel, DevelopmentProject } from '../shared/development'
+import type { DevelopmentAgent, DevelopmentModel, DevelopmentProject } from '../shared/development'
 import { developmentModelFromConfig } from '../shared/development'
 import type { Translator } from '../shared/i18n'
+import { SUBAGENT_STATUS_PREFIX } from '../agent/contracts'
+import { mainAgentOf } from './developmentAgents'
 import { taskUsageOf } from './taskUsage'
 
 interface SavedModels {
   development?: DevelopmentModel
-  subagent?: DevelopmentModel
+}
+
+function localizeAgent(agent: DevelopmentAgent, t: Translator): DevelopmentAgent {
+  if (!agent.action) return agent
+  const raw = agent.role === 'subagent' && agent.action.startsWith(SUBAGENT_STATUS_PREFIX)
+    ? agent.action.slice(SUBAGENT_STATUS_PREFIX.length)
+    : agent.action
+  return { ...agent, action: statusText(raw, t) }
 }
 
 const active = (live: Conversation | undefined) => !!(live?.busy || live?.queued || live?.waitingForConfirmation)
@@ -42,22 +51,30 @@ function snapshot(apps: AppInfo[], conversations: Conversations, t: Translator, 
     projects: developmentProjects(apps, conversations).map((app): DevelopmentProject => {
       const live = conversations.peek(app.id)
       const latestStep = live?.steps.at(-1)
-      // An active run keeps the config it actually started with even if settings change; idle
-      // projects show the currently saved routes. Neither ever comes from stored endpoints/keys.
+      // An active run shows its actual runtime telemetry; idle/queued projects use the saved
+      // development route. Neither ever comes from stored endpoints/keys.
       const running = !!live?.busy
-      const developmentModel = running ? live?.runModel ?? models.development : models.development
-      const subagentModel = running ? live?.runSubagentModel ?? models.subagent : models.subagent
+      const state: DevelopmentProject['state'] = running ? 'running' : live?.queued ? 'queued' : 'idle'
+      const latestAction = live ? statusText(live.status || latestStep?.name || '', t) : ''
+      const roster = running ? live?.agents.view() : undefined
+      const subagents = roster?.subagents.map((agent) => localizeAgent(agent, t))
+      const mainAgent = mainAgentOf(
+        roster?.main ? localizeAgent(roster.main, t) : undefined,
+        state,
+        models.development,
+        { action: running ? latestAction : undefined, startedAt: live?.startedAt },
+      )
       return {
         id: app.id,
         name: app.name,
         icon: app.icon,
         completed: completed(app, live),
-        state: live?.busy ? 'running' : live?.queued ? 'queued' : 'idle',
+        state,
         queued: live?.queued ?? 0,
         startedAt: live?.startedAt ?? 0,
-        latestAction: live ? statusText(live.status || latestStep?.name || '', t) : '',
-        ...(developmentModel ? { developmentModel } : {}),
-        ...(subagentModel ? { subagentModel } : {}),
+        latestAction,
+        mainAgent,
+        ...(running && subagents?.length ? { subagents } : {}),
         todos: live?.todos ?? [],
         ...taskUsageOf(live),
       }
@@ -76,11 +93,8 @@ export function useDevelopmentFeed({ apps, conversations, t, enabled, showError 
   const savedModels = useRef<SavedModels>({})
   const publishNow = useRef<(() => void) | undefined>(undefined)
   const readModels = useCallback(async (): Promise<SavedModels> => {
-    const [development, subagent] = await Promise.all([
-      appStore.getAgentConfig('development').then(developmentModelFromConfig),
-      appStore.getAgentConfig('subagent').then(developmentModelFromConfig),
-    ])
-    return { development, subagent }
+    const development = await appStore.getAgentConfig('development').then(developmentModelFromConfig)
+    return { development }
   }, [])
 
   useEffect(() => {

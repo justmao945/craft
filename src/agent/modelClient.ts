@@ -22,7 +22,8 @@ export interface UsageState {
   cacheHitTokens: number
   /** True once the current request's response carried a usage block. */
   reported: boolean
-  /** Milliseconds from this request's first output fragment to its stream completion. */
+  /** Milliseconds from this request's first output fragment to its last output fragment; stream
+   *  trailer, usage, [DONE] and EOF wait are excluded. */
   generationMs?: number
   finishReason?: string
 }
